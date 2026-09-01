@@ -96,7 +96,8 @@ abstract class BaseKeyboard(
     private val layoutProvider: () ->List<List<KeyDef>>,
     private val auxBarConfigProvider: () -> AuxBarConfig? = { null },
     private val auxBarKeysProvider: () -> List<KeyDef> = { emptyList() },
-    private val showNumberRow: () -> Boolean = { false }
+    private val showNumberRow: () -> Boolean = { false },
+    deferInitialLayout: Boolean = false
 ) : ConstraintLayout(context) {
 
     private val keyLayout: List<List<KeyDef>>
@@ -224,9 +225,20 @@ abstract class BaseKeyboard(
         isMotionEventSplittingEnabled = true
         clipChildren = false
         clipToPadding = false
-        reloadLayout()
+        // TextKeyboard resolves its own state, which is initialized after this constructor.
+        if (!deferInitialLayout) reloadLayout()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
         spaceSwipeMoveCursor.registerOnChangeListener(spaceSwipeChangeListener)
         splitKeyboardManager.registerListener(splitStateChangeListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        spaceSwipeMoveCursor.unregisterOnChangeListener(spaceSwipeChangeListener)
+        splitKeyboardManager.unregisterListener(splitStateChangeListener)
+        super.onDetachedFromWindow()
     }
 
     /**

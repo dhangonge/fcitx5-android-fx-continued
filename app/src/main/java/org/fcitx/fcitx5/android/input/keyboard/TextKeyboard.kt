@@ -34,13 +34,38 @@ internal fun interface NumericLayoutFallbackListener {
 }
 
 @SuppressLint("ViewConstructor")
-class TextKeyboard(
+class TextKeyboard private constructor(
     context: Context,
-    theme: Theme
+    theme: Theme,
+    private val layoutState: TextKeyboardLayoutState,
+    private val isPreview: Boolean
 ) : BaseKeyboard(
-    context, theme, ::getLayout, ::getAuxBarConfig, ::getAuxBarKeyDefs,
-    showNumberRow = ::shouldShowNumberRow
+    context,
+    theme,
+    layoutState::getLayout,
+    { layoutState.auxBarConfig },
+    layoutState::getAuxBarKeyDefs,
+    showNumberRow = { AppPrefs.getInstance().keyboard.showNumberRow.getValue() &&
+        (isPreview || !isShowingNumericLayout()) },
+    deferInitialLayout = true
 ) {
+
+    /**
+     * @param initialIme the input method this keyboard renders for. Previews pass their own
+     * preview entry, so they can no longer overwrite the real keyboard's layout state; the
+     * real keyboard is seeded with the current input method by [KeyboardWindow] to avoid an
+     * initial default layout followed by an immediate rebuild.
+     *
+     * @param isPreview whether this keyboard is a settings preview. Previews keep rendering
+     * their own layout and are excluded from numeric-override broadcasts.
+     */
+    constructor(
+        context: Context,
+        theme: Theme,
+        initialIme: InputMethodEntry? = null,
+        isPreview: Boolean = false
+    ) : this(context, theme, TextKeyboardLayoutState(initialIme, isPreview), isPreview)
+
 
     enum class CapsState { None, Once, Lock }
 
@@ -51,6 +76,13 @@ class TextKeyboard(
         private const val LAYOUT_META_HEIGHT_PERCENT_LANDSCAPE_KEY = "keyboard_height_percent_landscape"
         private const val LAYOUT_META_AUX_BAR_KEY = "aux_bar"
         private var lastModified = 0L
+
+        /**
+         * The real keyboard's current input method, kept in sync by [KeyboardWindow]. Only
+         * window-level state that must follow the real input method reads this (keyboard
+         * height overrides, layer targets, the base entry of preview IMEs). Per-instance
+         * layout resolution uses [TextKeyboardLayoutState.ime] instead.
+         */
         var ime: InputMethodEntry? = null
         private var listenerRegistered = false
         private var resolvedLayoutHeightPercentOverride: Int? = null
@@ -84,7 +116,7 @@ class TextKeyboard(
             attachedKeyboards.removeAll { it.get() == null }
             living.forEach { keyboard ->
                 keyboard.refreshStyle()
-                ime?.let { keyboard.updateSpaceLabel(it) }
+                keyboard.refreshSpaceLabelFromState()
             }
         }
 
@@ -129,8 +161,6 @@ class TextKeyboard(
         private var forcedLayoutKey: String? = null
         private val numericOverride = NumericLayoutOverrideController()
         private var numericLayoutFallbackTarget: WeakReference<NumericLayoutFallbackListener>? = null
-        var resolvedAuxBarConfig: AuxBarConfig? = null
-        var resolvedAuxBarKeys: List<Map<String, Any?>> = emptyList()
 
         /**
          * Clear KeyDef layout cache. Call this after saving layout changes.
@@ -156,7 +186,7 @@ class TextKeyboard(
             forEachAttachedKeyboard { keyboard ->
                 keyboard.refreshStyle()
                 keyboard.markLayoutSignatureApplied()
-                ime?.let { keyboard.updateSpaceLabel(it) }
+                keyboard.refreshSpaceLabelFromState()
             }
         }
 
@@ -218,7 +248,7 @@ class TextKeyboard(
             forEachAttachedKeyboard { keyboard ->
                 keyboard.refreshStyle()
                 refreshedAny = true
-                ime?.let { keyboard.updateSpaceLabel(it) }
+                keyboard.refreshSpaceLabelFromState()
             }
             // Mark the layout signature as applied only for keyboards that actually reloaded
             // just now. Otherwise the next attach/onInputMethodUpdate must still see the
@@ -238,9 +268,6 @@ class TextKeyboard(
         fun isNumericLayoutActive(): Boolean = numericOverride.sessionKey != null
 
         internal fun isShowingNumericLayout(): Boolean = numericOverride.showingNumericLayout
-
-        private fun shouldShowNumberRow() =
-            AppPrefs.getInstance().keyboard.showNumberRow.getValue() && !isShowingNumericLayout()
 
         @Synchronized
         fun isNumericLayoutShowing(): Boolean =
@@ -262,15 +289,18 @@ class TextKeyboard(
             forEachAttachedKeyboard { keyboard ->
                 keyboard.refreshStyle()
                 keyboard.markLayoutSignatureApplied()
-                ime?.let { keyboard.updateSpaceLabel(it) }
+                keyboard.refreshSpaceLabelFromState()
             }
         }
 
         @Synchronized
-        private fun forEachAttachedKeyboard(action: (TextKeyboard) -> Unit) {
+        private fun forEachAttachedKeyboard(
+            includePreview: Boolean = false,
+            action: (TextKeyboard) -> Unit
+        ) {
             val living = attachedKeyboards.mapNotNull { it.get() }
             attachedKeyboards.removeAll { it.get() == null }
-            living.forEach(action)
+            living.filter { includePreview || !it.isPreview }.forEach(action)
         }
 
         /**
@@ -560,8 +590,6 @@ class TextKeyboard(
             return AuxBarConfig(position, sizePercent)
         }
 
-        fun getAuxBarConfig(): AuxBarConfig? = resolvedAuxBarConfig
-
         /**
          * 解析辅助选择栏的附加自定义按键（无 tabs 时用于填充辅助选择栏）。
          */
@@ -574,12 +602,12 @@ class TextKeyboard(
             return rows.firstOrNull() ?: emptyList()
         }
 
-        fun getAuxBarKeyDefs(): List<KeyDef> {
-            val currentIme = ime
+        internal fun getAuxBarKeyDefs(state: TextKeyboardLayoutState): List<KeyDef> {
+            val currentIme = state.ime
             val subModeLabel = currentIme?.subMode?.label.orEmpty()
             val subModeName = currentIme?.subMode?.name.orEmpty()
             val schemaId = schemaIdFromSubModeIcon(currentIme?.subMode?.icon.orEmpty())
-            return resolvedAuxBarKeys.mapNotNull { keyMap ->
+            return state.auxBarKeys.mapNotNull { keyMap ->
                 runCatching {
                     val jsonObject = JsonObject(
                         keyMap.mapValues { (_, v) -> LayoutJsonUtils.convertToJsonProperty(v) }
@@ -730,7 +758,10 @@ class TextKeyboard(
             return json[displayName]?.jsonArray
         }
 
-        fun getLayout(): List<List<KeyDef>> {
+        internal fun getLayout(state: TextKeyboardLayoutState): List<List<KeyDef>> {
+            // Resolve against the caller's own input method, never the shared companion one.
+            val ime = state.ime
+            val forcedLayoutKey = TextKeyboard.forcedLayoutKey.takeUnless { state.preview }
             val imeName = ime?.uniqueName
             val subModeLabel = ime?.subMode?.label ?: ""
             val subModeName = ime?.subMode?.name ?: ""
@@ -757,19 +788,19 @@ class TextKeyboard(
                         } else {
                             parseLayoutHeightPercentOverride(json[baseName])
                         }
-                        resolvedAuxBarConfig = if (forcedSub.isNotEmpty()) {
+                        state.auxBarConfig = if (forcedSub.isNotEmpty()) {
                             parseAuxBarConfig((json[baseName] as? JsonObject)?.get(forcedSub))
                                 ?: parseAuxBarConfig(json[baseName])
                         } else {
                             parseAuxBarConfig(json[baseName])
                         }
-                        resolvedAuxBarKeys = if (forcedSub.isNotEmpty()) {
+                        state.auxBarKeys = if (forcedSub.isNotEmpty()) {
                             parseAuxBarKeys((json[baseName] as? JsonObject)?.get(forcedSub))
                                 .ifEmpty { parseAuxBarKeys(json[baseName]) }
                         } else {
                             parseAuxBarKeys(json[baseName])
                         }
-                        cachedAuxBarConfigs[cacheKey] = resolvedAuxBarConfig
+                        cachedAuxBarConfigs[cacheKey] = state.auxBarConfig
                         return cachedKeyDefLayouts.getOrPut(cacheKey) {
                             forcedLayout.map { rowElement ->
                                 LayoutJsonUtils.parseKeyJsonArray(rowElement.jsonArray, showLangSwitch)
@@ -812,17 +843,17 @@ class TextKeyboard(
                             resolvedLayoutHeightPercentOverride =
                                 parseLayoutHeightPercentOverride(subModeLayoutElement)
                                     ?: parseLayoutHeightPercentOverride(imeLayoutElement)
-                            resolvedAuxBarConfig =
+                            state.auxBarConfig =
                                 parseAuxBarConfig(subModeLayoutElement)
                                     ?: parseAuxBarConfig(imeLayoutElement)
-                            resolvedAuxBarKeys =
+                            state.auxBarKeys =
                                 parseAuxBarKeys(subModeLayoutElement)
                                     .ifEmpty { parseAuxBarKeys(imeLayoutElement) }
                             // Use a cache key that includes submode and showLangSwitch for proper caching
                             // Include showLangSwitch in cache key so layout is re-created when setting changes
                             val cacheSubMode = matchedSubModeKey ?: "default"
                             val cacheKey = "$layoutKey:$cacheSubMode:$showLangSwitch:$displayTextContextCacheKey"
-                            cachedAuxBarConfigs[cacheKey] = resolvedAuxBarConfig
+                            cachedAuxBarConfigs[cacheKey] = state.auxBarConfig
                             return cachedKeyDefLayouts.getOrPut(cacheKey) {
                                 layoutArray.map { rowElement ->
                                     LayoutJsonUtils.parseKeyJsonArray(rowElement.jsonArray, showLangSwitch)
@@ -842,12 +873,12 @@ class TextKeyboard(
                     // Fallback to global "default" layout
                     json["default"]?.let { layoutElement ->
                         resolvedLayoutHeightPercentOverride = parseLayoutHeightPercentOverride(layoutElement)
-                        resolvedAuxBarConfig = parseAuxBarConfig(layoutElement)
-                        resolvedAuxBarKeys = parseAuxBarKeys(layoutElement)
+                        state.auxBarConfig = parseAuxBarConfig(layoutElement)
+                        state.auxBarKeys = parseAuxBarKeys(layoutElement)
                         val layoutArray = parseLayoutArray(layoutElement)
                         if (layoutArray != null) {
                             val cacheKey = "default:$showLangSwitch:$lastRawModified"
-                            cachedAuxBarConfigs[cacheKey] = resolvedAuxBarConfig
+                            cachedAuxBarConfigs[cacheKey] = state.auxBarConfig
                             return cachedKeyDefLayouts.getOrPut(cacheKey) {
                                 layoutArray.map { rowElement ->
                                     LayoutJsonUtils.parseKeyJsonArray(rowElement.jsonArray, showLangSwitch)
@@ -859,8 +890,8 @@ class TextKeyboard(
                 }
             }
             resolvedLayoutHeightPercentOverride = null
-            resolvedAuxBarConfig = null
-            resolvedAuxBarKeys = emptyList()
+            state.auxBarConfig = null
+            state.auxBarKeys = emptyList()
             return getDefaultLayout(showLangSwitch)
         }
 
@@ -984,18 +1015,19 @@ class TextKeyboard(
 
     @Keep
     private val spaceKeyLabelModeListener = ManagedPreference.OnChangeListener<SpaceKeyLabelMode> { _, _ ->
-        updateSpaceLabel(TextKeyboard.ime)
+        refreshSpaceLabelFromState()
     }
+
+    private val effectiveLayer: String?
+        get() = forcedLayoutKey.takeUnless { isPreview }
 
     private val keepLettersUppercase by AppPrefs.getInstance().keyboard.keepLettersUppercase
 
     private var lastLayoutSignature: String? = null
 
     init {
-        // BaseKeyboard has already built the initial layout. If the current IME was supplied
-        // before construction, remember its signature so onInputMethodUpdate does not rebuild
-        // the exact same custom layout immediately afterwards.
-        ime?.let { lastLayoutSignature = layoutSignature(it) }
+        reloadLayout()
+        layoutState.ime?.let { lastLayoutSignature = layoutSignature(it) }
     }
 
     private val textKeys: List<TextKeyView>
@@ -1019,7 +1051,7 @@ class TextKeyboard(
 
     private fun selectedLayoutArray(ime: InputMethodEntry): JsonArray? {
         val json = textLayoutJson ?: return null
-        forcedLayoutKey?.let { forced ->
+        effectiveLayer?.let { forced ->
             return findLayoutElementByKey(json, forced)
         }
         val imeLayoutElement = json[ime.uniqueName] ?: json[ime.displayName]
@@ -1067,7 +1099,7 @@ class TextKeyboard(
      */
     private fun layoutUsesSubMode(ime: InputMethodEntry): Boolean {
         val cacheKey = buildString {
-            append(forcedLayoutKey ?: "")
+            append(effectiveLayer ?: "")
             append('|').append(ime.uniqueName)
             append('|').append(ime.displayName)
             append('|').append(ime.subMode.label)
@@ -1084,7 +1116,7 @@ class TextKeyboard(
 
     private fun layoutUsesSubModeInternal(ime: InputMethodEntry): Boolean {
         val json = textLayoutJson ?: return true
-        forcedLayoutKey?.let { forced ->
+        effectiveLayer?.let { forced ->
             val rows = findLayoutElementByKey(json, forced) ?: return true
             return layoutArrayUsesSubMode(rows)
         }
@@ -1109,10 +1141,10 @@ class TextKeyboard(
             else -> "default"
         }
         val subModeLabel = ime.subMode.run { label.ifEmpty { name.ifEmpty { "" } } }
-        val forced = forcedLayoutKey ?: ""
+        val forced = effectiveLayer ?: ""
         return buildString {
             append(layoutSource)
-            append("|numbers:").append(shouldShowNumberRow())
+            append("|numbers:").append(AppPrefs.getInstance().keyboard.showNumberRow.getValue() && (isPreview || !isShowingNumericLayout()))
             if (layoutUsesSubMode(ime)) {
                 append('|')
                 append(subModeLabel)
@@ -1125,7 +1157,7 @@ class TextKeyboard(
     }
 
     internal fun markLayoutSignatureApplied() {
-        val currentIme = TextKeyboard.ime ?: return
+        val currentIme = layoutState.ime ?: return
         lastLayoutSignature = layoutSignature(currentIme)
     }
 
@@ -1137,7 +1169,7 @@ class TextKeyboard(
      */
     protected override fun currentLayoutSignature(): String {
         val json = textLayoutJson
-        val currentIme = ime
+        val currentIme = layoutState.ime
         val showLangSwitch = AppPrefs.getInstance().keyboard.showLangSwitchKey.getValue()
         val imeName = currentIme?.uniqueName
         val displayName = currentIme?.displayName
@@ -1158,7 +1190,7 @@ class TextKeyboard(
         } else {
             "none"
         }
-        val forced = forcedLayoutKey
+        val forced = effectiveLayer
         val branch = when {
             forced != null && json != null && findLayoutElementByKey(json, forced) != null ->
                 "forced:$forced"
@@ -1423,6 +1455,15 @@ class TextKeyboard(
         updatePunctuationKeys()
     }
 
+    /** Aux bar config resolved by this keyboard's own last layout pass. */
+    internal val resolvedAuxBarConfig: AuxBarConfig?
+        get() = layoutState.auxBarConfig
+
+    /** Re-apply the space key label from this keyboard's own input method. */
+    private fun refreshSpaceLabelFromState() {
+        updateSpaceLabel(layoutState.ime)
+    }
+
     private fun updateSpaceLabel(ime: InputMethodEntry?) {
         if (ime == null) return
         val subModeText = ime.subMode.run { name.ifEmpty { label.ifEmpty { "" } } }
@@ -1449,8 +1490,10 @@ class TextKeyboard(
     }
 
     override fun onInputMethodUpdate(ime: InputMethodEntry) {
-        // update ime of companion object ime
-        TextKeyboard.ime = ime
+        // Keep the input method in this keyboard's own layout state; the companion mirror of
+        // the real input method is maintained by KeyboardWindow, so a settings preview can no
+        // longer repoint the real keyboard's layout resolution at its preview entry.
+        layoutState.ime = ime
         val signature = layoutSignature(ime)
         if (signature != lastLayoutSignature) {
             reloadLayout()
@@ -1467,7 +1510,7 @@ class TextKeyboard(
         updateCapsButtonIcon()
         updateAlphabetKeys()
         updatePunctuationKeys()
-        updateSpaceLabel(TextKeyboard.ime)
+        refreshSpaceLabelFromState()
     }
 
     override fun onThemeUpdate(newTheme: Theme) {
