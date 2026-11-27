@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -68,6 +69,16 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
 
     private lateinit var content: LinearLayout
     private var ticker: Job? = null
+    private var progressJob: Job? = null
+    private lateinit var contentScroll: ScrollView
+    private var catalogKind: ModelKind? = null
+    private val githubSources = mutableSetOf<String>()
+    private val failedModels = mutableSetOf<String>()
+    private val cancelledModels = mutableSetOf<String>()
+    private var lastRendered: InstallerState? = null
+    private var lastFilter: ModelKind? = null
+    private var restoredScroll = 0
+    private var refreshGeneration = 0L
 
     /** Model waiting for the notification permission answer, then downloaded. */
     private var pendingDownload: RemoteModel? = null
@@ -97,13 +108,16 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         val activeBatch: String?,
         val downloads: Map<String, Long>,
         val unpacking: Set<String>,
+        val running: Set<String>,
+        val engineAvailable: Boolean,
+        val failures: Set<String>,
     )
 
     private val importModel =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@registerForActivityResult
-            val name = queryDisplayName(uri)
             lifecycleScope.launch {
+                val name = withContext(Dispatchers.IO) { queryDisplayName(uri) }
                 toast(getString(R.string.installing))
                 val installed = withContext(Dispatchers.IO) {
                     runCatching {
@@ -131,21 +145,63 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        supportActionBar?.title = getString(R.string.voice_settings_title)
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        catalogKind = savedInstanceState?.getString("catalogKind")?.let { value -> ModelKind.entries.firstOrNull { it.name == value } }
+        githubSources.addAll(savedInstanceState?.getStringArrayList("githubSources").orEmpty())
+        failedModels.addAll(savedInstanceState?.getStringArrayList("failedModels").orEmpty())
+        cancelledModels.addAll(savedInstanceState?.getStringArrayList("cancelledModels").orEmpty())
+        restoredScroll = savedInstanceState?.getInt("modelScroll") ?: 0
+        pendingDownload = savedInstanceState?.getString("pendingDownload")?.let { id -> ModelCatalog.all().firstOrNull { it.id == id } }
         content = verticalLayout {
             setPadding(dp(20), dp(20), dp(20), dp(24))
         }
-        val root = content.wrapInScrollView()
+        contentScroll = content.wrapInScrollView()
+        val root = verticalLayout {
+            add(horizontalLayout {
+                add(button {
+                    text = getString(R.string.voice_local_models)
+                    isSelected = true
+                    isEnabled = false
+                }, lParams(0, wrapContent) { weight = 1f })
+                add(button {
+                    text = getString(R.string.voice_online_services)
+                    setOnClickListener {
+                        runCatching {
+                            startActivity(Intent().setClassName(packageName, "org.fcitx.fcitx5.android.ui.main.settings.behavior.VoiceCloudSettingsActivity"))
+                        }.onFailure { toast(getString(R.string.voice_online_unavailable)) }
+                    }
+                }, lParams(0, wrapContent) { weight = 1f })
+            }, lParams(matchParent, wrapContent))
+            add(contentScroll, lParams(matchParent, 0) { weight = 1f })
+        }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            content.setPadding(dp(20), dp(20) + bars.top, dp(20), dp(24) + bars.bottom)
+            root.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
         setContentView(root)
         refreshAll()
     }
 
+    override fun onSupportNavigateUp(): Boolean {
+        finish()
+        return true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("catalogKind", catalogKind?.name)
+        outState.putStringArrayList("githubSources", ArrayList(githubSources))
+        outState.putStringArrayList("failedModels", ArrayList(failedModels))
+        outState.putStringArrayList("cancelledModels", ArrayList(cancelledModels))
+        outState.putInt("modelScroll", contentScroll.scrollY)
+        outState.putString("pendingDownload", pendingDownload?.id)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onStart() {
         super.onStart()
+        refreshAll()
         ContextCompat.registerReceiver(
             this,
             stateReceiver,
@@ -169,11 +225,15 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
     override fun onStop() {
         ticker?.cancel()
         ticker = null
+        progressJob?.cancel()
+        progressJob = null
         runCatching { unregisterReceiver(stateReceiver) }
         super.onStop()
     }
 
     private fun refreshAll() {
+        val generation = ++refreshGeneration
+        val failures = failedModels.toSet()
         lifecycleScope.launch {
             val state = withContext(Dispatchers.IO) {
                 val streaming = ModelStore.streaming(this@VoiceAsrSettingsActivity)
@@ -187,24 +247,32 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
                     unpacking = ModelInstaller.pendingArchives(this@VoiceAsrSettingsActivity)
                         .map { it.name }
                         .toSet(),
+                    running = ModelCatalog.all().filter { ModelDownloader.isRunning(it.id) || isInstalling(it.id) }.map { it.id }.toSet(),
+                    engineAvailable = EngineLibrary.isAvailable(this@VoiceAsrSettingsActivity),
+                    failures = failures,
                 )
             }
-            render(state)
+            if (generation == refreshGeneration) render(state)
         }
     }
 
     private fun render(state: InstallerState) {
         pending = state.downloads
+        if (state == lastRendered && catalogKind == lastFilter) return
+        lastRendered = state
+        lastFilter = catalogKind
+        val scroll = maxOf(contentScroll.scrollY, restoredScroll)
+        restoredScroll = 0
         progressViews.clear()
         content.removeAllViews()
 
-        if (!EngineLibrary.isAvailable(this)) {
+        if (!state.engineAvailable) {
             content.addLabel(getString(R.string.engine_missing_hint), size = 13f, bottom = 10)
         }
 
         content.addLabel(
             if (state.activeStreaming != null) {
-                getString(R.string.active_streaming, state.activeStreaming)
+                getString(R.string.active_streaming, modelLabel(state.activeStreaming))
             } else {
                 getString(R.string.active_streaming_none)
             },
@@ -213,7 +281,7 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         )
         content.addLabel(
             if (state.activeBatch != null) {
-                getString(R.string.active_batch, state.activeBatch)
+                getString(R.string.active_batch, modelLabel(state.activeBatch))
             } else {
                 getString(R.string.active_batch_none)
             },
@@ -221,6 +289,12 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
             bottom = 8
         )
 
+        content.addHeader(getString(R.string.voice_my_models))
+        content.addBlock(button {
+            text = getString(R.string.import_model)
+            setOnClickListener { runCatching { importModel.launch(arrayOf("*/*")) } }
+        })
+        content.addLabel(getString(R.string.imported_hint), size = 12f, dim = true, bottom = 8)
         addInstalledSection(
             title = getString(R.string.streaming_section),
             state = state,
@@ -234,9 +308,23 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
 
         content.addHeader(getString(R.string.download_section))
         content.addLabel(getString(R.string.mirror_hint), size = 12f, dim = true, bottom = 8)
-        ModelCatalog.all().forEach { remote ->
+        val kinds = listOf(null, ModelKind.STREAMING, ModelKind.BATCH)
+        val labels = arrayOf(getString(R.string.voice_filter_all), getString(R.string.streaming_section), getString(R.string.batch_section))
+        content.addBlock(button {
+            text = getString(R.string.voice_filter_label, labels[kinds.indexOf(catalogKind)])
+            setOnClickListener {
+                AlertDialog.Builder(this@VoiceAsrSettingsActivity)
+                    .setTitle(R.string.voice_filter_title)
+                    .setSingleChoiceItems(labels, kinds.indexOf(catalogKind)) { dialog, selected ->
+                        catalogKind = kinds[selected]
+                        dialog.dismiss()
+                        render(state)
+                    }.show()
+            }
+        })
+        VoiceModelPageCatalog.downloadable(ModelCatalog.all(), state.installed.map { it.id }.toSet(), catalogKind).forEach { remote ->
             val alreadyInstalled = state.installed.any { it.id == remote.id }
-            val busy = ModelDownloader.isRunning(remote.id) ||
+            val busy = remote.id in state.running ||
                 state.downloads.containsKey(remote.id) ||
                 state.unpacking.any { it.startsWith(remote.id) } ||
                 isInstalling(remote.id)
@@ -245,6 +333,7 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
                     text = remote.label
                     textSize = 14f
                 }, lParams(matchParent, wrapContent))
+                if (remote.id in state.failures) addLabel(getString(R.string.voice_download_retry_hint), size = 13f, bottom = 4)
                 val progress = textView {
                     textSize = 12f
                     alpha = 0.7f
@@ -260,7 +349,7 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
                     progress.text = getString(R.string.installing)
                     progress.visibility = View.VISIBLE
                 }
-                if (busy && state.downloads[remote.id] != null) {
+                if (busy && (state.downloads[remote.id] != null || ModelDownloader.isRunning(remote.id))) {
                     // A stalled transfer (no route to the release CDN, which is the
                     // normal case behind a firewall) would otherwise keep the row
                     // busy forever with no way back.
@@ -270,29 +359,48 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
                     }, lParams(wrapContent, wrapContent) { topMargin = dp(4) })
                 }
                 if (!alreadyInstalled && !busy) {
-                    if (remote.hasMirror) {
-                        add(button {
-                            text = getString(
-                                R.string.download_mirror, formatSize(remote.mirrorBytes)
-                            )
-                            setOnClickListener { startMirrorDownload(remote) }
-                        }, lParams(wrapContent, wrapContent) { topMargin = dp(4) })
+                    val source = textView { textSize = 13f }
+                    fun updateSource() {
+                        val github = !VoiceModelPageCatalog.usesMirror(remote, remote.id in githubSources)
+                        source.text = getString(R.string.voice_source_size,
+                            getString(if (github) R.string.voice_source_github else R.string.voice_source_mirror),
+                            formatSize(VoiceModelPageCatalog.downloadBytes(remote, remote.id in githubSources)))
                     }
+                    updateSource()
+                    add(source, lParams(matchParent, wrapContent))
+                    if (remote.hasMirror) add(button {
+                        text = getString(R.string.voice_change_source)
+                        contentDescription = "${getString(R.string.voice_change_source)}：${remote.label}"
+                        setOnClickListener {
+                            AlertDialog.Builder(this@VoiceAsrSettingsActivity)
+                                .setTitle(R.string.voice_change_source)
+                                .setSingleChoiceItems(arrayOf(
+                                    getString(R.string.voice_source_size, getString(R.string.voice_source_mirror), formatSize(remote.mirrorBytes)),
+                                    getString(R.string.voice_source_size, getString(R.string.voice_source_github), formatSize(remote.archiveBytes))
+                                ), if (remote.id in githubSources) 1 else 0) { dialog, selected ->
+                                    if (selected == 1) githubSources.add(remote.id) else githubSources.remove(remote.id)
+                                    updateSource()
+                                    dialog.dismiss()
+                                }.show()
+                        }
+                    }, lParams(wrapContent, wrapContent))
                     add(button {
-                        text = getString(R.string.download_github, formatSize(remote.archiveBytes))
-                        setOnClickListener { startDownload(remote) }
+                        text = getString(if (remote.id in state.failures) R.string.voice_retry_download else R.string.voice_download_model)
+                        contentDescription = "$text：${remote.label}"
+                        setOnClickListener {
+                            isEnabled = false
+                            failedModels.remove(remote.id)
+                            cancelledModels.remove(remote.id)
+                            if (VoiceModelPageCatalog.usesMirror(remote, remote.id in githubSources)) startMirrorDownload(remote)
+                            else startDownload(remote)
+                        }
                     }, lParams(wrapContent, wrapContent) { topMargin = dp(4) })
                 }
             }
             content.addBlock(column, bottom = 12)
         }
 
-        content.addLabel(getString(R.string.imported_hint), size = 12f, dim = true, bottom = 8)
-        content.addBlock(button {
-            text = getString(R.string.import_model)
-            setOnClickListener { runCatching { importModel.launch(arrayOf("*/*")) } }
-        }, top = 4)
-
+        contentScroll.post { contentScroll.scrollTo(0, scroll) }
         updateProgress()
     }
 
@@ -300,37 +408,45 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         content.addHeader(title)
         val models = state.installed.filter { it.kind == kind }
         if (models.isEmpty()) {
-            content.addLabel("—", size = 14f, dim = true, bottom = 8)
+            content.addLabel(getString(R.string.voice_no_models), size = 14f, dim = true, bottom = 8)
             return
         }
         val activeId = if (kind == ModelKind.STREAMING) state.activeStreaming else state.activeBatch
         models.forEach { model ->
-            val row = horizontalLayout {
+            val row = verticalLayout {
                 add(textView {
-                    text = model.id
+                    text = modelLabel(model.id)
                     textSize = 14f
-                }, lParams(0, wrapContent) { weight = 1f })
-                add(button {
-                    text = getString(if (activeId == model.id) R.string.in_use else R.string.use)
-                    isEnabled = activeId != model.id
-                    setOnClickListener {
-                        setActive(kind, model.id)
-                        refreshAll()
-                    }
-                }, lParams(wrapContent, wrapContent) { startMargin = dp(8) })
-                add(button {
-                    text = getString(R.string.voice_model_delete)
-                    setOnClickListener { confirmDelete(model) }
-                }, lParams(wrapContent, wrapContent) { startMargin = dp(4) })
+                }, lParams(matchParent, wrapContent))
+                add(horizontalLayout {
+                    add(button {
+                        text = getString(if (activeId == model.id) R.string.in_use else R.string.use)
+                        isEnabled = activeId != model.id
+                        setOnClickListener {
+                            setActive(kind, model.id)
+                        }
+                    }, lParams(wrapContent, wrapContent) { startMargin = dp(8) })
+                    add(android.widget.Button(this@VoiceAsrSettingsActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                        text = getString(R.string.voice_model_delete)
+                        minHeight = dp(48)
+                        contentDescription = getString(R.string.voice_delete_model_label, modelLabel(model.id))
+                        setOnClickListener { confirmDelete(model) }
+                    }, lParams(wrapContent, wrapContent))
+                }, lParams(matchParent, wrapContent))
             }
             content.addBlock(row, bottom = 8)
         }
     }
 
     private fun setActive(kind: ModelKind, id: String) {
-        when (kind) {
-            ModelKind.STREAMING -> ModelStore.setActiveStreaming(this, id)
-            ModelKind.BATCH -> ModelStore.setActiveBatch(this, id)
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                when (kind) {
+                    ModelKind.STREAMING -> ModelStore.setActiveStreaming(this@VoiceAsrSettingsActivity, id)
+                    ModelKind.BATCH -> ModelStore.setActiveBatch(this@VoiceAsrSettingsActivity, id)
+                }
+            }
+            refreshAll()
         }
     }
 
@@ -347,9 +463,11 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         val results = ModelDownloader.drainFinished()
         if (results.isEmpty()) return
         results.forEach { snapshot ->
+            if (cancelledModels.remove(snapshot.modelId)) return@forEach
             val error = snapshot.error
+            if (error != null) failedModels.add(snapshot.modelId) else failedModels.remove(snapshot.modelId)
             toast(
-                if (error == null) getString(R.string.download_succeeded, snapshot.modelId)
+                if (error == null) getString(R.string.download_succeeded, modelLabel(snapshot.modelId))
                 else "${getString(R.string.download_failed)}: $error"
             )
         }
@@ -369,53 +487,76 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
     }
 
     private fun enqueue(remote: RemoteModel) {
-        runCatching { ModelInstaller.enqueueDownload(this, remote) }
-            .onSuccess { refreshAll() }
-            .onFailure { toast("${getString(R.string.download_failed)}: ${it.message}") }
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { ModelInstaller.enqueueDownload(this@VoiceAsrSettingsActivity, remote) } }
+            result.onSuccess { refreshAll() }
+                .onFailure {
+                    failedModels.add(remote.id)
+                    toast("${getString(R.string.download_failed)}: ${it.message}")
+                    refreshAll()
+                }
+        }
     }
 
     private fun cancelDownload(remote: RemoteModel) {
+        if (ModelDownloader.isRunning(remote.id)) {
+            cancelledModels.add(remote.id)
+            ModelDownloader.cancel(remote.id)
+            refreshAll()
+            return
+        }
         val downloadId = pending[remote.id] ?: return
-        runCatching { getSystemService(DownloadManager::class.java).remove(downloadId) }
-        ModelInstaller.forgetDownload(this, downloadId)
-        refreshAll()
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { getSystemService(DownloadManager::class.java).remove(downloadId) }
+                ModelInstaller.forgetDownload(this@VoiceAsrSettingsActivity, downloadId)
+            }
+            refreshAll()
+        }
     }
 
     private fun updateProgress() {
-        val manager = getSystemService(DownloadManager::class.java)
-        pending.forEach { (modelId, downloadId) ->
-            val view = progressViews[modelId] ?: return@forEach
-            val text = runCatching {
-                manager.query(DownloadManager.Query().setFilterById(downloadId)).use { cursor ->
-                    if (!cursor.moveToFirst()) return@use null
-                    val status =
-                        cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                    val done = cursor.getLong(
-                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                    )
-                    val total = cursor.getLong(
-                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                    )
-                    when (status) {
-                        DownloadManager.STATUS_FAILED -> getString(R.string.download_failed)
-                        DownloadManager.STATUS_SUCCESSFUL -> getString(R.string.installing)
-                        else -> progressText(done, total)
+        if (progressJob?.isActive == true) return
+        val downloads = pending.toMap()
+        val visibleIds = progressViews.keys.toSet()
+        val generation = refreshGeneration
+        progressJob = lifecycleScope.launch {
+            val texts = withContext(Dispatchers.IO) {
+                val manager = getSystemService(DownloadManager::class.java)
+                val result = mutableMapOf<String, String>()
+                downloads.forEach { (modelId, downloadId) ->
+                    if (modelId !in visibleIds) return@forEach
+                    val text = runCatching {
+                        manager.query(DownloadManager.Query().setFilterById(downloadId)).use { cursor ->
+                            if (!cursor.moveToFirst()) return@use null
+                            val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                            val done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                            val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                            when (status) {
+                                DownloadManager.STATUS_FAILED -> getString(R.string.download_failed)
+                                DownloadManager.STATUS_SUCCESSFUL -> getString(R.string.installing)
+                                else -> progressText(done, total)
+                            }
+                        }
+                    }.getOrNull()
+                    if (text != null) result[modelId] = text
+                }
+                visibleIds.forEach { modelId ->
+                    ModelDownloader.snapshot(modelId)?.takeIf { it.running }?.let {
+                        result[modelId] = progressText(it.done, it.total)
                     }
                 }
-            }.getOrNull()
-            if (text != null) {
-                view.text = text
-                view.visibility = View.VISIBLE
+                result
+            }
+            if (generation == refreshGeneration) texts.forEach { (id, text) ->
+                progressViews[id]?.let { view ->
+                    if (view.text.toString() != text) view.text = text
+                    view.visibility = View.VISIBLE
+                }
             }
         }
-        // Mirror transfers win over a download-manager row for the same model; the
-        // two can never run at once anyway.
-        progressViews.forEach { (modelId, view) ->
-            val snapshot = ModelDownloader.snapshot(modelId)?.takeIf { it.running } ?: return@forEach
-            view.text = progressText(snapshot.done, snapshot.total)
-            view.visibility = View.VISIBLE
-        }
     }
+
 
     private fun progressText(done: Long, total: Long): String = getString(
         R.string.downloading,
@@ -434,16 +575,19 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         val running = pending
         if (running.isEmpty()) return false
         val finished = withContext(Dispatchers.IO) {
-            running.filterValues { id ->
-                !ModelInstaller.isRunning(
-                    ModelInstaller.downloadStatus(this@VoiceAsrSettingsActivity, id)
-                )
-            }.values
+            running.mapNotNull { (modelId, id) ->
+                val status = ModelInstaller.downloadStatus(this@VoiceAsrSettingsActivity, id)
+                if (ModelInstaller.isRunning(status)) null else Triple(modelId, id, status)
+            }
         }
         if (finished.isEmpty()) return false
-        withContext(Dispatchers.IO) {
-            finished.forEach { ModelInstaller.forgetDownload(this@VoiceAsrSettingsActivity, it) }
+        finished.filter { it.third == DownloadManager.STATUS_FAILED }.forEach {
+            failedModels.add(it.first)
         }
+        withContext(Dispatchers.IO) {
+            finished.forEach { ModelInstaller.forgetDownload(this@VoiceAsrSettingsActivity, it.second) }
+        }
+
         return true
     }
 
@@ -453,41 +597,34 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
      * seconds a receiver is allowed to live.
      */
     private fun installPendingArchives() {
-        // A transfer that is still running has already created its target file, and
-        // a truncated bzip2 stream would only fail and delete it under the download.
-        val inFlight = ModelInstaller.pendingDownloads(this).keys
-        ModelInstaller.pendingArchives(this)
-            .filterNot { archive -> inFlight.any { archive.name.startsWith(it) } }
-            .forEach { archive ->
-            val modelId =
-                ModelCatalog.all().firstOrNull { archive.name.startsWith(it.id) }?.id
-                    ?: archive.name
-            if (!markInstalling(modelId, archive.name)) return@forEach
-            lifecycleScope.launch {
-                // Cleared in `finally`: a cancelled coroutine (the screen going away
-                // mid-unpack) must not leave the model permanently "installing".
-                var installed: String? = null
-                try {
-                    installed = withContext(Dispatchers.IO) {
-                        runCatching {
-                            ModelInstaller.installArchive(this@VoiceAsrSettingsActivity, archive)
-                        }.getOrNull()
+        lifecycleScope.launch {
+            val archives = withContext(Dispatchers.IO) {
+                val inFlight = ModelInstaller.pendingDownloads(this@VoiceAsrSettingsActivity).keys
+                ModelInstaller.pendingArchives(this@VoiceAsrSettingsActivity)
+                    .filterNot { archive -> inFlight.any { archive.name.startsWith(it) } }
+            }
+            archives.forEach { archive ->
+                val modelId = ModelCatalog.all().firstOrNull { archive.name.startsWith(it.id) }?.id ?: archive.name
+                if (!markInstalling(modelId, archive.name)) return@forEach
+                refreshAll()
+                val installed = try {
+                    withContext(Dispatchers.IO) {
+                        runCatching { ModelInstaller.installArchive(this@VoiceAsrSettingsActivity, archive) }.getOrNull()
                     }
                 } finally {
                     clearInstalling(modelId, archive.name)
                 }
-                toast(
-                    if (installed == null) getString(R.string.import_failed)
-                    else getString(R.string.import_succeeded, installed)
-                )
+                if (installed == null) failedModels.add(modelId) else failedModels.remove(modelId)
+                toast(if (installed == null) getString(R.string.import_failed) else getString(R.string.import_succeeded, installed))
                 refreshAll()
             }
         }
     }
 
+
     private fun confirmDelete(model: InstalledModel) {
         AlertDialog.Builder(this)
-            .setMessage(getString(R.string.delete_confirm_message, model.id))
+            .setMessage(getString(R.string.delete_confirm_message, modelLabel(model.id)))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.voice_model_delete) { _, _ ->
                 lifecycleScope.launch {
@@ -507,6 +644,8 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
             if (index < 0) null else cursor.getString(index)
         }
     }.getOrNull()
+
+    private fun modelLabel(id: String): String = VoiceModelPageCatalog.label(ModelCatalog.all(), id)
 
     private fun formatSize(bytes: Long): String =
         getString(R.string.model_size, String.format(Locale.ROOT, "%.1f", bytes / 1024.0 / 1024.0))
