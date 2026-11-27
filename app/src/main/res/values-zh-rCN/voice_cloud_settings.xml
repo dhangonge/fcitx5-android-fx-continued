@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_cloud_title">在线语音服务</string>
+    <string name="voice_cloud_intro">两项服务均可单独使用。保存配置不会自动启用。</string>
+    <string name="voice_cloud_asr">语音转写</string>
+    <string name="voice_cloud_correction">文字纠错</string>
+    <string name="voice_cloud_asr_info">停止录音后，发送本次录音进行整句转写。不需要安装离线引擎或模型。</string>
+    <string name="voice_cloud_correction_info">为内置语音提供者的最终听写稿纠错。仅发送本次识别文字，不发送录音或输入框前文。</string>
+    <string name="voice_cloud_not_configured">未配置 · 关闭</string>
+    <string name="voice_cloud_on">已启用</string>
+    <string name="voice_cloud_allowed_not_selected">已授权 · 当前未选用</string>
+    <string name="voice_cloud_off">已关闭</string>
+    <string name="voice_cloud_edit">配置服务</string>
+    <string name="voice_cloud_use_asr">使用在线识别</string>
+    <string name="voice_cloud_use_correction">启用文字纠错</string>
+    <string name="voice_cloud_disable">关闭服务</string>
+    <string name="voice_cloud_remove">清除配置</string>
+    <string name="voice_cloud_remove_prompt">关闭此服务并删除其配置和密钥？</string>
+    <string name="voice_cloud_url">HTTPS API 基础地址</string>
+    <string name="voice_cloud_model">模型 ID</string>
+    <string name="voice_cloud_key">API 密钥</string>
+    <string name="voice_cloud_keep_key">地址不变时，可留空保留原密钥</string>
+    <string name="voice_cloud_asr_help">支持 OpenAI 兼容的音频转写服务。地址须包含服务要求的 /v1 等前缀，不含 /audio/transcriptions。</string>
+    <string name="voice_cloud_correction_help">预设为 DeepSeek。也可修改地址与模型，使用其他兼容服务。地址不含 /chat/completions。</string>
+    <string name="voice_cloud_save">保存配置</string>
+    <string name="voice_cloud_save_off">配置已保存。如需使用，请单独启用服务。</string>
+    <string name="voice_cloud_url_error">请输入 HTTPS 基础地址，不含账号、查询参数或片段。</string>
+    <string name="voice_cloud_model_error">请输入模型 ID。</string>
+    <string name="voice_cloud_key_error">请为此地址输入 API 密钥。</string>
+    <string name="voice_cloud_asr_consent">允许将今后每次完成的录音发送至 %1$s 吗？该服务可能按量计费，并将成为首选语音输入。</string>
+    <string name="voice_cloud_correction_consent">允许将今后每次听写的识别文字发送至 %1$s 纠错吗？该服务可能按量计费。不会为纠错发送录音或输入框前文。</string>
+    <string name="voice_cloud_agree">同意并启用</string>
+    <string name="voice_cloud_error">无法读写配置。请检查地址、模型与密钥，必要时重新配置。</string>
+    <string name="voice_cloud_toolbar_hint">已选择在线识别。请在工具栏设置中开启语音按钮后使用。</string>
+</resources>

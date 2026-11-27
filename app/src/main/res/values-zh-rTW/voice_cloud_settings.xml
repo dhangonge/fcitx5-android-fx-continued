@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_cloud_title">線上語音服務</string>
+    <string name="voice_cloud_intro">兩項服務均可單獨使用。儲存設定不會自動啟用。</string>
+    <string name="voice_cloud_asr">語音轉錄</string>
+    <string name="voice_cloud_correction">文字校正</string>
+    <string name="voice_cloud_asr_info">停止錄音後，傳送本次錄音進行整句轉錄。不需要安裝離線引擎或模型。</string>
+    <string name="voice_cloud_correction_info">為內建語音提供者的最終聽寫稿校正。僅傳送本次辨識文字，不傳送錄音或輸入框前文。</string>
+    <string name="voice_cloud_not_configured">未設定 · 關閉</string>
+    <string name="voice_cloud_on">已啟用</string>
+    <string name="voice_cloud_allowed_not_selected">已授權 · 目前未選用</string>
+    <string name="voice_cloud_off">已關閉</string>
+    <string name="voice_cloud_edit">設定服務</string>
+    <string name="voice_cloud_use_asr">使用線上辨識</string>
+    <string name="voice_cloud_use_correction">啟用文字校正</string>
+    <string name="voice_cloud_disable">關閉服務</string>
+    <string name="voice_cloud_remove">清除設定</string>
+    <string name="voice_cloud_remove_prompt">關閉此服務並刪除其設定及金鑰？</string>
+    <string name="voice_cloud_url">HTTPS API 基礎網址</string>
+    <string name="voice_cloud_model">模型 ID</string>
+    <string name="voice_cloud_key">API 金鑰</string>
+    <string name="voice_cloud_keep_key">網址不變時，可留空保留原金鑰</string>
+    <string name="voice_cloud_asr_help">支援 OpenAI 相容的音訊轉錄服務。網址須包含服務要求的 /v1 等前綴，不含 /audio/transcriptions。</string>
+    <string name="voice_cloud_correction_help">預設為 DeepSeek。也可修改網址與模型，使用其他相容服務。網址不含 /chat/completions。</string>
+    <string name="voice_cloud_save">儲存設定</string>
+    <string name="voice_cloud_save_off">設定已儲存。如需使用，請單獨啟用服務。</string>
+    <string name="voice_cloud_url_error">請輸入 HTTPS 基礎網址，不含帳號、查詢參數或片段。</string>
+    <string name="voice_cloud_model_error">請輸入模型 ID。</string>
+    <string name="voice_cloud_key_error">請為此網址輸入 API 金鑰。</string>
+    <string name="voice_cloud_asr_consent">允許將今後每次完成的錄音傳送至 %1$s 嗎？該服務可能按量計費，並將成為首選語音輸入。</string>
+    <string name="voice_cloud_correction_consent">允許將今後每次聽寫的辨識文字傳送至 %1$s 校正嗎？該服務可能按量計費。不會為校正傳送錄音或輸入框前文。</string>
+    <string name="voice_cloud_agree">同意並啟用</string>
+    <string name="voice_cloud_error">無法讀寫設定。請檢查網址、模型與金鑰，必要時重新設定。</string>
+    <string name="voice_cloud_toolbar_hint">已選擇線上辨識。請在工具列設定中開啟語音按鈕後使用。</string>
+</resources>

@@ -28,6 +28,7 @@ object VoiceAsrProviders {
 
     const val STREAMING_ID = "plugin:voice_asr_streaming"
     const val BATCH_ID = "plugin:voice_asr_batch"
+    const val CLOUD_ID = "plugin:voice_asr_cloud"
 
     /**
      * Id prefix of the providers the retired `voice-asr` plugin used to publish.
@@ -43,6 +44,11 @@ object VoiceAsrProviders {
     fun install(context: Context) {
         val appContext = context.applicationContext
         migrateLegacySelection()
+        if (VoiceInputProviderRegistry.get(CLOUD_ID) == null) {
+            VoiceInputProviderRegistry.register(VoiceInputProviderRegistry.Entry(
+                CLOUD_ID, appContext.getString(org.fcitx.fcitx5.android.R.string.voice_cloud_provider), appContext.packageName, VoiceCloudProvider(appContext)
+            ))
+        }
         // Must happen before any engine call: the JNI library lives in a separate
         // package and is loaded from there.
         VoiceEnginePlugin.installResolver(appContext)

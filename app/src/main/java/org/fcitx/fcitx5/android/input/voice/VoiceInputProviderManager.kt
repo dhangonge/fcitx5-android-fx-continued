@@ -16,13 +16,15 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import org.fcitx.fcitx5.android.input.voice.cloud.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import android.view.inputmethod.InputConnection
+import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.common.ipc.IVoiceInputCallback
 import org.fcitx.fcitx5.android.common.ipc.IVoiceInputProvider
@@ -93,6 +95,14 @@ object VoiceInputProviderManager {
     private var activeAudioFeedQueue: Channel<QueuedAudio>? = null
     private var activeSessionConfig = SessionConfig()
     private var activeProviderId: String? = null
+    @Volatile private var sessionGeneration = 0L
+    private var cloudWork: Job? = null
+    private var activeOnStatus: ((String) -> Unit)? = null
+    private var activeCloudSession = false
+    private var activeVoiceConnection: InputConnection? = null
+    private var ownsVoicePreview = false
+
+    fun requiresCloudEditorGuard(): Boolean = activeCloudSession
     private var finishing = false
     private var sessionActive = false
     @Volatile private var sessionReady = false
@@ -356,6 +366,47 @@ object VoiceInputProviderManager {
         onFinished: () -> Unit = {},
         onStatus: (String) -> Unit = {},
     ) {
+        if (isActive()) stop(service) else sessionGeneration++
+        if (id == VoiceAsrProviders.CLOUD_ID && !service.isVoiceCloudAllowed()) {
+            onError(service.getString(org.fcitx.fcitx5.android.R.string.voice_cloud_sensitive))
+            return
+        }
+        val token = sessionGeneration
+        sessionActive = true
+        activeVoiceConnection = service.currentInputConnection
+        ownsVoicePreview = false
+        activeCloudSession = id in setOf(VoiceAsrProviders.CLOUD_ID, VoiceAsrProviders.BATCH_ID, VoiceAsrProviders.STREAMING_ID)
+        onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_connecting))
+        cloudWork = service.lifecycleScope.launch {
+            val correction = if (id in setOf(VoiceAsrProviders.STREAMING_ID, VoiceAsrProviders.BATCH_ID, VoiceAsrProviders.CLOUD_ID) && service.isVoiceCloudAllowed()) {
+                withContext(Dispatchers.IO) {
+                    runCatching { VoiceCloudStore.read(service, CloudService.CORRECTION) }.getOrNull()?.takeIf { it.enabled }
+                }
+            } else null
+            if (token != sessionGeneration) return@launch
+            startResolved(service, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus, correction)
+        }
+    }
+
+    private fun startResolved(
+        service: FcitxInputMethodService,
+        id: String,
+        onReady: () -> Unit,
+        onPartialResult: (String) -> Unit,
+        onError: (String) -> Unit,
+        onLevel: (Int) -> Unit,
+        onFinished: () -> Unit,
+        onStatus: (String) -> Unit,
+        correction: CloudEndpoint?,
+    ) {
+        val token = sessionGeneration
+        val segments = VoiceSessionTranscript()
+        val editorConnection = service.currentInputConnection
+        activeCloudSession = id == VoiceAsrProviders.CLOUD_ID || correction != null
+        fun editorStillValid(): Boolean = !activeCloudSession ||
+            (editorConnection != null && editorConnection === service.currentInputConnection && service.isVoiceCloudAllowed())
+        activeOnStatus = onStatus
+        var providerEnded = false
         logI("start requested id=$id")
         onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_connecting))
         tlogI("Starting voice input provider: $id")
@@ -363,6 +414,7 @@ object VoiceInputProviderManager {
         if (!VoiceInputAudioCapture.hasPermission(service)) {
             logW("RECORD_AUDIO permission not granted")
             onError(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_error_no_permission))
+            stopSession(service, keepConnectionWarm = false)
             return
         }
 
@@ -375,63 +427,83 @@ object VoiceInputProviderManager {
 
         val callback = object : IVoiceInputCallback.Stub() {
             override fun onReady() {
-                logI("provider ready")
-                sessionReady = true
                 service.lifecycleScope.launch {
+                    if (token != sessionGeneration || providerEnded) return@launch
+                    if (!editorStillValid()) { stop(service); return@launch }
+                    sessionReady = true
                     onProviderReady(service, onLevel, onError)
-                    onReady()
+                    if (token == sessionGeneration) onReady()
                 }
             }
-
             override fun onVolumeLevel(rms: Int) {
-                service.lifecycleScope.launch { onLevel(rms) }
+                service.lifecycleScope.launch { if (token == sessionGeneration && !providerEnded) onLevel(rms) }
             }
-
             override fun onPartialResult(text: String?) {
                 val t = text.orEmpty()
-                if (t.isNotBlank()) {
-                    logI("partial result len=${t.length}")
-                    service.lifecycleScope.launch {
-                        service.setVoiceComposingText(t)
-                        onPartialResult(t)
+                service.lifecycleScope.launch {
+                    if (token != sessionGeneration || providerEnded || t.isBlank()) return@launch
+                    if (!editorStillValid()) { stop(service); return@launch }
+                    ownsVoicePreview = true
+                    service.setVoiceComposingText(segments.text + t)
+                    onPartialResult(t)
+                }
+            }
+            override fun onSegmentFinal(text: String?) {
+                val t = text.orEmpty()
+                service.lifecycleScope.launch {
+                    if (token != sessionGeneration || providerEnded) return@launch
+                    if (!editorStillValid()) { stop(service); return@launch }
+                    if (correction != null) {
+                        segments.append(t)
+                        ownsVoicePreview = true
+                        service.setVoiceComposingText(segments.text)
+                    } else if (t.isNotBlank()) {
+                        service.commitText(t)
+                    } else {
+                        clearOwnedVoicePreview(service)
                     }
                 }
             }
-
-            override fun onSegmentFinal(text: String?) {
-                val t = text.orEmpty()
-                if (t.isNotBlank()) {
-                    logI("segment final len=${t.length}")
-                    tlogI("Voice segment final")
-                    service.lifecycleScope.launch { service.commitText(t) }
-                } else {
-                    logI("segment final blank")
-                    service.lifecycleScope.launch { service.clearVoiceComposingText() }
-                }
-            }
-
             override fun onSessionEnded() {
-                logI("provider session ended")
-                tlogI("Voice provider session ended")
-                // Any partial that wasn't followed by a final (e.g. provider
-                // discarded it via speaker filter / VAD silence / cancel) is
-                // now an orphan — clear it instead of leaving stale composing.
                 service.lifecycleScope.launch {
-                    service.clearVoiceComposingText()
-                    onFinished()
+                    if (token != sessionGeneration || providerEnded) return@launch
+                    providerEnded = true
+                    cloudWork = launch {
+                        finishing = true
+                        activeCapture?.stop()
+                        activeCapture = null
+                        activeAudioFeedQueue?.close()
+                        if (!editorStillValid()) { stop(service); return@launch }
+                        val correctionCall: (suspend (String) -> String)? = if (correction != null && service.isVoiceCloudAllowed()) {
+                            onStatus(service.getString(org.fcitx.fcitx5.android.R.string.voice_session_correcting))
+                            val operation: suspend (String) -> String = { original ->
+                                withContext(Dispatchers.IO) { VoiceCloudClient.correct(correction, original) }
+                            }
+                            operation
+                        } else null
+                        val result = segments.finish(correct = correctionCall) ?: return@launch
+                        if (token != sessionGeneration) return@launch
+                        if (!editorStillValid()) { stop(service); return@launch }
+                        if (result.fallback) {
+                            onStatus(service.getString(org.fcitx.fcitx5.android.R.string.voice_correction_fallback))
+                            android.widget.Toast.makeText(service, org.fcitx.fcitx5.android.R.string.voice_correction_fallback, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        if (correction != null && result.text.isNotBlank()) service.commitVoiceText(result.text)
+                        else clearOwnedVoicePreview(service)
+                        onFinished()
+                        stopSession(service, keepConnectionWarm = true)
+                    }
                 }
-                stopSession(service, keepConnectionWarm = true)
             }
-
             override fun onError(code: Int, message: String?) {
-                logW("provider error $code: $message")
-                Timber.w("Voice provider error $code: $message")
                 service.lifecycleScope.launch {
-                    service.clearVoiceComposingText()
+                    if (token != sessionGeneration || providerEnded) return@launch
+                    providerEnded = true
+                    clearOwnedVoicePreview(service)
                     onFinished()
                     onError(message ?: appContext.getString(org.fcitx.fcitx5.android.R.string.voice_error_failed))
+                    stopSession(service, keepConnectionWarm = false)
                 }
-                stopSession(service, keepConnectionWarm = false)
             }
         }
 
@@ -507,7 +579,7 @@ object VoiceInputProviderManager {
             if (voiceSessionTerminalized || activeConnection !== connectionRef) return
             voiceSessionTerminalized = true
             service.lifecycleScope.launch {
-                service.clearVoiceComposingText()
+                clearOwnedVoicePreview(service)
                 onStatus("")
                 onFinished()
                 onError(message)
@@ -758,6 +830,7 @@ object VoiceInputProviderManager {
         onError: (String) -> Unit,
     ) {
         if (activeCapture != null) return
+        val token = sessionGeneration
         synchronized(preRollLock) {
             preRollBuffer.clear()
             preRollActive = true
@@ -768,27 +841,31 @@ object VoiceInputProviderManager {
             config = preRollConfig,
             onPcm = { buf, off, len, pts ->
                 val packet = QueuedAudio(buf.copyOfRange(off, off + len), pts)
-                val pushDirect = synchronized(preRollLock) {
-                    if (preRollActive) {
-                        preRollBuffer.addLast(packet)
-                        while (preRollBuffer.size > 1 &&
-                            pts - preRollBuffer.first().ptsMs > PRE_ROLL_MAX_MS
-                        ) {
-                            preRollBuffer.removeFirst()
+                service.lifecycleScope.launch {
+                    if (token != sessionGeneration) return@launch
+                    val pushDirect = synchronized(preRollLock) {
+                        if (preRollActive) {
+                            preRollBuffer.addLast(packet)
+                            while (preRollBuffer.size > 1 &&
+                                pts - preRollBuffer.first().ptsMs > PRE_ROLL_MAX_MS
+                            ) {
+                                preRollBuffer.removeFirst()
+                            }
+                            false
+                        } else {
+                            true
                         }
-                        false
-                    } else {
-                        true
+                    }
+                    if (pushDirect) {
+                        activeAudioFeedQueue?.trySend(packet)
                     }
                 }
-                if (pushDirect) {
-                    activeAudioFeedQueue?.trySend(packet)
-                }
             },
-            onLevel = { rms -> service.lifecycleScope.launch { onLevel(rms) } },
+            onLevel = { rms -> service.lifecycleScope.launch { if (token == sessionGeneration) onLevel(rms) } },
             onError = { msg ->
-                service.lifecycleScope.launch { onError(msg) }
-                stop(service)
+                service.lifecycleScope.launch {
+                    if (token == sessionGeneration) { onError(msg); stop(service) }
+                }
             },
         )
         if (!capture.start()) {
@@ -834,32 +911,49 @@ object VoiceInputProviderManager {
     private fun launchAudioFeedJob(
         service: FcitxInputMethodService,
         queue: Channel<QueuedAudio>,
-    ): Job = service.lifecycleScope.launch(Dispatchers.IO) {
-        for (packet in queue) {
-            val currentProvider = activeProvider ?: continue
-            try {
-                currentProvider.feedAudio(
-                    packet.pcm, 0, packet.pcm.size, packet.ptsMs,
-                )
-            } catch (e: RemoteException) {
-                // Binder is dead — provider crashed or was killed. Don't keep
-                // looping silently; surface via the callback so the UI clears
-                // its "listening" state and stopSession unwinds.
-                Timber.w(e, "feedAudio failed — provider gone, aborting session")
-                val cb = activeCallback
-                withContext(Dispatchers.Main) {
-                    if (cb != null) {
-                        runCatching {
-                            cb.onError(
-                                VoiceInputIpc.ErrorCodes.UNKNOWN,
-                                "Provider disconnected",
-                            )
+    ): Job {
+        val token = sessionGeneration
+        return service.lifecycleScope.launch(Dispatchers.IO) {
+            for (packet in queue) {
+                if (token != sessionGeneration) return@launch
+                val currentProvider = activeProvider ?: continue
+                try {
+                    if (currentProvider is VoiceCloudProvider) {
+                        withContext(Dispatchers.Main) {
+                            if (token == sessionGeneration) currentProvider.feedAudio(packet.pcm, 0, packet.pcm.size, packet.ptsMs)
                         }
                     } else {
-                        stopSession(service, keepConnectionWarm = false)
+                        currentProvider.feedAudio(packet.pcm, 0, packet.pcm.size, packet.ptsMs)
                     }
+                    if (currentProvider is VoiceCloudProvider && currentProvider.audioLimitReached) {
+                        withContext(Dispatchers.Main) {
+                            if (token == sessionGeneration && !finishing) {
+                                activeOnStatus?.invoke(service.getString(org.fcitx.fcitx5.android.R.string.voice_session_limit))
+                                finish(service)
+                            }
+                        }
+                    }
+                } catch (e: RemoteException) {
+                    // Binder is dead — provider crashed or was killed. Don't keep
+                    // looping silently; surface via the callback so the UI clears
+                    // its "listening" state and stopSession unwinds.
+                    Timber.w(e, "feedAudio failed — provider gone, aborting session")
+                    val cb = activeCallback
+                    withContext(Dispatchers.Main) {
+                        if (token != sessionGeneration) return@withContext
+                        if (cb != null) {
+                            runCatching {
+                                cb.onError(
+                                    VoiceInputIpc.ErrorCodes.UNKNOWN,
+                                    "Provider disconnected",
+                                )
+                            }
+                        } else {
+                            stopSession(service, keepConnectionWarm = false)
+                        }
+                    }
+                    return@launch
                 }
-                return@launch
             }
         }
     }
@@ -877,6 +971,7 @@ object VoiceInputProviderManager {
         onError: (String) -> Unit,
     ) {
         if (activeCapture != null) return
+        val token = sessionGeneration
         activeProvider ?: return
         val audioQueue = Channel<QueuedAudio>(capacity = Channel.UNLIMITED)
         activeAudioFeedQueue = audioQueue
@@ -892,10 +987,11 @@ object VoiceInputProviderManager {
                     ),
                 )
             },
-            onLevel = { rms -> service.lifecycleScope.launch { onLevel(rms) } },
+            onLevel = { rms -> service.lifecycleScope.launch { if (token == sessionGeneration) onLevel(rms) } },
             onError = { msg ->
-                service.lifecycleScope.launch { onError(msg) }
-                stop(service)
+                service.lifecycleScope.launch {
+                    if (token == sessionGeneration) { onError(msg); stop(service) }
+                }
             },
         )
         activeCapture = capture
@@ -920,6 +1016,10 @@ object VoiceInputProviderManager {
             logI("finish ignored: already finishing")
             return
         }
+        if (!sessionReady) {
+            stop(context)
+            return
+        }
         finishing = true
         logI(
             "finish provider=${activeProvider != null} " +
@@ -935,6 +1035,7 @@ object VoiceInputProviderManager {
         activeCapture = null
         resetPreRoll()
 
+        val token = sessionGeneration
         val queue = activeAudioFeedQueue
         val feedJob = activeAudioFeedJob
         val scope = (context as? FcitxInputMethodService)?.lifecycleScope
@@ -943,7 +1044,7 @@ object VoiceInputProviderManager {
                 queue.close()
                 val drained = withTimeoutOrNull(FEED_DRAIN_TIMEOUT_MS) { feedJob.join() } != null
                 if (!drained) logW("feed queue drain timed out before endStream")
-                sendEndStream(context)
+                if (token == sessionGeneration) sendEndStream(context)
             }
         } else {
             sendEndStream(context)
@@ -951,6 +1052,12 @@ object VoiceInputProviderManager {
     }
 
     private fun sendEndStream(context: Context) {
+        if (activeCloudSession && (context !is FcitxInputMethodService ||
+            activeVoiceConnection == null || activeVoiceConnection !== context.currentInputConnection ||
+            !context.isVoiceCloudAllowed())) {
+            stop(context)
+            return
+        }
         try {
             activeProvider?.endStream()
             logI("endStream sent")
@@ -968,6 +1075,10 @@ object VoiceInputProviderManager {
     }
 
     fun stop(context: Context = appContext) {
+        if (context is FcitxInputMethodService && android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            context.lifecycleScope.launch { stop(context) }
+            return
+        }
         if (floatingFallbackActive) {
             stopFloatingFallback(context)
             return
@@ -975,7 +1086,24 @@ object VoiceInputProviderManager {
         stopSession(context, keepConnectionWarm = false)
     }
 
+    private fun clearOwnedVoicePreview(service: FcitxInputMethodService) {
+        if (ownsVoicePreview && activeVoiceConnection != null &&
+            activeVoiceConnection === service.currentInputConnection) service.clearVoiceComposingText()
+        ownsVoicePreview = false
+    }
+
     private fun stopSession(context: Context = appContext, keepConnectionWarm: Boolean) {
+        sessionGeneration++
+        cloudWork?.cancel()
+        cloudWork = null
+        activeOnStatus = null
+        activeCloudSession = false
+        if (context is FcitxInputMethodService) {
+            clearOwnedVoicePreview(context)
+            voiceFinishedCallback?.invoke()
+        }
+        activeVoiceConnection = null
+        ownsVoicePreview = false
         voiceSessionTerminalized = true
         logI(
             "stop provider=${activeProvider != null} " +

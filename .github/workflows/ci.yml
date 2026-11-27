@@ -2,6 +2,11 @@ name: Commit CI
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_nightly:
+        description: Publish a nightly after a successful build
+        type: boolean
+        default: true
   push:
     branches:
       - '*'
@@ -84,6 +89,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Test voice input and model management
+        if: matrix.build_type == 'standard'
+        run: |
+          ./gradlew :lib:voice-asr:testReleaseUnitTest :app:testFxReleaseUnitTest --tests 'org.fcitx.fcitx5.android.input.voice.*' --tests '*VoiceCloudFormTest'
+
       - name: Build Standard APK
         if: matrix.build_type == 'standard'
         run: |
@@ -133,6 +143,7 @@ jobs:
           path: app/build/outputs/apk/mainline/release/*.apk
 
   nightly_release:
+    if: github.event_name != 'workflow_dispatch' || inputs.publish_nightly
     needs: build_commit
     runs-on: ubuntu-22.04
     steps:

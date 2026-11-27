@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later
+     SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors -->
+<resources>
+    <string name="voice_cloud_provider">線上整句辨識</string>
+    <string name="voice_cloud_unconfigured">線上語音尚未設定或未同意啟用</string>
+    <string name="voice_cloud_sensitive">敏感輸入框不允許線上語音</string>
+    <string name="voice_cloud_audio_limit">線上錄音格式無效，請重新錄音</string>
+    <string name="voice_cloud_failed">線上語音辨識失敗，請重試</string>
+    <string name="voice_session_limit">已達到60秒，正在結束辨識</string>
+    <string name="voice_session_correcting">正在糾錯，逾時將保留原文</string>
+    <string name="voice_correction_fallback">糾錯未完成，已保留辨識原文</string>
+    <string name="voice_cloud_invalid_endpoint">線上服務位址或設定無效，請檢查設定</string>
+    <string name="voice_cloud_unauthorized">線上服務認證失敗（401），請檢查 API Key</string>
+    <string name="voice_cloud_rate_limited">線上服務請求過多（429），請稍後重試</string>
+    <string name="voice_cloud_timeout">線上辨識逾時，請重試</string>
+    <string name="voice_cloud_network">無法連線線上服務，請檢查網路</string>
+    <string name="voice_cloud_empty_response">線上服務未回傳辨識文字</string>
+    <string name="voice_cloud_invalid_response">線上服務回應格式無效</string>
+    <string name="voice_cloud_http">線上服務請求失敗，請檢查服務設定或稍後重試</string>
+</resources>

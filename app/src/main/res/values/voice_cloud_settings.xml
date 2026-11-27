@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_cloud_title">Online voice services</string>
+    <string name="voice_cloud_intro">Both services are optional. Saving a configuration does not turn it on.</string>
+    <string name="voice_cloud_asr">Speech transcription</string>
+    <string name="voice_cloud_correction">Text correction</string>
+    <string name="voice_cloud_asr_info">Send this recording after stopping to get a transcript. No offline engine or model is required.</string>
+    <string name="voice_cloud_correction_info">Correct the final transcript from a built-in voice provider. Sends only the dictated text, never audio or surrounding text.</string>
+    <string name="voice_cloud_not_configured">Not configured · Off</string>
+    <string name="voice_cloud_on">On</string>
+    <string name="voice_cloud_allowed_not_selected">Allowed · not the preferred voice input</string>
+    <string name="voice_cloud_off">Off</string>
+    <string name="voice_cloud_edit">Configure</string>
+    <string name="voice_cloud_use_asr">Use online transcription</string>
+    <string name="voice_cloud_use_correction">Enable correction</string>
+    <string name="voice_cloud_disable">Turn off</string>
+    <string name="voice_cloud_remove">Clear configuration</string>
+    <string name="voice_cloud_remove_prompt">Turn off this service and erase its saved configuration and key?</string>
+    <string name="voice_cloud_url">HTTPS API base URL</string>
+    <string name="voice_cloud_model">Model ID</string>
+    <string name="voice_cloud_key">API key</string>
+    <string name="voice_cloud_keep_key">Unchanged address: leave blank to keep the saved key</string>
+    <string name="voice_cloud_asr_help">For services compatible with OpenAI audio/transcriptions. Include any base path such as /v1; do not include /audio/transcriptions.</string>
+    <string name="voice_cloud_correction_help">Preset: DeepSeek. For another compatible service, change the base URL and model. Do not include /chat/completions.</string>
+    <string name="voice_cloud_save">Save configuration</string>
+    <string name="voice_cloud_save_off">Saved. Enable the service separately to use it.</string>
+    <string name="voice_cloud_url_error">Enter an HTTPS base URL without credentials, query, or fragment.</string>
+    <string name="voice_cloud_model_error">Enter a model ID.</string>
+    <string name="voice_cloud_key_error">Enter an API key for this address.</string>
+    <string name="voice_cloud_asr_consent">Send each completed voice recording to %1$s? This service may charge for transcription. This will select online transcription as your voice input provider.</string>
+    <string name="voice_cloud_correction_consent">Send each finished transcript to %1$s for correction? The service may charge for usage. Audio and surrounding text will not be sent for correction.</string>
+    <string name="voice_cloud_agree">Allow and enable</string>
+    <string name="voice_cloud_error">Could not access this configuration. Check the address, model and key, or reconfigure the service.</string>
+    <string name="voice_cloud_toolbar_hint">Online transcription selected. Enable the voice button in toolbar settings to use it.</string>
+</resources>

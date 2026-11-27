@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later
+     SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors -->
+<resources>
+    <string name="voice_cloud_provider">在线整句识别</string>
+    <string name="voice_cloud_unconfigured">在线语音尚未配置或未同意启用</string>
+    <string name="voice_cloud_sensitive">敏感输入框不允许在线语音</string>
+    <string name="voice_cloud_audio_limit">在线音频格式无效，请重新录音</string>
+    <string name="voice_cloud_failed">在线语音识别失败，请重试</string>
+    <string name="voice_session_limit">已达到60秒，正在结束识别</string>
+    <string name="voice_session_correcting">正在纠错，超时将保留原文</string>
+    <string name="voice_correction_fallback">纠错未完成，已保留识别原文</string>
+    <string name="voice_cloud_invalid_endpoint">在线服务地址或配置无效，请检查设置</string>
+    <string name="voice_cloud_unauthorized">在线服务认证失败（401），请检查 API Key</string>
+    <string name="voice_cloud_rate_limited">在线服务请求过多（429），请稍后重试</string>
+    <string name="voice_cloud_timeout">在线识别超时，请重试</string>
+    <string name="voice_cloud_network">无法连接在线服务，请检查网络</string>
+    <string name="voice_cloud_empty_response">在线服务未返回识别文字</string>
+    <string name="voice_cloud_invalid_response">在线服务响应格式无效</string>
+    <string name="voice_cloud_http">在线服务请求失败，请检查服务配置或稍后重试</string>
+</resources>
