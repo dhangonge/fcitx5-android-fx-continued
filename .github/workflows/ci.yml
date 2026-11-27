@@ -92,7 +92,7 @@ jobs:
       - name: Test voice input and model management
         if: matrix.build_type == 'standard'
         run: |
-          ./gradlew :lib:voice-asr:testReleaseUnitTest :app:testFxReleaseUnitTest --tests 'org.fcitx.fcitx5.android.input.voice.*' --tests '*VoiceCloudFormTest'
+          ./gradlew :lib:voice-asr:testDebugUnitTest :app:testFxDebugUnitTest --tests 'org.fcitx.fcitx5.android.input.voice.*' --tests '*VoiceCloudFormTest'
 
       - name: Build Standard APK
         if: matrix.build_type == 'standard'
