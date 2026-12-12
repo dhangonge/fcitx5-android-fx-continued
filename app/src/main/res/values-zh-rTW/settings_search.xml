@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_search_alias_input">輸入法|詞庫|語言</string>
+    <string name="settings_search_alias_layout">鍵盤佈局|高度|分體|改鍵|佈局編輯|線上編輯器</string>
+    <string name="settings_search_alias_keys">按鍵|手勢|滑動|長按|彈出字元</string>
+    <string name="settings_search_alias_candidates">候選欄|候選視窗|聯想</string>
+    <string name="settings_search_alias_voice">語音|麥克風|語音辨識|模型</string>
+    <string name="settings_search_alias_theme">主題|外觀|配色|深色模式</string>
+    <string name="settings_search_alias_icons">圖示|字型|字形</string>
+    <string name="settings_search_alias_feedback">聲音|振動|震動|觸感</string>
+    <string name="settings_search_alias_toolbar">工具列|按鈕|數字列</string>
+    <string name="settings_search_alias_clipboard">剪貼簿|剪貼板|剪切板|複製|貼上|同步</string>
+    <string name="settings_search_alias_symbols">表情|符號|膚色</string>
+    <string name="settings_search_alias_backup">備份|還原|匯入|匯出|使用者資料</string>
+    <string name="settings_search_alias_addons">附加元件|附加組件|元件|輸入引擎|拼音|碼表</string>
+    <string name="settings_search_alias_plugins">外掛|插件|擴充|第三方</string>
+    <string name="settings_search_alias_advanced">進階|相容性|全域選項</string>
+    <string name="settings_search_alias_about">關於|說明|常見問題|版本</string>
+    <string name="settings_search_alias_developer">開發者|偵錯|日誌|重新啟動|堆積轉儲</string>
+    <string name="settings_search_alias_update">更新|升級</string>
+    <string name="settings_search_hint">搜尋設定</string>
+    <string name="settings_search_empty">找不到符合的設定</string>
+    <string name="settings_search_prompt">輸入設定名稱或關鍵字</string>
+    <string name="settings_search_matched">相關設定</string>
+    <string name="settings_search_dangerous">定位設定 · 操作需在頁面內確認</string>
+</resources>

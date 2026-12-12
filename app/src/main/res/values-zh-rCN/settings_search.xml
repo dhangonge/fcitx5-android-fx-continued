@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_search_alias_input">输入法|词库|语言</string>
+    <string name="settings_search_alias_layout">键盘布局|高度|分体|改键|布局编辑|在线编辑器</string>
+    <string name="settings_search_alias_keys">按键|手势|滑动|长按|弹出字符</string>
+    <string name="settings_search_alias_candidates">候选栏|候选窗口|联想</string>
+    <string name="settings_search_alias_voice">语音|麦克风|语音识别|模型</string>
+    <string name="settings_search_alias_theme">主题|外观|配色|深色模式</string>
+    <string name="settings_search_alias_icons">图标|字体|字形</string>
+    <string name="settings_search_alias_feedback">声音|振动|震动|触感</string>
+    <string name="settings_search_alias_toolbar">工具栏|按钮|数字行</string>
+    <string name="settings_search_alias_clipboard">剪贴板|剪切板|复制|粘贴|同步</string>
+    <string name="settings_search_alias_symbols">表情|符号|肤色</string>
+    <string name="settings_search_alias_backup">备份|恢复|导入|导出|用户数据</string>
+    <string name="settings_search_alias_addons">附加组件|组件|输入引擎|拼音|码表</string>
+    <string name="settings_search_alias_plugins">插件|扩展|第三方</string>
+    <string name="settings_search_alias_advanced">高级|兼容性|全局选项</string>
+    <string name="settings_search_alias_about">关于|帮助|常见问题|版本</string>
+    <string name="settings_search_alias_developer">开发者|调试|日志|重启|堆转储</string>
+    <string name="settings_search_alias_update">更新|升级</string>
+    <string name="settings_search_hint">搜索设置</string>
+    <string name="settings_search_empty">未找到匹配设置</string>
+    <string name="settings_search_prompt">输入设置名称或关键词</string>
+    <string name="settings_search_matched">相关设置</string>
+    <string name="settings_search_dangerous">定位设置 · 操作需在页面内确认</string>
+</resources>

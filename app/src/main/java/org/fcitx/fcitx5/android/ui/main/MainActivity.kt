@@ -29,6 +29,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsAppBarController
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsAppBarMode
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchController
 import org.fcitx.fcitx5.android.ui.setup.SetupActivity
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 import org.fcitx.fcitx5.android.utils.parcelable
@@ -52,6 +53,7 @@ class MainActivity : AppCompatActivity() {
             )
             binding.root.updatePadding(left = safeInsets.left, right = safeInsets.right)
             binding.appBar.updatePadding(top = safeInsets.top)
+            binding.settingsSearchView.updatePadding(top = safeInsets.top)
             // The shell owns top/side insets; pages retain their navigation-bar bottom padding.
             WindowInsetsCompat.Builder(windowInsets).apply {
                 for (type in intArrayOf(
@@ -71,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         navController = binding.navHostFragment.getFragment<NavHostFragment>().navController
         navController.graph = SettingsRoute.createGraph(navController)
+        val searchController = SettingsSearchController(this, binding, navController)
         shareReceiveManager = ShareReceiveManager(this) { message, action ->
             Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).apply {
                 action?.let { callback ->
@@ -94,6 +97,7 @@ class MainActivity : AppCompatActivity() {
             appBarController.setLiftOnScroll(it)
         }
         navController.addOnDestinationChangedListener { _, dest, args ->
+            searchController.setHome(dest.hasRoute<SettingsRoute.Index>())
             appBarController.setMode(
                 if (dest.hasRoute<SettingsRoute.Index>()) SettingsAppBarMode.HOME
                 else SettingsAppBarMode.STANDARD
