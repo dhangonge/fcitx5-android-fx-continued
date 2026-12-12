@@ -8,6 +8,11 @@
 # disable obfuscation
 -dontobfuscate
 
+# Long-press preference restore reads the AndroidX default through reflection.
+-keepclassmembers class androidx.preference.Preference {
+    java.lang.Object mDefaultValue;
+}
+
 # Keep JNI interface
 -keep class org.fcitx.fcitx5.android.core.* { *; }
 -keep class org.fcitx.fcitx5.android.data.pinyin.customphrase.PinyinCustomPhrase {
