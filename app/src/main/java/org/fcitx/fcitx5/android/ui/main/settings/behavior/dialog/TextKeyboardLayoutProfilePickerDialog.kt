@@ -10,6 +10,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
 import org.fcitx.fcitx5.android.utils.toast
 
 object TextKeyboardLayoutProfilePickerDialog {
@@ -32,7 +33,7 @@ object TextKeyboardLayoutProfilePickerDialog {
         val labels = sortedProfiles.map { profile -> context.displayProfile(profile) }.toTypedArray()
         val selected = sortedProfiles.indexOf(current).coerceAtLeast(0)
 
-        return AlertDialog.Builder(context)
+        return context.settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_file_select_title)
             .setSingleChoiceItems(labels, selected) { dialog, which ->
                 val target = sortedProfiles.getOrNull(which) ?: return@setSingleChoiceItems

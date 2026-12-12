@@ -6,7 +6,7 @@ package org.fcitx.fcitx5.android.ui.common
 
 import android.content.Context
 import android.os.Looper
-import androidx.appcompat.app.AlertDialog
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
 import androidx.preference.Preference
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -41,7 +41,7 @@ class ThemeSelectPreference(context: Context, private val defaultTheme: Theme) :
                 view.post { adapter.setThemes(themes, selectedThemeName) }
             }
         }
-        val dialog = AlertDialog.Builder(context)
+        val dialog = context.settingsDialogBuilder()
             .setTitle(title)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 adapter.selectedTheme?.let {

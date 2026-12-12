@@ -8,6 +8,34 @@ package org.fcitx.fcitx5.android.utils
 import android.app.AlertDialog
 import android.widget.Button
 
+// AppCompat/Material dialogs have a separate hierarchy from framework AlertDialog.
+val androidx.appcompat.app.AlertDialog.positiveButton: Button
+    get() = getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+
+val androidx.appcompat.app.AlertDialog.negativeButton: Button
+    get() = getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)
+
+val androidx.appcompat.app.AlertDialog.neutralButton: Button
+    get() = getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)
+
+fun androidx.appcompat.app.AlertDialog.onPositiveButtonClick(
+    l: androidx.appcompat.app.AlertDialog.() -> Boolean?
+): androidx.appcompat.app.AlertDialog = apply {
+    positiveButton.setOnClickListener { if (l.invoke(this) == true) dismiss() }
+}
+
+fun androidx.appcompat.app.AlertDialog.onNegativeButtonClick(
+    l: androidx.appcompat.app.AlertDialog.() -> Boolean
+): androidx.appcompat.app.AlertDialog = apply {
+    negativeButton.setOnClickListener { if (l.invoke(this)) dismiss() }
+}
+
+fun androidx.appcompat.app.AlertDialog.onNeutralButtonClick(
+    l: androidx.appcompat.app.AlertDialog.() -> Boolean
+): androidx.appcompat.app.AlertDialog = apply {
+    neutralButton.setOnClickListener { if (l.invoke(this)) dismiss() }
+}
+
 val AlertDialog.positiveButton: Button
     get() = getButton(AlertDialog.BUTTON_POSITIVE)
 

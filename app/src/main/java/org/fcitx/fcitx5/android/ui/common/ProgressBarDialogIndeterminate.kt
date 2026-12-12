@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
 import org.fcitx.fcitx5.android.utils.getGlobalSettings
 import splitties.dimensions.dp
 import splitties.resources.resolveThemeAttribute
@@ -34,7 +35,7 @@ import splitties.views.textAppearance
 @Suppress("FunctionName")
 fun Context.ProgressBarDialogIndeterminate(@StringRes title: Int): AlertDialog.Builder {
     val androidStyles = AndroidStyles(this)
-    return AlertDialog.Builder(this)
+    return settingsDialogBuilder()
         .setTitle(title)
         .setView(verticalLayout {
             val shouldAnimate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
