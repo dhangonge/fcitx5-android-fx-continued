@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.text.method.LinkMovementMethod
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.R
 import java.util.Locale
@@ -114,13 +113,15 @@ class UpdateAssetAdapter(
             progress.progress = item.progressPercent
             progress.visibility = if (item.status == AssetStatus.DOWNLOADING) View.VISIBLE else View.GONE
 
-            val bgColor = when (item.status) {
-                AssetStatus.IDLE -> android.R.color.transparent
-                AssetStatus.DOWNLOADING -> R.color.update_asset_downloading_bg
-                AssetStatus.FINISHED -> R.color.update_asset_finished_bg
-                AssetStatus.FAILED, AssetStatus.CANCELED -> R.color.update_asset_failed_bg
+            val bgAttr = when (item.status) {
+                AssetStatus.IDLE -> com.google.android.material.R.attr.colorSurfaceContainerHigh
+                AssetStatus.DOWNLOADING -> com.google.android.material.R.attr.colorSecondaryContainer
+                AssetStatus.FINISHED -> com.google.android.material.R.attr.colorTertiaryContainer
+                AssetStatus.FAILED, AssetStatus.CANCELED -> com.google.android.material.R.attr.colorErrorContainer
             }
-            itemView.setBackgroundColor(ContextCompat.getColor(itemView.context, bgColor))
+            (itemView as com.google.android.material.card.MaterialCardView).setCardBackgroundColor(
+                com.google.android.material.color.MaterialColors.getColor(itemView, bgAttr)
+            )
 
             when (item.status) {
                 AssetStatus.DOWNLOADING -> {

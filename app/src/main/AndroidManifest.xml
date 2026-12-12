@@ -84,13 +84,15 @@
         <activity
             android:name=".ui.setup.SetupActivity"
             android:exported="false"
-            android:launchMode="singleTask" />
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.LogActivity"
             android:directBootAware="true"
             android:exported="false"
             android:launchMode="singleTask"
-            android:parentActivityName=".ui.main.MainActivity" />
+            android:parentActivityName=".ui.main.MainActivity"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.settings.theme.CustomThemeActivity"
             android:configChanges="orientation|screenSize"
@@ -148,15 +150,18 @@
         <activity
             android:name=".ui.main.update.UpdateCheckActivity"
             android:exported="false"
-            android:label="@string/update_page_title" />
+            android:label="@string/update_page_title"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.update.UpdateHostsSettingsActivity"
             android:exported="false"
-            android:label="@string/update_hosts_settings_title" />
+            android:label="@string/update_hosts_settings_title"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.update.UpdateMirrorEditActivity"
             android:exported="false"
-            android:label="@string/update_mirror_edit_title" />
+            android:label="@string/update_mirror_edit_title"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.settings.behavior.dialog.TextKeyboardLayoutProfilePickerActivity"
             android:autoRemoveFromRecents="true"

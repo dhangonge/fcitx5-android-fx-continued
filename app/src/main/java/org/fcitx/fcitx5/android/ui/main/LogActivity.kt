@@ -7,16 +7,14 @@ package org.fcitx.fcitx5.android.ui.main
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
-import android.view.ViewGroup
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,7 +30,6 @@ import org.fcitx.fcitx5.android.utils.iso8601UTCDateTime
 import org.fcitx.fcitx5.android.utils.item
 import org.fcitx.fcitx5.android.utils.toast
 import splitties.resources.styledColor
-import splitties.views.topPadding
 
 class LogActivity : AppCompatActivity() {
 
@@ -62,29 +59,20 @@ class LogActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SettingsTheme.applyToActivity(this)
         logFilterQuery = savedInstanceState?.getString(STATE_LOG_FILTER_QUERY).orEmpty()
         enableEdgeToEdge()
         val binding = ActivityLogBinding.inflate(layoutInflater)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
-            val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
-            val navBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            binding.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = navBars.left
-                rightMargin = navBars.right
-            }
-            binding.toolbar.topPadding = statusBars.top
-            binding.logView.setBottomPadding(navBars.bottom)
-            windowInsets
-        }
         setContentView(binding.root)
-        setSupportActionBar(binding.toolbar)
+        bindSettingsToolbar(binding.toolbar, binding.logView)
         with(binding) {
             this@LogActivity.logView = logView
             logView.setFilterQuery(logFilterQuery)
             if (intent.hasExtra(FROM_CRASH)) {
                 fromCrash = true
+                supportActionBar!!.setDisplayHomeAsUpEnabled(false)
                 supportActionBar!!.setTitle(R.string.crash_logs)
-                AlertDialog.Builder(this@LogActivity)
+                MaterialAlertDialogBuilder(this@LogActivity)
                     .setTitle(R.string.app_crash)
                     .setMessage(R.string.app_crash_message)
                     .setPositiveButton(android.R.string.ok, null)
