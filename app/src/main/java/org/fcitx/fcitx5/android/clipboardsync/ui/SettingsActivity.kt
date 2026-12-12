@@ -712,6 +712,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         private fun submitTestPush(dialog: AlertDialog) {
+            val context = context ?: return
             val prefs = preferenceManager.sharedPreferences ?: return
             val activeProfile = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
                 ?: PROFILE_SYNC_CLIPBOARD
@@ -888,6 +889,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         private fun testConnection() {
+            val context = context ?: return
             val prefs = preferenceManager.sharedPreferences ?: return
             if (!isQuickSyncEnabled(prefs)) {
                 MaterialAlertDialogBuilder(requireContext())
