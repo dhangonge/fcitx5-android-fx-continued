@@ -2,6 +2,11 @@ name: Commit CI
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_nightly:
+        description: Publish a nightly release
+        type: boolean
+        default: true
   push:
     branches:
       - '*'
@@ -133,6 +138,7 @@ jobs:
           path: app/build/outputs/apk/mainline/release/*.apk
 
   nightly_release:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && inputs.publish_nightly)
     needs: build_commit
     runs-on: ubuntu-22.04
     steps:
