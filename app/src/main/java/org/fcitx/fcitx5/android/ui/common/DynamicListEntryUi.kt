@@ -4,6 +4,11 @@
  */
 package org.fcitx.fcitx5.android.ui.common
 
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import org.fcitx.fcitx5.android.ui.main.settings.design.isMainSettingsHost
+import androidx.recyclerview.widget.RecyclerView
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
@@ -68,8 +73,27 @@ class DynamicListEntryUi(override val ctx: Context) : Ui {
     }
 
     override val root: View = constraintLayout {
-        layoutParams = ViewGroup.LayoutParams(matchParent, wrapContent)
-        backgroundColor = styledColor(android.R.attr.colorBackground)
+        if (ctx.isMainSettingsHost()) {
+            layoutParams = RecyclerView.LayoutParams(matchParent, wrapContent).apply {
+                bottomMargin = dp(4)
+            }
+            val shape = GradientDrawable().apply {
+                cornerRadius = dp(20f)
+                setColor(styledColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
+            }
+            val mask = GradientDrawable().apply {
+                cornerRadius = dp(20f)
+                setColor(android.graphics.Color.WHITE)
+            }
+            background = RippleDrawable(
+                ColorStateList.valueOf(styledColor(com.google.android.material.R.attr.colorSecondaryContainer)),
+                shape,
+                mask
+            )
+        } else {
+            layoutParams = ViewGroup.LayoutParams(matchParent, wrapContent)
+            backgroundColor = styledColor(android.R.attr.colorBackground)
+        }
         minHeight = styledDimenPxSize(android.R.attr.listPreferredItemHeightSmall)
 
         val paddingStart = styledDimenPxSize(android.R.attr.listPreferredItemPaddingStart)

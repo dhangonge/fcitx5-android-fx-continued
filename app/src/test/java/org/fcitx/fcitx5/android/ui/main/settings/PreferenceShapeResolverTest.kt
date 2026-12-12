@@ -26,6 +26,26 @@ class PreferenceShapeResolverTest {
         assertEquals(listOf(FIRST, LAST, SINGLE, SINGLE), PreferenceShapeResolver.resolve(rows))
     }
 
+    @Test fun nestedCustomHeadingsFromDynamicConfigBreakCards() {
+        // PreferenceScreenFactory.custom flattens nested headings into the visible screen.
+        val rows = listOf(
+            Row("top"), Row("outer", isHeading = true), Row("outerValue"),
+            Row("nested", isHeading = true), Row("nestedA"), Row("nestedB"),
+            Row("emptyCustom", isHeading = true), Row("nextCustom", isHeading = true),
+            Row("nextValue"), Row("trailingCustom", isHeading = true)
+        )
+        assertEquals(
+            listOf(SINGLE, NONE, SINGLE, NONE, FIRST, LAST, NONE, NONE, SINGLE, NONE),
+            PreferenceShapeResolver.resolve(rows)
+        )
+    }
+
+    @Test fun dynamicConfigHiddenChildrenLeaveConsecutiveHeadingsSafe() {
+        val rows = listOf(Row("outer", true), Row("hiddenKeyGroup", true), Row("visible"))
+        assertEquals(listOf(NONE, NONE, SINGLE), PreferenceShapeResolver.resolve(rows))
+        assertEquals(listOf(NONE, NONE), PreferenceShapeResolver.resolve(rows.dropLast(1)))
+    }
+
     @Test fun removalAndAppendedToolsRecalculateBoundaries() {
         val rows = listOf(Row("a"), Row("b"), Row("tool"))
         assertEquals(listOf(FIRST, MIDDLE, LAST), PreferenceShapeResolver.resolve(rows))
