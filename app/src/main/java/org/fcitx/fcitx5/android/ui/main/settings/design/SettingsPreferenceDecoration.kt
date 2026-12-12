@@ -122,7 +122,7 @@ class SettingsPreferenceDecoration(
         val background = MaterialShapeDrawable(model).apply { fillColor = ColorStateList.valueOf(color) }
         val mask = MaterialShapeDrawable(model).apply { fillColor = ColorStateList.valueOf(android.graphics.Color.WHITE) }
         view.background = RippleDrawable(
-            ColorStateList.valueOf(MaterialColors.getColor(view, com.google.android.material.R.attr.colorControlHighlight)), background, mask
+            ColorStateList.valueOf(MaterialColors.getColor(view, android.R.attr.colorControlHighlight)), background, mask
         )
         view.clipToOutline = true
     }
