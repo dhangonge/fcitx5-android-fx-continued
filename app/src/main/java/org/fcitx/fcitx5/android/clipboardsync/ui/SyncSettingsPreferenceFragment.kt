@@ -6,6 +6,8 @@ package org.fcitx.fcitx5.android.clipboardsync.ui
 
 import android.os.Bundle
 import android.view.View
+import androidx.preference.EditTextPreference
+import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsPreferenceDecoration
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsPreferenceHighlighter
@@ -24,6 +26,16 @@ abstract class SyncSettingsPreferenceFragment : PreferenceFragmentCompat() {
         arguments?.getString(ClipboardSyncSettingsActivity.EXTRA_FOCUS_KEY)?.let {
             highlighter?.focus(SettingsFocusRequest(it))
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        if (preference !is EditTextPreference) return super.onDisplayPreferenceDialog(preference)
+        val tag = "sync_preference_dialog"
+        if (parentFragmentManager.findFragmentByTag(tag) != null) return
+        SyncEditTextPreferenceDialogFragment.newInstance(preference.key).apply {
+            setTargetFragment(this@SyncSettingsPreferenceFragment, 0)
+        }.show(parentFragmentManager, tag)
     }
 
     override fun onDestroyView() {
