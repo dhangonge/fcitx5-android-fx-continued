@@ -12,7 +12,7 @@
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
-    <style name="Widget.FcitxSettings.AppBarLayout" parent="Widget.Material3.AppBarLayout">
+    <style name="Widget.FcitxSettings.AppBarLayout" parent="Widget.Material3Expressive.AppBarLayout">
         <item name="android:background">?attr/colorSurface</item>
         <item name="android:elevation">0dp</item>
         <item name="android:stateListAnimator">@null</item>
@@ -20,7 +20,7 @@
         <item name="liftOnScrollColor">?attr/colorSurfaceContainer</item>
     </style>
 
-    <style name="Widget.FcitxSettings.Toolbar" parent="Widget.Material3.Toolbar">
+    <style name="Widget.FcitxSettings.Toolbar" parent="Widget.Material3Expressive.Toolbar">
         <item name="android:background">@android:color/transparent</item>
         <item name="android:minHeight">@dimen/settings_toolbar_height</item>
         <item name="titleTextAppearance">@style/TextAppearance.FcitxSettings.CollapsedTitle</item>

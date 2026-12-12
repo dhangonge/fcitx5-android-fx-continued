@@ -39,7 +39,7 @@
         <item name="colorPrimaryInverse">@color/settings_inverse_primary</item>
         <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:colorBackground">?attr/colorSurface</item>
-        <item name="dynamicColorThemeOverlay">@style/ThemeOverlay.Material3.DynamicColors.DayNight</item>
+        <item name="dynamicColorThemeOverlay">@style/ThemeOverlay.Material3Expressive.DynamicColors.DayNight</item>
         <item name="appBarLayoutStyle">@style/Widget.FcitxSettings.AppBarLayout</item>
         <item name="toolbarStyle">@style/Widget.FcitxSettings.Toolbar</item>
         <item name="colorLogFatal">@color/settings_log_fatal</item>

@@ -28,8 +28,11 @@
             app:expandedTitleMarginEnd="@dimen/settings_space_lg"
             app:expandedTitleMarginStart="@dimen/settings_space_lg"
             app:expandedTitleTextAppearance="@style/TextAppearance.FcitxSettings.ExpandedTitle"
+            app:extraMultilineHeightEnabled="true"
+            app:forceApplySystemWindowInsetTop="false"
             app:layout_scrollFlags="scroll|exitUntilCollapsed|snap"
             app:maxLines="2"
+            app:titleCollapseMode="scale"
             app:toolbarId="@id/toolbar">
 
             <com.google.android.material.appbar.MaterialToolbar
