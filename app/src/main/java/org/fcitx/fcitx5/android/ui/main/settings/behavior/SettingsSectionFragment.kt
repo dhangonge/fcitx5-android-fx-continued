@@ -29,6 +29,8 @@ class SettingsSectionFragment : KeyboardGroupFragment() {
 
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
         super.onPreferenceUiCreated(screen)
+        advancedEvaluator?.destroy()
+        advancedEvaluator = null
         val advanced = AppPrefs.getInstance().advanced
         val keys = SettingsCatalog.items.filter { it.section == section && it.provider == "advanced" }.map { it.key }.toSet()
         if (keys.isNotEmpty()) {

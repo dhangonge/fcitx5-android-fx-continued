@@ -29,6 +29,7 @@ class CandidatesSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
         screen.addCategory(R.string.settings_candidates_window) {
             windowRows.forEach { addPreference(it) }
         }
+        keyboardEvaluator?.destroy()
         keyboardEvaluator = ManagedPreferenceVisibilityEvaluator(keyboard) { changes ->
             activity?.runOnUiThread {
                 changes.forEach { (key, enabled) -> findPreference<Preference>(key)?.isEnabled = enabled }

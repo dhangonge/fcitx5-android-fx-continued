@@ -16,6 +16,8 @@ class SettingsPreferenceHighlighter(
 ) : AutoCloseable {
     private var request: SettingsFocusRequest? = null
     private var scrolled = false
+    private var lastRequestId: String? = null
+    private val unavailable = Runnable { request = null }
     private val clear = Runnable { decoration.highlight(null) }
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         val pending = request
@@ -31,6 +33,7 @@ class SettingsPreferenceHighlighter(
                     decoration.highlight(pending.key)
                     list.removeCallbacks(clear)
                     list.postDelayed(clear, 1200)
+                    list.removeCallbacks(unavailable)
                     request = null
                 }
             }
@@ -41,14 +44,20 @@ class SettingsPreferenceHighlighter(
     init { list.viewTreeObserver.addOnPreDrawListener(preDraw) }
 
     fun focus(request: SettingsFocusRequest) {
+        if (request.requestId == lastRequestId) return
+        lastRequestId = request.requestId
         this.request = request
         scrolled = false
+        list.removeCallbacks(unavailable)
+        // Dynamic configuration may legitimately omit a requested row.
+        list.postDelayed(unavailable, 5000)
         list.invalidate()
     }
 
     override fun close() {
         request = null
         list.removeCallbacks(clear)
+        list.removeCallbacks(unavailable)
         if (list.viewTreeObserver.isAlive) list.viewTreeObserver.removeOnPreDrawListener(preDraw)
         decoration.highlight(null)
     }

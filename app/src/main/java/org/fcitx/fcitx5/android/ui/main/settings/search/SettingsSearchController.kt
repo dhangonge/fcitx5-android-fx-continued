@@ -44,6 +44,11 @@ class SettingsSearchController(
         activity.onBackPressedDispatcher.addCallback(activity, back)
         binding.settingsSearchView.setStatusBarSpacerEnabled(false)
         binding.settingsSearchView.addTransitionListener { _, _, state ->
+            if (state == SearchView.TransitionState.SHOWING) {
+                // NavHost callbacks may have started after Activity.onCreate.
+                back.remove()
+                activity.onBackPressedDispatcher.addCallback(activity, back)
+            }
             back.isEnabled = state != SearchView.TransitionState.HIDDEN
             if (state == SearchView.TransitionState.HIDDEN) {
                 val entry = pendingEntry
