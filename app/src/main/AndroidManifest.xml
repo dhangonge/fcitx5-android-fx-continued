@@ -105,7 +105,8 @@
             android:name=".ui.main.settings.icon.IconThemeListActivity"
             android:configChanges="orientation|screenSize"
             android:exported="false"
-            android:label="@string/icon_theme" />
+            android:label="@string/icon_theme"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.settings.icon.IconThemeEditorActivity"
             android:configChanges="orientation|screenSize"
@@ -304,7 +305,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="@string/app_name"
-            android:theme="@style/Theme.ClipboardSync.Settings" />
+            android:theme="@style/Theme.FcitxSettings" />
 
         <activity
             android:name=".clipboardsync.ui.ClipboardCaptureActivity"
