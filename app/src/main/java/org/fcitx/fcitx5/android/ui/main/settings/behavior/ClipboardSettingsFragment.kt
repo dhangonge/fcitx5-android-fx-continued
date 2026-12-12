@@ -19,6 +19,7 @@ class ClipboardSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance
         screen.addPreference(
             Preference(context).apply {
                 key = "clipboard_sync_settings_entry"
+                isPersistent = false
                 title = context.getString(R.string.clipboard_sync_settings)
                 summary = context.getString(R.string.clipboard_sync_settings_summary)
                 isIconSpaceReserved = false

@@ -28,6 +28,12 @@ class AboutFragment : PaddingPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
+            addPreference(R.string.settings_check_update) {
+                startActivity(Intent(requireContext(), UpdateCheckActivity::class.java))
+            }
+            addPreference(R.string.faq) {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.faqUrl)))
+            }
             addPreference(R.string.privacy_policy) {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.privacyPolicyUrl)))
             }
@@ -46,6 +52,8 @@ class AboutFragment : PaddingPreferenceFragment() {
             addCategory(R.string.version) {
                 isIconSpaceReserved = false
                 currentVersionPreference = Preference(requireContext()).apply {
+                    key = "about_current_version"
+                    isPersistent = false
                     setTitle(R.string.current_version)
                     summary = Const.versionName
                     isSingleLineTitle = false

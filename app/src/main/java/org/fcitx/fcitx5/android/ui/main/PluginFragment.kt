@@ -17,6 +17,10 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceScreen
+import androidx.preference.Preference
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceVisibilityEvaluator
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.PrefixListDialogFragment
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.fcitx.fcitx5.android.R
@@ -31,6 +35,28 @@ import org.fcitx.fcitx5.android.utils.addPreference
 class PluginFragment : PaddingPreferenceFragment() {
 
     private var firstRun = true
+    private var evaluator: ManagedPreferenceVisibilityEvaluator? = null
+
+    private fun pluginPrefixesSummary() = AppPrefs.getInstance().advanced.allowedPluginPrefixes.getValue().joinToString(", ")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val advanced = AppPrefs.getInstance().advanced
+        evaluator = ManagedPreferenceVisibilityEvaluator(advanced) { changes ->
+            activity?.runOnUiThread {
+                changes.forEach { (key, enabled) -> findPreference<Preference>(key)?.isEnabled = enabled }
+            }
+        }.also { it.evaluateVisibility() }
+        childFragmentManager.setFragmentResultListener(PrefixListDialogFragment.REQUEST_KEY, this) { _, _ ->
+            findPreference<Preference>(advanced.allowedPluginPrefixes.key)?.summary = pluginPrefixesSummary()
+        }
+    }
+
+    override fun onDestroy() {
+        evaluator?.destroy()
+        evaluator = null
+        super.onDestroy()
+    }
 
     private lateinit var synced: DataManager.PluginSet
     private lateinit var detected: DataManager.PluginSet
@@ -103,6 +129,23 @@ class PluginFragment : PaddingPreferenceFragment() {
 
     private fun createPreferenceScreen(): PreferenceScreen =
         preferenceManager.createPreferenceScreen(requireContext()).apply {
+            addCategory(R.string.settings_plugin_compatibility) {
+                val advanced = AppPrefs.getInstance().advanced
+                advanced.managedPreferencesUi.filter {
+                    it.key == "allow_original_plugins" || it.key == "allowed_plugin_prefixes"
+                }.forEach { ui ->
+                    addPreference(ui.createUi(requireContext()).apply {
+                        isEnabled = ui.isEnabled()
+                        if (key == "allowed_plugin_prefixes") {
+                            summary = pluginPrefixesSummary()
+                            setOnPreferenceClickListener {
+                                PrefixListDialogFragment().show(childFragmentManager, PrefixListDialogFragment.TAG)
+                                true
+                            }
+                        }
+                    })
+                }
+            }
             if (synced != detected) {
                 addPreference(R.string.plugin_needs_reload, icon = R.drawable.ic_baseline_info_24) {
                     DataManager.addOnNextSyncedCallback {
