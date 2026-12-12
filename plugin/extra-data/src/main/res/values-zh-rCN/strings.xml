@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name_debug">小企鹅附加数据插件（调试）</string>
-    <string name="app_name_release">小企鹅附加数据插件</string>
-    <string name="description">小企鹅（Fcitx5）的 Unicode、笔画与简繁转换数据，以及英文拼写词典</string>
-</resources>
