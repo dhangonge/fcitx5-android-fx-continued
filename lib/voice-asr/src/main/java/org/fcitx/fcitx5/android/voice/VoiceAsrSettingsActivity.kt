@@ -15,12 +15,22 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.DynamicColors
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -42,7 +52,6 @@ import org.fcitx.fcitx5.android.voice.engine.ModelStore
 import org.fcitx.fcitx5.android.voice.engine.RemoteModel
 import splitties.dimensions.dp
 import splitties.views.dsl.core.add
-import splitties.views.dsl.core.button
 import splitties.views.dsl.core.horizontalLayout
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
@@ -83,6 +92,7 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         }
 
     private val progressViews = mutableMapOf<String, TextView>()
+    private val progressIndicators = mutableMapOf<String, LinearProgressIndicator>()
     private var pending: Map<String, Long> = emptyMap()
 
     private data class InstalledModel(
@@ -130,18 +140,46 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DynamicColors.applyToActivityIfAvailable(this)
         enableEdgeToEdge()
         content = verticalLayout {
             setPadding(dp(20), dp(20), dp(20), dp(24))
         }
-        val root = content.wrapInScrollView()
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            content.setPadding(dp(20), dp(20) + bars.top, dp(20), dp(24) + bars.bottom)
+        val toolbar = MaterialToolbar(this).apply {
+            setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface))
+        }
+        val appBar = AppBarLayout(this).apply {
+            elevation = 0f
+            addView(toolbar, AppBarLayout.LayoutParams(matchParent, dp(64)))
+        }
+        val scroll = content.wrapInScrollView().apply { isFillViewport = true }
+        val root = verticalLayout {
+            setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface))
+            add(appBar, lParams(matchParent, wrapContent))
+            add(scroll, lParams(matchParent, 0) { weight = 1f })
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.updatePadding(left = bars.left, top = bars.top, right = bars.right)
+            view.updateLayoutParams<ViewGroup.LayoutParams> { height = dp(64) + bars.top }
+            insets
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            content.updatePadding(left = dp(20) + bars.left, right = dp(20) + bars.right,
+                bottom = dp(24) + maxOf(bars.bottom, ime.bottom))
             insets
         }
         setContentView(root)
+        setSupportActionBar(toolbar)
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
         refreshAll()
+    }
+
+    override fun onSupportNavigateUp(): Boolean {
+        finish()
+        return true
     }
 
     override fun onStart() {
@@ -196,6 +234,7 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
     private fun render(state: InstallerState) {
         pending = state.downloads
         progressViews.clear()
+        progressIndicators.clear()
         content.removeAllViews()
 
         if (!EngineLibrary.isAvailable(this)) {
@@ -252,6 +291,12 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
                 }
                 progressViews[remote.id] = progress
                 add(progress, lParams(matchParent, wrapContent))
+                val indicator = LinearProgressIndicator(this@VoiceAsrSettingsActivity).apply {
+                    isIndeterminate = true
+                    visibility = if (busy) View.VISIBLE else View.GONE
+                }
+                progressIndicators[remote.id] = indicator
+                add(indicator, lParams(matchParent, wrapContent) { topMargin = dp(8) })
                 if (busy && state.downloads[remote.id] == null &&
                     !ModelDownloader.isRunning(remote.id)
                 ) {
@@ -264,31 +309,31 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
                     // A stalled transfer (no route to the release CDN, which is the
                     // normal case behind a firewall) would otherwise keep the row
                     // busy forever with no way back.
-                    add(button {
+                    add(materialButton {
                         text = getString(R.string.cancel_download)
                         setOnClickListener { cancelDownload(remote) }
                     }, lParams(wrapContent, wrapContent) { topMargin = dp(4) })
                 }
                 if (!alreadyInstalled && !busy) {
                     if (remote.hasMirror) {
-                        add(button {
+                        add(materialButton {
                             text = getString(
                                 R.string.download_mirror, formatSize(remote.mirrorBytes)
                             )
                             setOnClickListener { startMirrorDownload(remote) }
                         }, lParams(wrapContent, wrapContent) { topMargin = dp(4) })
                     }
-                    add(button {
+                    add(materialButton {
                         text = getString(R.string.download_github, formatSize(remote.archiveBytes))
                         setOnClickListener { startDownload(remote) }
                     }, lParams(wrapContent, wrapContent) { topMargin = dp(4) })
                 }
             }
-            content.addBlock(column, bottom = 12)
+            content.addCard(column, bottom = 12)
         }
 
         content.addLabel(getString(R.string.imported_hint), size = 12f, dim = true, bottom = 8)
-        content.addBlock(button {
+        content.addBlock(materialButton {
             text = getString(R.string.import_model)
             setOnClickListener { runCatching { importModel.launch(arrayOf("*/*")) } }
         }, top = 4)
@@ -305,25 +350,27 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         }
         val activeId = if (kind == ModelKind.STREAMING) state.activeStreaming else state.activeBatch
         models.forEach { model ->
-            val row = horizontalLayout {
+            val column = verticalLayout {
                 add(textView {
                     text = model.id
-                    textSize = 14f
-                }, lParams(0, wrapContent) { weight = 1f })
-                add(button {
-                    text = getString(if (activeId == model.id) R.string.in_use else R.string.use)
-                    isEnabled = activeId != model.id
-                    setOnClickListener {
-                        setActive(kind, model.id)
-                        refreshAll()
-                    }
-                }, lParams(wrapContent, wrapContent) { startMargin = dp(8) })
-                add(button {
-                    text = getString(R.string.voice_model_delete)
-                    setOnClickListener { confirmDelete(model) }
-                }, lParams(wrapContent, wrapContent) { startMargin = dp(4) })
+                    textSize = 16f
+                }, lParams(matchParent, wrapContent))
+                add(horizontalLayout {
+                    add(materialButton {
+                        text = getString(if (activeId == model.id) R.string.in_use else R.string.use)
+                        isEnabled = activeId != model.id
+                        setOnClickListener {
+                            setActive(kind, model.id)
+                            refreshAll()
+                        }
+                    }, lParams(0, wrapContent) { weight = 1f })
+                    add(materialButton {
+                        text = getString(R.string.voice_model_delete)
+                        setOnClickListener { confirmDelete(model) }
+                    }, lParams(0, wrapContent) { weight = 1f; startMargin = dp(8) })
+                }, lParams(matchParent, wrapContent) { topMargin = dp(8) })
             }
-            content.addBlock(row, bottom = 8)
+            content.addCard(column, bottom = 8, selected = activeId == model.id)
         }
     }
 
@@ -396,6 +443,8 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
                     val total = cursor.getLong(
                         cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
                     )
+                    updateIndicator(modelId, done, total,
+                        installing = status == DownloadManager.STATUS_SUCCESSFUL)
                     when (status) {
                         DownloadManager.STATUS_FAILED -> getString(R.string.download_failed)
                         DownloadManager.STATUS_SUCCESSFUL -> getString(R.string.installing)
@@ -412,8 +461,22 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         // two can never run at once anyway.
         progressViews.forEach { (modelId, view) ->
             val snapshot = ModelDownloader.snapshot(modelId)?.takeIf { it.running } ?: return@forEach
+            updateIndicator(modelId, snapshot.done, snapshot.total)
             view.text = progressText(snapshot.done, snapshot.total)
             view.visibility = View.VISIBLE
+        }
+    }
+
+    private fun updateIndicator(modelId: String, done: Long, total: Long, installing: Boolean = false) {
+        progressIndicators[modelId]?.apply {
+            val indeterminate = installing || total <= 0
+            if (isIndeterminate != indeterminate) {
+                // ProgressBar cannot switch to indeterminate while visible.
+                visibility = View.INVISIBLE
+                isIndeterminate = indeterminate
+            }
+            if (!indeterminate) setProgressCompat((done * 100 / total).coerceIn(0, 100).toInt(), true)
+            visibility = View.VISIBLE
         }
     }
 
@@ -486,7 +549,7 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(model: InstalledModel) {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setMessage(getString(R.string.delete_confirm_message, model.id))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.voice_model_delete) { _, _ ->
@@ -528,6 +591,26 @@ class VoiceAsrSettingsActivity : AppCompatActivity() {
         textSize = size
         if (dim) alpha = 0.7f
     }, top = top, bottom = bottom)
+
+    private fun materialButton(init: MaterialButton.() -> Unit): MaterialButton =
+        MaterialButton(this).apply {
+            minimumHeight = dp(48)
+            init()
+        }
+
+    private fun LinearLayout.addCard(view: View, bottom: Int, selected: Boolean = false) {
+        val card = MaterialCardView(context).apply {
+            radius = dp(20).toFloat()
+            cardElevation = 0f
+            strokeWidth = 0
+            setCardBackgroundColor(MaterialColors.getColor(this,
+                if (selected) com.google.android.material.R.attr.colorSecondaryContainer
+                else com.google.android.material.R.attr.colorSurfaceContainerHigh))
+            setContentPadding(dp(16), dp(16), dp(16), dp(16))
+            addView(view)
+        }
+        addBlock(card, bottom = bottom)
+    }
 
     private fun LinearLayout.addBlock(view: View, top: Int = 0, bottom: Int = 0) {
         add(view, lParams(matchParent, wrapContent) {

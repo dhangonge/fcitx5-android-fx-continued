@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: LGPL-2.1-or-later
+    SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <color name="voice_settings_primary">#AFC6FF</color>
+    <color name="voice_settings_on_primary">#142F60</color>
+    <color name="voice_settings_primary_container">#2D4578</color>
+    <color name="voice_settings_on_primary_container">#D9E2FF</color>
+    <color name="voice_settings_secondary">#BFC6DC</color>
+    <color name="voice_settings_on_secondary">#293041</color>
+    <color name="voice_settings_secondary_container">#3F4759</color>
+    <color name="voice_settings_on_secondary_container">#DBE2F9</color>
+    <color name="voice_settings_tertiary">#DEBCDF</color>
+    <color name="voice_settings_on_tertiary">#402843</color>
+    <color name="voice_settings_tertiary_container">#583E5A</color>
+    <color name="voice_settings_on_tertiary_container">#FBD7FC</color>
+    <color name="voice_settings_error">#FFB4AB</color>
+    <color name="voice_settings_on_error">#690005</color>
+    <color name="voice_settings_error_container">#93000A</color>
+    <color name="voice_settings_on_error_container">#FFDAD6</color>
+    <color name="voice_settings_surface">#121318</color>
+    <color name="voice_settings_on_surface">#E2E2E9</color>
+    <color name="voice_settings_surface_variant">#44464F</color>
+    <color name="voice_settings_on_surface_variant">#C5C6D0</color>
+    <color name="voice_settings_outline">#8E909A</color>
+    <color name="voice_settings_outline_variant">#44464F</color>
+    <color name="voice_settings_surface_dim">#121318</color>
+    <color name="voice_settings_surface_bright">#38393F</color>
+    <color name="voice_settings_surface_container_lowest">#0D0E13</color>
+    <color name="voice_settings_surface_container_low">#1A1B20</color>
+    <color name="voice_settings_surface_container">#1E1F25</color>
+    <color name="voice_settings_surface_container_high">#282A2F</color>
+    <color name="voice_settings_surface_container_highest">#33343A</color>
+    <color name="voice_settings_inverse_surface">#E2E2E9</color>
+    <color name="voice_settings_inverse_on_surface">#2F3036</color>
+    <color name="voice_settings_inverse_primary">#465D91</color>
+</resources>

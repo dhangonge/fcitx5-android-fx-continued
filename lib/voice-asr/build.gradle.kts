@@ -142,6 +142,7 @@ dependencies {
     // of this module's public surface.
     api(project(":lib:common"))
     implementation(libs.androidx.appcompat)
+    implementation(libs.material)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines)
