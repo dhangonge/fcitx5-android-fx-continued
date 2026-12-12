@@ -25,7 +25,7 @@ class SettingsPreferenceDecoration(
     private fun dp(value: Int) = (value * density).toInt()
     private var adapter: RecyclerView.Adapter<*>? = null
     private var shapes = emptyList<PreferenceShapeResolver.Shape>()
-    private val styled = WeakHashMap<View, Pair<PreferenceShapeResolver.Shape, Boolean>>()
+    private val styled = WeakHashMap<View, Triple<PreferenceShapeResolver.Shape, Boolean, android.graphics.drawable.Drawable?>>()
     private var highlightedKey: String? = null
     private var dirty = true
     private val refresh = Runnable {
@@ -103,12 +103,12 @@ class SettingsPreferenceDecoration(
         val pref = (adapter as? PreferenceGroupAdapter)?.getItem(position) ?: return
         val highlighted = highlightedKey != null && pref.key == highlightedKey
         view.minimumHeight = dp(if (shape == PreferenceShapeResolver.Shape.NONE) 48 else if (pref.summary.isNullOrEmpty()) 64 else 76)
-        val signature = shape to highlighted
+        val signature = Triple(shape, highlighted, view.background)
         if (styled[view] == signature) return
-        styled[view] = signature
         if (shape == PreferenceShapeResolver.Shape.NONE) {
             view.background = null
             view.clipToOutline = false
+            styled[view] = Triple(shape, highlighted, null)
             return
         }
         val outer = dp(20).toFloat()
@@ -125,6 +125,8 @@ class SettingsPreferenceDecoration(
             ColorStateList.valueOf(MaterialColors.getColor(view, android.R.attr.colorControlHighlight)), background, mask
         )
         view.clipToOutline = true
+        // Preference.onBindViewHolder may restore its own background on a reused holder.
+        styled[view] = Triple(shape, highlighted, view.background)
     }
 
     fun highlight(key: String?) {
