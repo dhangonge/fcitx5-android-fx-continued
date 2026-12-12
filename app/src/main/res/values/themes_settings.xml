@@ -42,6 +42,10 @@
         <item name="dynamicColorThemeOverlay">@style/ThemeOverlay.Material3Expressive.DynamicColors.DayNight</item>
         <item name="appBarLayoutStyle">@style/Widget.FcitxSettings.AppBarLayout</item>
         <item name="toolbarStyle">@style/Widget.FcitxSettings.Toolbar</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.FcitxSettings.Dialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.FcitxSettings.Dialog</item>
+        <item name="dialogCornerRadius">28dp</item>
+        <item name="tabStyle">@style/Widget.FcitxSettings.TabLayout</item>
         <item name="colorLogFatal">@color/settings_log_fatal</item>
         <item name="colorLogError">@color/settings_log_error</item>
         <item name="colorLogWarning">@color/settings_log_warning</item>

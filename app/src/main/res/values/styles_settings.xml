@@ -27,4 +27,29 @@
         <item name="titleTextColor">?attr/colorOnSurface</item>
         <item name="navigationIconTint">?attr/colorOnSurface</item>
     </style>
+    <style name="ThemeOverlay.FcitxSettings.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/MaterialAlertDialog.FcitxSettings</item>
+        <item name="dialogCornerRadius">28dp</item>
+        <item name="android:windowBackground">@drawable/settings_dialog_background</item>
+        <item name="android:colorBackground">?attr/colorSurfaceContainerHigh</item>
+        <item name="android:colorForeground">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="MaterialAlertDialog.FcitxSettings" parent="MaterialAlertDialog.Material3">
+        <item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.FcitxSettings.Dialog</item>
+    </style>
+
+    <style name="ShapeAppearance.FcitxSettings.Dialog" parent="ShapeAppearance.Material3.Corner.ExtraLarge">
+        <item name="cornerSize">28dp</item>
+    </style>
+
+    <style name="Widget.FcitxSettings.TabLayout" parent="Widget.Material3.TabLayout">
+        <item name="android:background">?attr/colorSurface</item>
+        <item name="tabIndicatorColor">?attr/colorPrimary</item>
+        <item name="tabSelectedTextColor">?attr/colorPrimary</item>
+        <item name="tabTextColor">?attr/colorOnSurfaceVariant</item>
+        <item name="tabIndicatorFullWidth">false</item>
+        <item name="tabRippleColor">?attr/colorSecondaryContainer</item>
+    </style>
 </resources>

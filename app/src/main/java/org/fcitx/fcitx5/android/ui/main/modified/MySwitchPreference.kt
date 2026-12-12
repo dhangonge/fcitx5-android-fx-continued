@@ -9,15 +9,20 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.preference.PreferenceViewHolder
 import androidx.preference.SwitchPreferenceCompat
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.ui.main.settings.design.hasMaterial3Theme
+import org.fcitx.fcitx5.android.ui.main.settings.design.materialPreferenceContext
 
 class MySwitchPreference(context: Context) : SwitchPreferenceCompat(context) {
     init {
-        widgetLayoutResource = R.layout.preference_widget_material_switch
+        // Adapter inflates widgets using the RecyclerView context, not Preference.context.
+        if (context.hasMaterial3Theme()) {
+            widgetLayoutResource = R.layout.preference_widget_material_switch
+        }
     }
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
         holder.itemView.setOnLongClickListener {
-            MaterialAlertDialogBuilder(context)
+            MaterialAlertDialogBuilder(context.materialPreferenceContext())
                 .setTitle(title ?: "Preference")
                 .setMessage(R.string.whether_reset_switch_preference)
                 .setNegativeButton(android.R.string.cancel) { _, _ -> }

@@ -7,7 +7,8 @@ package org.fcitx.fcitx5.android.ui.main.settings
 import android.content.Context
 import android.content.res.TypedArray
 import android.util.AttributeSet
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.fcitx.fcitx5.android.ui.main.settings.design.materialPreferenceContext
 import androidx.preference.Preference
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.Key
@@ -49,7 +50,7 @@ class FcitxKeyPreference : Preference {
 
     private fun showDialog() {
         val ui = KeyPreferenceUi(context).apply { setKey(Key.parse(currentValue)) }
-        AlertDialog.Builder(context)
+        MaterialAlertDialogBuilder(context.materialPreferenceContext())
             .setTitle(this@FcitxKeyPreference.title)
             .setView(ui.root)
             .setPositiveButton(android.R.string.ok) { _, _ ->
