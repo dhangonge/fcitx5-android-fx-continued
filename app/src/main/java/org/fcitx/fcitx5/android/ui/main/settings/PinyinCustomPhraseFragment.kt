@@ -226,11 +226,12 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
 
     override fun onStart() {
         super.onStart()
+        val generation = viewModel.toolbarDestinationGeneration
         lifecycleScope.launch {
             val title = viewModel.fcitx.runOnReady {
                 translate(MANAGE_CUSTOM_PHRASE, CHINESE_ADDONS_DOMAIN)
             }
-            viewModel.setToolbarTitle(title)
+            viewModel.setToolbarTitle(title, generation)
         }
     }
 

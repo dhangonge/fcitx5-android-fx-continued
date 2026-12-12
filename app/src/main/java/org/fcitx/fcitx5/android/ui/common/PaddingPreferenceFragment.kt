@@ -19,6 +19,7 @@ abstract class PaddingPreferenceFragment : MyPreferenceFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ) = super.onCreateView(inflater, container, savedInstanceState).apply {
+        listView.isNestedScrollingEnabled = true
         listView.applyNavBarInsetsBottomPadding()
     }
 }

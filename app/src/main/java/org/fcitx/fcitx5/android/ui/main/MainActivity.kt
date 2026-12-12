@@ -9,15 +9,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.view.ViewGroup
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.graphics.drawable.DrawerArrowDrawable
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.fragment.NavHostFragment
@@ -27,12 +26,13 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.databinding.ActivityMainBinding
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsAppBarController
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsAppBarMode
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
 import org.fcitx.fcitx5.android.ui.setup.SetupActivity
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 import org.fcitx.fcitx5.android.utils.parcelable
 import org.fcitx.fcitx5.android.utils.startActivity
-import splitties.dimensions.dp
-import splitties.views.topPadding
 
 class MainActivity : AppCompatActivity() {
 
@@ -42,21 +42,31 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shareReceiveManager: ShareReceiveManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        SettingsTheme.applyToActivity(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val binding = ActivityMainBinding.inflate(layoutInflater)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
-            val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
-            val navBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            binding.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = navBars.left
-                rightMargin = navBars.right
-            }
-            binding.toolbar.topPadding = statusBars.top
-            windowInsets
+            val safeInsets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            binding.root.updatePadding(left = safeInsets.left, right = safeInsets.right)
+            binding.appBar.updatePadding(top = safeInsets.top)
+            // The shell owns top/side insets; pages retain their navigation-bar bottom padding.
+            WindowInsetsCompat.Builder(windowInsets).apply {
+                for (type in intArrayOf(
+                    WindowInsetsCompat.Type.statusBars(),
+                    WindowInsetsCompat.Type.navigationBars(),
+                    WindowInsetsCompat.Type.captionBar(),
+                    WindowInsetsCompat.Type.displayCutout()
+                )) {
+                    setInsets(type, Insets.of(0, 0, 0, windowInsets.getInsets(type).bottom))
+                }
+            }.build()
         }
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
+        val appBarController = SettingsAppBarController(this, binding)
         // always show toolbar back arrow icon
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         navController = binding.navHostFragment.getFragment<NavHostFragment>().navController
@@ -78,19 +88,27 @@ class MainActivity : AppCompatActivity() {
             navController.navigateUp() || onSupportNavigateUp() || moveTaskToBack(false)
         }
         viewModel.toolbarTitle.observe(this) {
-            supportActionBar!!.title = it
+            appBarController.setTitle(it)
         }
         viewModel.toolbarShadow.observe(this) {
-            binding.toolbar.elevation = dp(if (it) 4f else 0f)
+            appBarController.setLiftOnScroll(it)
         }
-        navController.addOnDestinationChangedListener { _, dest, _ ->
-            dest.label?.let { viewModel.setToolbarTitle(it.toString()) }
+        navController.addOnDestinationChangedListener { _, dest, args ->
+            appBarController.setMode(
+                if (dest.hasRoute<SettingsRoute.Index>()) SettingsAppBarMode.HOME
+                else SettingsAppBarMode.STANDARD
+            )
+            viewModel.beginToolbarDestination(
+                dest.label?.toString() ?: args?.getString("title") ?: args?.getString("name")
+                    ?: getString(R.string.settings_m3_title)
+            )
             if (dest.hasRoute<SettingsRoute.Theme>()) {
                 viewModel.disableToolbarShadow()
             } else {
                 viewModel.enableToolbarShadow()
             }
         }
+        ViewCompat.requestApplyInsets(binding.root)
         processIntent(intent, savedInstanceState)
         checkNotificationPermission()
     }
