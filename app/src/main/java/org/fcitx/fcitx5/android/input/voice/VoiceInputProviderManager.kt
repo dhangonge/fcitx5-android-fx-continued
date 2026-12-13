@@ -58,10 +58,10 @@ object VoiceInputProviderManager {
      *  when a cold-start model load hangs or never emits onReady. On-device model loads
      *  are normally well under this; the retry below covers a one-off stall. */
     private const val ACTIVE_READY_TIMEOUT_MS = 12_000L
-    /** Total bind attempts for one voice session (initial + auto-retries). On a ready
-     *  timeout the IME rebinds once, which makes the provider bump its session
-     *  generation and reload — often recovering a one-off stuck cold start. */
-    private const val MAX_BIND_ATTEMPTS = 2
+    private val sessions = VoiceSessionGate()
+    private val providerCalls = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "voice-provider-control").apply { isDaemon = true }
+    }
     private const val WARM_CONNECTION_HOLD_MS = 5 * 60 * 1000L
 
     // Upper bound for draining the in-flight PCM queue before sending endStream.
@@ -95,13 +95,11 @@ object VoiceInputProviderManager {
     private var activeProviderId: String? = null
     private var finishing = false
     private var sessionActive = false
-    @Volatile private var sessionReady = false
     private var floatingFallbackActive = false
     private var floatingFallbackComponent: ComponentName? = null
     private var warmConnectionReleaseGeneration = 0
     private var keepAliveConnection: ServiceConnection? = null
     private var keepAliveLastAttemptElapsed = 0L
-    private var voiceSessionTerminalized = false
     @Volatile private var preRollActive: Boolean = false
     private val preRollBuffer = ArrayDeque<QueuedAudio>()
     private val preRollLock = Any()
@@ -356,6 +354,7 @@ object VoiceInputProviderManager {
         onFinished: () -> Unit = {},
         onStatus: (String) -> Unit = {},
     ) {
+        if (isActive()) stop(service)
         logI("start requested id=$id")
         onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_connecting))
         tlogI("Starting voice input provider: $id")
@@ -373,115 +372,75 @@ object VoiceInputProviderManager {
             releaseProviderConnection(service, callStopSession = true)
         }
 
+        fun terminate(message: String?, warm: Boolean = false) {
+            stopSession(service, keepConnectionWarm = warm)
+            service.clearVoiceComposingText()
+            onStatus("")
+            onFinished()
+            if (message != null) onError(message)
+        }
+
+        val token = sessions.begin(service.lifecycleScope, ACTIVE_READY_TIMEOUT_MS) {
+            terminate(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_error_bind_timeout))
+        }
+        fun dispatch(block: () -> Unit) {
+            service.lifecycleScope.launch {
+                if (sessions.current(token)) block()
+            }
+        }
+
         val callback = object : IVoiceInputCallback.Stub() {
-            override fun onReady() {
-                logI("provider ready")
-                sessionReady = true
-                service.lifecycleScope.launch {
-                    onProviderReady(service, onLevel, onError)
+            override fun onReady() = dispatch {
+                if (sessions.markReady(token) && !finishing) {
+                    onProviderReady(service, onLevel) { terminate(it) }
                     onReady()
                 }
             }
 
-            override fun onVolumeLevel(rms: Int) {
-                service.lifecycleScope.launch { onLevel(rms) }
-            }
+            override fun onVolumeLevel(rms: Int) = dispatch { onLevel(rms) }
 
-            override fun onPartialResult(text: String?) {
-                val t = text.orEmpty()
-                if (t.isNotBlank()) {
-                    logI("partial result len=${t.length}")
-                    service.lifecycleScope.launch {
-                        service.setVoiceComposingText(t)
-                        onPartialResult(t)
-                    }
+            override fun onPartialResult(text: String?) = dispatch {
+                if (!text.isNullOrBlank()) {
+                    service.setVoiceComposingText(text)
+                    onPartialResult(text)
                 }
             }
 
-            override fun onSegmentFinal(text: String?) {
-                val t = text.orEmpty()
-                if (t.isNotBlank()) {
-                    logI("segment final len=${t.length}")
-                    tlogI("Voice segment final")
-                    service.lifecycleScope.launch { service.commitText(t) }
-                } else {
-                    logI("segment final blank")
-                    service.lifecycleScope.launch { service.clearVoiceComposingText() }
-                }
+            override fun onSegmentFinal(text: String?) = dispatch {
+                if (text.isNullOrBlank()) service.clearVoiceComposingText()
+                else service.commitText(text)
             }
 
-            override fun onSessionEnded() {
-                logI("provider session ended")
-                tlogI("Voice provider session ended")
-                // Any partial that wasn't followed by a final (e.g. provider
-                // discarded it via speaker filter / VAD silence / cancel) is
-                // now an orphan — clear it instead of leaving stale composing.
-                service.lifecycleScope.launch {
-                    service.clearVoiceComposingText()
-                    onFinished()
-                }
-                stopSession(service, keepConnectionWarm = true)
-            }
+            override fun onSessionEnded() = dispatch { terminate(null, warm = true) }
 
-            override fun onError(code: Int, message: String?) {
-                logW("provider error $code: $message")
-                Timber.w("Voice provider error $code: $message")
-                service.lifecycleScope.launch {
-                    service.clearVoiceComposingText()
-                    onFinished()
-                    onError(message ?: appContext.getString(org.fcitx.fcitx5.android.R.string.voice_error_failed))
-                }
-                stopSession(service, keepConnectionWarm = false)
+            override fun onError(code: Int, message: String?) = dispatch {
+                terminate(message ?: appContext.getString(org.fcitx.fcitx5.android.R.string.voice_error_failed))
             }
         }
 
         activeCallback = callback
         finishing = false
-        voiceSessionTerminalized = false
-        sessionReady = false
         sessionActive = true
+        startPreRollCapture(service, onLevel) { terminate(it) }
 
-        startPreRollCapture(service, onLevel, onError)
-
-        VoiceInputProviderRegistry.get(id)?.let { entry ->
-            tlogI("Starting registered voice input provider: $id")
+        fun startProvider(provider: IVoiceInputProvider) {
             activeProviderId = id
-            activeProvider = entry.provider
-            activeSessionConfig = getPreferredSessionConfig(entry.provider)
-            if (!callProviderSafely(onError) {
-                    configureProvider(entry.provider, activeSessionConfig)
-                    entry.provider.startSession(callback)
-                }) {
-                stopSession(service, keepConnectionWarm = false)
-                return
-            }
-            return
-        }
-
-        activeProvider?.let { provider ->
-            logI("reusing warm provider connection id=$id")
-            activeSessionConfig = getPreferredSessionConfig(provider)
-            if (!callProviderSafely(onError) {
-                    configureProvider(provider, activeSessionConfig)
-                    provider.startSession(callback)
-                }) {
-                stopSession(service, keepConnectionWarm = false)
-                return
-            }
-            // A warm connection can still stall on onReady if the provider had
-            // idle-released its model and the reload hangs. Fall back to a clean fresh
-            // bind (which starts a new provider session generation) instead of leaving
-            // the IME stuck in "connecting".
-            service.lifecycleScope.launch {
-                delay(ACTIVE_READY_TIMEOUT_MS)
-                if (!voiceSessionTerminalized && activeProvider === provider && !sessionReady) {
-                    logW("warm provider ready timed out; falling back to fresh bind")
-                    releaseProviderConnection(service, callStopSession = true)
-                    // activeProvider is now null, so this re-entry takes the cold-bind
-                    // path (with its own bounded retry), not the warm-reuse path.
-                    start(service, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus)
+            activeProvider = provider
+            providerCalls.execute {
+                if (!sessions.current(token)) return@execute
+                callProviderSafely({ message -> dispatch { terminate(message) } }) {
+                    val config = getPreferredSessionConfig(provider)
+                    dispatch { activeSessionConfig = config }
+                    if (sessions.current(token)) {
+                        configureProvider(provider, config)
+                        if (sessions.current(token)) provider.startSession(callback)
+                    }
                 }
             }
+        }
+
+        (VoiceInputProviderRegistry.get(id)?.provider ?: activeProvider)?.let {
+            startProvider(it)
             return
         }
 
@@ -501,36 +460,19 @@ object VoiceInputProviderManager {
         }
 
         lateinit var connectionRef: ServiceConnection
-        var bindAttempt = 0
-
         fun abortActiveVoiceSession(message: String) {
-            if (voiceSessionTerminalized || activeConnection !== connectionRef) return
-            voiceSessionTerminalized = true
-            service.lifecycleScope.launch {
-                service.clearVoiceComposingText()
-                onStatus("")
-                onFinished()
-                onError(message)
+            if (activeConnection !== connectionRef) return
+            if (sessions.current(token)) terminate(message)
+            else if (activeProviderBinder?.isBinderAlive == false) {
+                activeCallback?.onError(VoiceInputIpc.ErrorCodes.UNKNOWN, message)
+                    ?: releaseProviderConnection(service, callStopSession = false)
             }
-            stopSession(service, keepConnectionWarm = false)
         }
 
-        // Rebind to the (already running) provider after a ready timeout. Keeps the
-        // pre-roll capture and session state intact; only the AIDL connection is
-        // recreated so the provider starts a fresh session generation.
-        fun rebindForRetry(previous: ServiceConnection) {
-            runCatching { service.unbindService(previous) }
-                .onFailure { Timber.w(it, "unbind before rebind") }
-            activeConnection = null
-            activeProvider = null
-            activeProviderBinder = null
-            activeProviderDeathRecipient = null
-        }
-
-        lateinit var attemptBind: () -> Unit
-        attemptBind = fun() {
+        fun bindProvider() {
             val connection = object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                    if (!sessions.current(token) || activeConnection !== this) return
                     logI("provider connected: $name")
                     tlogI("Voice input provider connected: $name")
                     activeProviderBinder = binder
@@ -547,29 +489,8 @@ object VoiceInputProviderManager {
                         return
                     }
                     val provider = IVoiceInputProvider.Stub.asInterface(binder)
-                    activeProvider = provider
-                    activeProviderId = id
-                    activeSessionConfig = getPreferredSessionConfig(provider)
-                    val stillActiveSession = activeConnection === this &&
-                        activeCallback === callback &&
-                        sessionActive &&
-                        !voiceSessionTerminalized
-                    if (!stillActiveSession) {
-                        logI("provider connected while no active voice session; keeping warm only")
-                        return
-                    }
-                    // The provider is connected, but the session is not usable until it
-                    // reports onReady (model loads asynchronously). Reflect that in the UI
-                    // so the user isn't left staring at "connecting".
-                    if (!sessionReady) {
-                        onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_loading))
-                    }
-                    if (!callProviderSafely(onError) {
-                            configureProvider(provider, activeSessionConfig)
-                            provider.startSession(callback)
-                        }) {
-                        stopSession(service, keepConnectionWarm = false)
-                    }
+                    onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_loading))
+                    startProvider(provider)
                 }
 
                 override fun onServiceDisconnected(name: ComponentName) {
@@ -589,8 +510,7 @@ object VoiceInputProviderManager {
             }
             connectionRef = connection
             activeConnection = connection
-            bindAttempt++
-            logI("binding provider component=$providerComponent action=$action attempt=$bindAttempt")
+            logI("binding provider component=$providerComponent action=$action")
             onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_connecting))
             tlogI("Binding voice input provider: component=$providerComponent action=$action")
             val bound = try {
@@ -631,6 +551,7 @@ object VoiceInputProviderManager {
                 resetPreRoll()
                 val floatingComponent = startFloatingFallback(service, providerComponent)
                 if (floatingComponent != null) {
+                    sessions.end()
                     sessionActive = false
                     finishing = false
                     floatingFallbackActive = true
@@ -638,6 +559,7 @@ object VoiceInputProviderManager {
                     onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_loading))
                     service.lifecycleScope.launch {
                         delay(1200)
+                        if (sessions.sessionToken != token || !floatingFallbackActive) return@launch
                         onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_floating_ready))
                     }
                 } else {
@@ -648,31 +570,14 @@ object VoiceInputProviderManager {
             } else {
                 service.lifecycleScope.launch {
                     delay(ACTIVE_BIND_TIMEOUT_MS)
-                    if (!voiceSessionTerminalized && activeConnection === connection && activeProvider == null) {
+                    if (sessions.current(token) && activeConnection === connection && activeProvider == null) {
                         logW("provider bind timed out without onServiceConnected")
                         abortActiveVoiceSession(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_error_bind_timeout))
                     }
                 }
-                // Second guard: the provider may connect quickly but never emit onReady
-                // (e.g. a cold-start model load hangs). Retry the bind once before giving
-                // up so the IME never stays stuck in "connecting"/"loading" indefinitely.
-                service.lifecycleScope.launch {
-                    delay(ACTIVE_READY_TIMEOUT_MS)
-                    if (!voiceSessionTerminalized && activeConnection === connection && !sessionReady) {
-                        if (bindAttempt < MAX_BIND_ATTEMPTS) {
-                            logW("provider ready timed out; rebinding (attempt $bindAttempt)")
-                            onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_connecting))
-                            rebindForRetry(connection)
-                            attemptBind()
-                        } else {
-                            logW("provider ready timed out without onReady after retry")
-                            abortActiveVoiceSession(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_error_bind_timeout))
-                        }
-                    }
-                }
             }
         }
-        attemptBind()
+        bindProvider()
     }
 
     private fun startFloatingFallback(
@@ -787,7 +692,6 @@ object VoiceInputProviderManager {
             onTerminated = { msg ->
                 if (msg != null) service.lifecycleScope.launch {
                     if (activeCapture === capture) {
-                        stop(service)
                         onError(msg)
                     }
                 }
@@ -832,32 +736,23 @@ object VoiceInputProviderManager {
     private fun launchAudioFeedJob(
         service: FcitxInputMethodService,
         queue: Channel<QueuedAudio>,
-    ): Job = service.lifecycleScope.launch(Dispatchers.IO) {
-        for (packet in queue) {
-            val currentProvider = activeProvider ?: continue
-            try {
-                currentProvider.feedAudio(
-                    packet.pcm, 0, packet.pcm.size, packet.ptsMs,
-                )
-            } catch (e: RemoteException) {
-                // Binder is dead — provider crashed or was killed. Don't keep
-                // looping silently; surface via the callback so the UI clears
-                // its "listening" state and stopSession unwinds.
-                Timber.w(e, "feedAudio failed — provider gone, aborting session")
-                val cb = activeCallback
-                withContext(Dispatchers.Main) {
-                    if (cb != null) {
-                        runCatching {
-                            cb.onError(
-                                VoiceInputIpc.ErrorCodes.UNKNOWN,
-                                "Provider disconnected",
-                            )
+    ): Job {
+        val token = sessions.sessionToken
+        val provider = activeProvider
+        val callback = activeCallback
+        return service.lifecycleScope.launch(Dispatchers.IO) {
+            for (packet in queue) {
+                if (!sessions.current(token) || provider == null) break
+                try {
+                    provider.feedAudio(packet.pcm, 0, packet.pcm.size, packet.ptsMs)
+                } catch (e: RemoteException) {
+                    withContext(Dispatchers.Main) {
+                        if (sessions.current(token)) {
+                            callback?.onError(VoiceInputIpc.ErrorCodes.UNKNOWN, "Provider disconnected")
                         }
-                    } else {
-                        stopSession(service, keepConnectionWarm = false)
                     }
+                    break
                 }
-                return@launch
             }
         }
     }
@@ -895,7 +790,6 @@ object VoiceInputProviderManager {
             onTerminated = { msg ->
                 if (msg != null) service.lifecycleScope.launch {
                     if (activeCapture === capture) {
-                        stop(service)
                         onError(msg)
                     }
                 }
@@ -914,6 +808,11 @@ object VoiceInputProviderManager {
             logI("finish ignored: already finishing")
             return
         }
+        if (!sessions.ready) {
+            activeCallback?.onSessionEnded()
+            return
+        }
+        val token = sessions.sessionToken
         finishing = true
         logI(
             "finish provider=${activeProvider != null} " +
@@ -937,7 +836,7 @@ object VoiceInputProviderManager {
                 queue.close()
                 val drained = withTimeoutOrNull(FEED_DRAIN_TIMEOUT_MS) { feedJob.join() } != null
                 if (!drained) logW("feed queue drain timed out before endStream")
-                sendEndStream(context)
+                if (sessions.current(token)) sendEndStream(context)
             }
         } else {
             sendEndStream(context)
@@ -970,7 +869,7 @@ object VoiceInputProviderManager {
     }
 
     private fun stopSession(context: Context = appContext, keepConnectionWarm: Boolean) {
-        voiceSessionTerminalized = true
+        sessions.end()
         logI(
             "stop provider=${activeProvider != null} " +
                 "connection=${activeConnection != null} capture=${activeCapture != null} " +
@@ -990,10 +889,10 @@ object VoiceInputProviderManager {
         activeAudioFeedQueue = null
         activeAudioFeedJob?.cancel()
         activeAudioFeedJob = null
-        try {
-            activeProvider?.stopSession()
-        } catch (e: Throwable) {
-            Timber.w(e, "stopSession")
+        activeProvider?.let { provider ->
+            providerCalls.execute {
+                runCatching { provider.stopSession() }.onFailure { Timber.w(it, "stopSession") }
+            }
         }
         activeCallback = null
         finishing = false
@@ -1030,7 +929,7 @@ object VoiceInputProviderManager {
     }
 
     private fun releaseProviderConnection(context: Context, callStopSession: Boolean) {
-        voiceSessionTerminalized = true
+        sessions.end()
         cancelWarmConnectionRelease()
         activeAudioFeedQueue?.close()
         activeAudioFeedQueue = null
