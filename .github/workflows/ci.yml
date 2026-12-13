@@ -92,7 +92,10 @@ jobs:
       - name: Run backend JVM tests
         if: matrix.build_type == 'standard'
         run: |
-          ./gradlew :lib:voice-asr:testDebugUnitTest :app:testFxDebugUnitTest --tests 'org.fcitx.fcitx5.android.input.voice.*'
+          ./gradlew :lib:voice-asr:testDebugUnitTest :app:testFxDebugUnitTest \
+            --tests 'org.fcitx.fcitx5.android.input.voice.*' \
+            --tests 'org.fcitx.fcitx5.android.data.UserDataRestoreTransactionTest' \
+            --tests 'org.fcitx.fcitx5.android.input.keyboard.MacroRunnerTest'
           grep -h '<testsuite ' lib/voice-asr/build/test-results/testDebugUnitTest/TEST-*.xml app/build/test-results/testFxDebugUnitTest/TEST-*.xml
 
       - name: Build Standard APK

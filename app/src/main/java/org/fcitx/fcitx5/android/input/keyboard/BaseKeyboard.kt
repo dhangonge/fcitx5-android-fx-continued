@@ -39,7 +39,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.core.InputMethodEntry
@@ -2068,129 +2067,107 @@ abstract class BaseKeyboard(
         source: KeyActionListener.Source
     ): MacroAction = action
 
-    /**
-     * Execute a Macro action
-     * @param macroAction the MacroAction to execute
-     */
+    private val macroRunner by lazy {
+        MacroRunner(
+            dispatchDown = { key ->
+                when (key) {
+                    is KeyRef.Fcitx -> sendFcitxKeyDown(key.code)
+                    is KeyRef.Android -> sendAndroidKeyDown(key.code)
+                }
+            },
+            dispatchUp = { key ->
+                when (key) {
+                    is KeyRef.Fcitx -> sendFcitxKeyUp(key.code)
+                    is KeyRef.Android -> sendAndroidKeyUp(key.code)
+                }
+            },
+        )
+    }
+
     private fun executeMacro(macroAction: MacroAction) {
-        findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
-            Timber.v("executeMacro: steps=%d", macroAction.steps.size)
-
-            // General macro execution
-            for ((index, step) in macroAction.steps.withIndex()) {
-                Timber.v("executeMacro: executing step %d type=%s", index, step::class.java.simpleName)
-                when (step) {
-                    is MacroStep.Down -> {
-                        step.keys.forEach { keyRef ->
-                            when (keyRef) {
-                                is KeyRef.Fcitx -> {
-                                    // Fcitx keys follow the Fcitx path:
-                                    // - Mappable keys are sent by simulating physical keyboard events
-                                    // - Unmappable keys fall back to Fcitx sendKey to avoid silent drops
-                                    Timber.v("executeMacro: Down Fcitx key=%s", keyRef.code)
-                                    sendFcitxKeyDown(keyRef.code)
-                                }
-                                is KeyRef.Android -> sendAndroidKeyDown(keyRef.code)
-                            }
-                        }
-                        delay(50) // key interval
-                    }
-                    is MacroStep.Up -> {
-                        step.keys.forEach { keyRef ->
-                            when (keyRef) {
-                                is KeyRef.Fcitx -> {
-                                    Timber.v("executeMacro: Up Fcitx key=%s", keyRef.code)
-                                    sendFcitxKeyUp(keyRef.code)
-                                }
-                                is KeyRef.Android -> sendAndroidKeyUp(keyRef.code)
-                            }
-                        }
-                        delay(50) // key interval
-                    }
-                    is MacroStep.Tap -> {
-                        step.keys.forEach { keyRef ->
-                            when (keyRef) {
-                                is KeyRef.Fcitx -> {
-                                    Timber.v("executeMacro: Tap Fcitx key=%s", keyRef.code)
-                                    sendFcitxKeyTap(keyRef.code)
-                                }
-                                is KeyRef.Android -> sendAndroidKeyTap(keyRef.code)
-                            }
-                        }
-                        delay(50) // key interval
-                    }
-                    is MacroStep.Text -> {
-                        Timber.v("executeMacro: Text length=%d", step.text.length)
-                        commitText(step.text)
-                    }
-                    is MacroStep.Edit -> {
-                        Timber.v("executeMacro: Edit action=%s", step.action)
-                        executeEditAction(step.action)
-                    }
-                    is MacroStep.AppAction -> {
-                        Timber.v("executeMacro: App action id=%s", step.id)
-                        executeAppAction(step.id)
-                    }
-                    is MacroStep.Shortcut -> {
-                        Timber.v("executeMacro: Shortcut modifiers=%d key=%s", step.modifiers.size, step.key)
-                        executeShortcut(step.modifiers, step.key)
-                    }
-                    is MacroStep.LayerSwitch -> {
-                        Timber.v("executeMacro: %s target=%s", step.mode, step.target)
-                        keyActionListener?.onKeyAction(
-                            KeyAction.LayerSwitchAction(
-                                step.mode,
-                                step.target
-                            ),
-                            KeyActionListener.Source.Keyboard
-                        )
-                    }
-                }
-            }
-            if (macroAction.hasOneShotLayerConsumingStep()) {
-                keyActionListener?.onKeyAction(
+        val scope = findViewTreeLifecycleOwner()?.lifecycleScope ?: return
+        val listener = keyActionListener
+        Timber.v("executeMacro: steps=%d", macroAction.steps.size)
+        macroRunner.start(
+            scope = scope,
+            action = macroAction,
+            consumesOneShot = macroAction.hasOneShotLayerConsumingStep(),
+            onConsumed = {
+                listener?.onKeyAction(
                     KeyAction.MacroConsumedAction,
-                    KeyActionListener.Source.Keyboard
+                    KeyActionListener.Source.Keyboard,
                 )
-            }
-        }
-    }
-
-    private fun MacroAction.hasOneShotLayerConsumingStep(): Boolean {
-        return steps.any { step ->
+            },
+        ) { step, keys ->
             when (step) {
-                is MacroStep.Down -> step.keys.isNotEmpty()
-                is MacroStep.Up -> step.keys.isNotEmpty()
-                is MacroStep.Tap -> step.keys.isNotEmpty()
-                is MacroStep.Text -> step.text.isNotEmpty()
-                is MacroStep.Edit -> step.action.isNotBlank()
-                is MacroStep.AppAction -> step.id.isNotBlank()
-                is MacroStep.Shortcut -> true
-                is MacroStep.LayerSwitch -> false
+                is MacroStep.Down -> {
+                    step.keys.forEach { key ->
+                        Timber.v("executeMacro: Down key=%s", key)
+                        keys.down(key)
+                    }
+                    delay(50) // key interval
+                }
+                is MacroStep.Up -> {
+                    step.keys.forEach { key ->
+                        Timber.v("executeMacro: Up key=%s", key)
+                        keys.up(key)
+                    }
+                    delay(50) // key interval
+                }
+                is MacroStep.Tap -> {
+                    step.keys.forEach { key ->
+                        Timber.v("executeMacro: Tap key=%s", key)
+                        keys.tap(key, macroKeyHoldTime(key))
+                    }
+                    delay(50) // key interval
+                }
+                is MacroStep.Text -> {
+                    Timber.v("executeMacro: Text length=%d", step.text.length)
+                    commitText(step.text)
+                }
+                is MacroStep.Edit -> {
+                    Timber.v("executeMacro: Edit action=%s", step.action)
+                    executeEditAction(step.action)
+                }
+                is MacroStep.AppAction -> {
+                    Timber.v("executeMacro: App action id=%s", step.id)
+                    executeAppAction(step.id)
+                }
+                is MacroStep.Shortcut -> {
+                    Timber.v("executeMacro: Shortcut modifiers=%d key=%s", step.modifiers.size, step.key)
+                    executeShortcut(step.modifiers, step.key, keys)
+                }
+                is MacroStep.LayerSwitch -> {
+                    Timber.v("executeMacro: %s target=%s", step.mode, step.target)
+                    listener?.onKeyAction(
+                        KeyAction.LayerSwitchAction(step.mode, step.target),
+                        KeyActionListener.Source.Keyboard,
+                    )
+                }
             }
         }
     }
 
-    /**
-     * Execute shortcut as syntactic sugar:
-     * modifiers down + key tap + modifiers up.
-     */
-    private suspend fun executeShortcut(modifiers: List<KeyRef>, key: KeyRef) {
-        val modifierDownSteps = mutableListOf<KeyRef>()
-        val modifierUpSteps = mutableListOf<KeyRef>()
+    private fun macroKeyHoldTime(key: KeyRef): Long = when (key) {
+        is KeyRef.Fcitx -> if (isModifierKey(key.code)) 150L else 50L
+        is KeyRef.Android -> 50L
+    }
+
+    private suspend fun executeShortcut(
+        modifiers: List<KeyRef>,
+        key: KeyRef,
+        keys: MacroRunner.Keys,
+    ) {
         val normalizedKey = when (key) {
-            is KeyRef.Fcitx -> {
-                if (key.code.length == 1 && key.code[0].isLetter()) {
-                    key.copy(code = key.code.lowercase())
-                } else {
-                    key
-                }
+            is KeyRef.Fcitx -> if (key.code.length == 1 && key.code[0].isLetter()) {
+                key.copy(code = key.code.lowercase())
+            } else {
+                key
             }
             is KeyRef.Android -> key
         }
-        
-        for (mod in modifiers) {
-            val isSupportedModifier = when ((mod as? KeyRef.Fcitx)?.code) {
+        val supportedModifiers = modifiers.filter { modifier ->
+            when ((modifier as? KeyRef.Fcitx)?.code) {
                 "Ctrl_L", "Ctrl_R",
                 "Alt_L", "Alt_R",
                 "Shift_L", "Shift_R",
@@ -2200,37 +2177,17 @@ abstract class BaseKeyboard(
                 "Mode_switch",
                 "ISO_Level3_Shift",
                 "ISO_Level5_Shift" -> true
-                else -> false
-            }
-            if (isSupportedModifier || mod is KeyRef.Android) {
-                modifierDownSteps.add(mod)
-                modifierUpSteps.add(mod)
+                else -> modifier is KeyRef.Android
             }
         }
-
-        // Generic down/tap/up flow
-        // Press all modifiers down
-        for (mod in modifierDownSteps) {
-            when (mod) {
-                is KeyRef.Fcitx -> sendFcitxKeyDown(mod.code)
-                is KeyRef.Android -> sendAndroidKeyDown(mod.code)
-            }
+        for (modifier in supportedModifiers) {
+            keys.down(modifier)
             delay(50)
         }
-        
-        // key tap
-        when (normalizedKey) {
-            is KeyRef.Fcitx -> sendFcitxKeyTap(normalizedKey.code)
-            is KeyRef.Android -> sendAndroidKeyTap(normalizedKey.code)
-        }
+        keys.tap(normalizedKey, macroKeyHoldTime(normalizedKey))
         delay(50)
-        
-        // Release all modifiers (reverse order)
-        for (mod in modifierUpSteps.asReversed()) {
-            when (mod) {
-                is KeyRef.Fcitx -> sendFcitxKeyUp(mod.code)
-                is KeyRef.Android -> sendAndroidKeyUp(mod.code)
-            }
+        for (modifier in supportedModifiers.asReversed()) {
+            keys.up(modifier)
             delay(50)
         }
     }
@@ -2513,55 +2470,6 @@ abstract class BaseKeyboard(
     }
 
     /**
-     * Send Fcitx key tap event (down + up)
-     */
-    private suspend fun sendFcitxKeyTap(code: String) {
-        val isLetter = code.length == 1 && code[0].isLetter()
-        val isUppercaseLetter = isLetter && code[0].isUpperCase()
-        val capsOn = isSimulatedCapsLockOn()
-        val shouldPressShift = if (isLetter) {
-            isUppercaseLetter.xor(capsOn)
-        } else {
-            shouldShiftSymbol(code)
-        }
-        val fallbackAct = if (isLetter) code.lowercase() else code
-        // For modifier keys (e.g. Shift), keep press time longer so Rime can recognize standalone Shift
-        val isMod = isModifierKey(code)
-        val keyHoldDelayMs = if (isMod) 150L else 50L
-
-        val keyCode = mapSpecialFcitxToAndroidKey(code) ?: mapFcitxToAndroidKey(code)
-        val scanCode = mapFcitxToScanCode(code, keyCode)
-
-        // Send through the physical keyboard path so Rime can recognize correctly
-        val service = getService()
-        if (service != null && keyCode >= 0) {
-            if (shouldPressShift) {
-                service.sendSimulatedKeyEvent(shiftKeyCode, shiftScanCode, KeyEvent.ACTION_DOWN, fromMacro = true)
-            }
-            // Key down
-            service.sendSimulatedKeyEvent(keyCode, scanCode, KeyEvent.ACTION_DOWN, fromMacro = true)
-            delay(keyHoldDelayMs)
-            // Key up
-            service.sendSimulatedKeyEvent(keyCode, scanCode, KeyEvent.ACTION_UP, fromMacro = true)
-            if (shouldPressShift) {
-                service.sendSimulatedKeyEvent(shiftKeyCode, shiftScanCode, KeyEvent.ACTION_UP, fromMacro = true)
-            }
-        } else {
-            val states = if (shouldPressShift) KeyStates(KeyState.Virtual, KeyState.Shift) else KeyStates.Empty
-            // Fall back to original method
-            onAction(
-                KeyAction.FcitxKeyAction(act = fallbackAct, code = scanCode, states = states, up = false),
-                KeyActionListener.Source.Keyboard
-            )
-            delay(keyHoldDelayMs)
-            onAction(
-                KeyAction.FcitxKeyAction(act = fallbackAct, code = scanCode, states = states, up = true),
-                KeyActionListener.Source.Keyboard
-            )
-        }
-    }
-
-    /**
      * Send Fcitx key down event
      */
     private fun sendFcitxKeyDown(code: String) {
@@ -2673,24 +2581,6 @@ abstract class BaseKeyboard(
     }
 
     /**
-     * Send Android key tap event (down + up)
-     */
-    private fun sendAndroidKeyTap(keyCode: Int) {
-        if (keyCode < 0) return
-        val service = getService() ?: return
-        val downEvent = android.view.KeyEvent(
-            android.view.KeyEvent.ACTION_DOWN,
-            keyCode
-        )
-        val upEvent = android.view.KeyEvent(
-            android.view.KeyEvent.ACTION_UP,
-            keyCode
-        )
-        service.currentInputConnection?.sendKeyEvent(downEvent)
-        service.currentInputConnection?.sendKeyEvent(upEvent)
-    }
-
-    /**
      * Commit text
      */
     private fun commitText(text: String) {
@@ -2747,6 +2637,7 @@ abstract class BaseKeyboard(
     }
 
     open fun onDetach() {
+        macroRunner.cancel()
         releaseAllTouchTargets()
     }
 
