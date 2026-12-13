@@ -94,6 +94,12 @@ jobs:
         run: |
           ./gradlew :app:assembleRelease
 
+      - name: Test atomic imports and update policy
+        if: matrix.build_type == 'standard'
+        run: |
+          ./gradlew :app:testFxDebugUnitTest --tests 'org.fcitx.fcitx5.android.utils.AtomicFileCommitTest' --tests 'org.fcitx.fcitx5.android.ui.main.update.*'
+          grep '<testsuite ' app/build/test-results/testFxDebugUnitTest/TEST-*.xml
+
       - name: Build Plugins APK
         if: matrix.build_type == 'plugins'
         run: |
