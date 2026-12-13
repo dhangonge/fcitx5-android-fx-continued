@@ -15,7 +15,6 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
@@ -25,11 +24,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -51,7 +46,14 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import org.fcitx.fcitx5.android.utils.serializable
 import splitties.dimensions.dp
 import splitties.resources.drawable
-import splitties.resources.styledColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import splitties.views.backgroundColor
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
@@ -78,10 +80,9 @@ private fun ConfigurableButton.normalizedIcon(): ConfigurableButton =
 class ButtonsCustomizerActivity : AppCompatActivity() {
 
     private val toolbar by lazy {
-        Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            setTitleTextColor(styledColor(android.R.attr.textColorPrimary))
-            elevation = dp(4f)
+        MaterialToolbar(this).apply {
+            backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
+            elevation = 0f
         }
     }
 
@@ -184,19 +185,11 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(ui)
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        bindSettingsToolbar(toolbar, scrollView)
         supportActionBar?.setTitle(R.string.edit_buttons)
-
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
 
         loadState()
         buildUi()
@@ -279,7 +272,7 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
         val usageHint = TextView(this).apply {
             text = getString(R.string.buttons_customizer_hint)
             textSize = 12f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
             setPadding(0, 0, 0, dp(8))
         }
         mainContainer.addView(usageHint)
@@ -439,7 +432,7 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                         .setDuration(120L)
                         .start()
                     viewHolder.itemView.setBackgroundColor(
-                        this@ButtonsCustomizerActivity.styledColor(android.R.attr.colorControlHighlight)
+                        this@ButtonsCustomizerActivity.settingsColor(android.R.attr.colorControlHighlight)
                     )
                 }
             }
@@ -560,7 +553,7 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
     }
 
     private fun openAddButtonDialog(buttonDef: ButtonDefinition) {
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(getString(R.string.add_button_to_section_title))
             .setItems(arrayOf(getString(R.string.kawaii_bar_section), getString(R.string.status_area_section))) { _, which ->
                 val newButton = ConfigurableButton(
@@ -679,20 +672,18 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
     }.getOrDefault(emptyList())
 
     private fun labeledInput(label: String, hint: String, value: String?, parent: LinearLayout): EditText {
-        val row = LinearLayout(parent.context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(4), 0, 0)
+        val row = TextInputLayout(parent.context).apply {
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+            this.hint = label
+            helperText = hint
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
         }
-        TextView(parent.context).apply {
-            text = label
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(wrapContent, wrapContent).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        }.also { row.addView(it) }
-        val editText = EditText(parent.context).apply {
-            this.hint = hint
+        val editText = TextInputEditText(row.context).apply {
             setText(value ?: "")
-            layoutParams = LinearLayout.LayoutParams(0, wrapContent).apply { weight = 1f; marginStart = dp(8) }
+            setTextColor(settingsColor(android.R.attr.textColorPrimary))
+            setHintTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
         row.addView(editText)
         parent.addView(row)
@@ -748,7 +739,7 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
         val iconBtnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val pickIconBtn = Button(this).apply {
+        val pickIconBtn = MaterialButton(this).apply {
             text = getString(R.string.edit_button_pick_icon)
             textSize = 12f
             layoutParams = LinearLayout.LayoutParams(0, wrapContent).apply { weight = 1f; topMargin = dp(4) }
@@ -762,7 +753,7 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                 iconPickerLauncher.launch(arrayOf("image/png", "image/webp", "image/svg+xml", "text/xml", "application/xml"))
             }
         }
-        val clearIconBtn = Button(this).apply {
+        val clearIconBtn = MaterialButton(this).apply {
             text = "✕"
             textSize = 12f
             layoutParams = LinearLayout.LayoutParams(wrapContent, wrapContent).apply { marginStart = dp(4); topMargin = dp(4) }
@@ -778,14 +769,14 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
             text = if (button.icon != null && button.icon.startsWith("file:"))
                 button.icon.removePrefix("file:").takeLast(30) else getString(R.string.edit_button_no_custom_icon)
             textSize = 11f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
             setPadding(dp(8), dp(2), 0, 0)
         }
         dialogView.addView(iconPathText)
 
         // Edit Macro Steps button
         if (!isBuiltIn) {
-            val macroBtn = Button(this).apply {
+            val macroBtn = MaterialButton(this).apply {
                 text = getString(R.string.edit_button_macro)
                 textSize = 12f
                 layoutParams = LinearLayout.LayoutParams(matchParent, wrapContent).apply { topMargin = dp(4) }
@@ -806,7 +797,7 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
             stepsSummaryText = TextView(this).apply {
                 text = stepsSummary()
                 textSize = 11f
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
+                setTextColor(settingsColor(android.R.attr.textColorSecondary))
                 setPadding(dp(8), dp(4), 0, 0)
             }
             dialogView.addView(stepsSummaryText)
@@ -817,13 +808,13 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
             dialogView.addView(View(this).apply { layoutParams = ViewGroup.LayoutParams(0, dp(8)) })
         }
 
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle("${getString(R.string.edit_button_title)} ${button.id}")
-            .setView(dialogView)
+            .setView(android.widget.ScrollView(this).apply { addView(dialogView) })
             .apply {
                 if (!isBuiltIn) {
                     setNeutralButton(R.string.delete) { dialog, _ ->
-                        AlertDialog.Builder(this@ButtonsCustomizerActivity)
+                        this@ButtonsCustomizerActivity.settingsDialogBuilder()
                             .setTitle(R.string.delete_button_title)
                             .setMessage(R.string.delete_button_confirm)
                             .setPositiveButton(R.string.delete) { _, _ ->
@@ -1172,7 +1163,7 @@ class ButtonEntryUi(
     val labelView = textView {
         textSize = 12f
         gravity = gravityCenter
-        setTextColor(ctx.styledColor(android.R.attr.textColorPrimary))
+        setTextColor(ctx.settingsColor(android.R.attr.textColorPrimary))
         text = label
         visibility = if (label.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
     }
@@ -1220,8 +1211,8 @@ class ButtonEntryUi(
 
     private fun updateColors() {
         // Use system theme colors for better visibility in light/dark mode
-        val contentColor = ctx.styledColor(android.R.attr.textColorPrimary)
-        val bgColor = ctx.styledColor(android.R.attr.colorPrimary)
+        val contentColor = ctx.settingsColor(android.R.attr.textColorPrimary)
+        val bgColor = ctx.settingsColor(android.R.attr.colorPrimary)
 
         bkgDrawable.paint.color = bgColor
         labelView.setTextColor(contentColor)
@@ -1230,7 +1221,7 @@ class ButtonEntryUi(
 
     private fun updateIcon() {
         bkg.removeAllViews()
-        val contentColor = ctx.styledColor(android.R.attr.textColorPrimary)
+        val contentColor = ctx.settingsColor(android.R.attr.textColorPrimary)
 
         if (customDrawable != null) {
             icon.visibility = android.view.View.VISIBLE

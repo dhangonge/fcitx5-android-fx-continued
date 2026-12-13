@@ -133,7 +133,9 @@
         <activity
             android:name=".ui.main.settings.behavior.PopupEditorActivity"
             android:exported="false"
-            android:label="@string/edit_popup_preset" />
+            android:label="@string/edit_popup_preset"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.settings.behavior.TextKeyboardLayoutEditorActivity"
             android:exported="false"
@@ -191,12 +193,15 @@
         <activity
             android:name=".ui.main.settings.behavior.ButtonsCustomizerActivity"
             android:exported="false"
-            android:label="@string/edit_buttons" />
+            android:label="@string/edit_buttons"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.settings.behavior.SplitKeyboardCalibrationActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
-            android:label="@string/split_keyboard_calibration_title" />
+            android:label="@string/split_keyboard_calibration_title"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.CropImageActivity"
             android:exported="false" />

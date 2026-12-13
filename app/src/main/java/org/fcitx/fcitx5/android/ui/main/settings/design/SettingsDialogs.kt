@@ -11,6 +11,9 @@ import androidx.appcompat.view.ContextThemeWrapper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.MainActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.PopupEditorActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.SplitKeyboardCalibrationActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.LayoutFileProfileInputActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.LayoutNameInputActivity
@@ -52,7 +55,8 @@ private fun Context.isMaterialSettingsEditorHost(): Boolean {
         if (current is CustomThemeActivity || current is ThemeColorEditorActivity ||
             current is MonetThemeEditorActivity || current is IconThemeEditorActivity ||
             current is FontsetEditorActivity || current is LayoutFileProfileInputActivity ||
-            current is LayoutNameInputActivity
+            current is LayoutNameInputActivity || current is PopupEditorActivity ||
+            current is ButtonsCustomizerActivity || current is SplitKeyboardCalibrationActivity
         ) return true
         val base = current.baseContext
         if (base === current) break
@@ -61,6 +65,10 @@ private fun Context.isMaterialSettingsEditorHost(): Boolean {
     return false
 }
 
+private class SettingsMaterialDialogBuilder(context: Context) : MaterialAlertDialogBuilder(context) {
+    override fun create(): AlertDialog = super.create().apply { bindSettingsDialogIme() }
+}
+
 fun Context.settingsDialogBuilder(): AlertDialog.Builder =
-    if (isMainSettingsHost() || isMaterialSettingsEditorHost()) MaterialAlertDialogBuilder(this)
+    if (isMainSettingsHost() || isMaterialSettingsEditorHost()) SettingsMaterialDialogBuilder(this)
     else AlertDialog.Builder(this)
