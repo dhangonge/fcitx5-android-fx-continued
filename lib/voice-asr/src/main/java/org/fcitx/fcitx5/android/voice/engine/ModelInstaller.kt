@@ -127,11 +127,9 @@ object ModelInstaller {
      */
     fun installArchive(context: Context, archive: File): String? {
         val destRoot = ModelStore.modelsDir(context).apply { mkdirs() }
-        val staging = File(destRoot, ".incoming-${System.currentTimeMillis()}").apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        val workspace = ModelDirectoryCommitter.staging(destRoot)
         try {
+            val staging = File(workspace, archive.name).apply { check(mkdir()) }
             unpack(archive, staging)
             val top = staging.listFiles().orEmpty().filterNot { it.name.startsWith(".") }
             val source = if (top.size == 1 && top[0].isDirectory) top[0] else staging
@@ -146,30 +144,14 @@ object ModelInstaller {
                 notifyError(context, "Archive contains no usable model")
                 return null
             }
-            val target = File(destRoot, name)
-            target.deleteRecursively()
-            val moved = if (source === staging) {
-                staging.renameTo(target) || staging.copyRecursively(target, overwrite = true)
-            } else {
-                source.renameTo(target) || source.copyRecursively(target, overwrite = true)
-            }
-            if (!moved) {
-                target.deleteRecursively()
-                notifyError(context, "Could not move model into place")
-                return null
-            }
-            if (!isUsable(target)) {
-                target.deleteRecursively()
-                notifyError(context, "Unpacked model is incomplete")
-                return null
-            }
+            ModelDirectoryCommitter.commit(destRoot, name, source)
             return name
         } catch (e: Throwable) {
             Log.w(TAG, "Failed to install ${archive.name}", e)
             notifyError(context, e.message ?: "Extraction failed")
             return null
         } finally {
-            staging.deleteRecursively()
+            workspace.deleteRecursively()
             // Neither a corrupt archive nor one without a usable model gets better
             // on a retry, so it is dropped; the error broadcast tells the user why,
             // and the download row offers a fresh attempt.

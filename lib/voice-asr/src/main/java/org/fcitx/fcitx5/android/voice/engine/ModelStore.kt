@@ -27,6 +27,7 @@ object ModelStore {
     private fun subdirs(context: Context): List<File> {
         val dir = modelsDir(context)
         if (!dir.isDirectory) return emptyList()
+        ModelDirectoryCommitter.recover(dir)
         return dir.listFiles().orEmpty()
             .filter { it.isDirectory && !it.name.startsWith(".") }
             .sortedBy { it.name }
@@ -66,14 +67,13 @@ object ModelStore {
     }
 
     /** Removes an installed model, including any "active" mark pointing at it. */
-    fun delete(context: Context, dir: File): Boolean {
+    fun delete(context: Context, dir: File): Boolean = ModelDirectoryCommitter.delete(dir) {
         if (prefs(context).getString(KEY_ACTIVE_STREAMING, null) == dir.name) {
             setActiveStreaming(context, null)
         }
         if (prefs(context).getString(KEY_ACTIVE_BATCH, null) == dir.name) {
             setActiveBatch(context, null)
         }
-        return dir.deleteRecursively()
     }
 
     private fun <T> pickActive(installed: List<T>, activeId: String?, id: (T) -> String): T? {
