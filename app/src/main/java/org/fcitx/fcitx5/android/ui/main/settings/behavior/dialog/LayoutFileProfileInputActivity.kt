@@ -127,7 +127,7 @@ class LayoutFileProfileInputActivity : AppCompatActivity() {
         content.addView(MaterialButton(this).apply {
             setText(R.string.save)
             setOnClickListener { submitAndFinish() }
-        }, LinearLayout.LayoutParams(matchParent, wrapContent).apply { topMargin = dp(16) })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

@@ -219,7 +219,7 @@ class FontsetEditorActivity : AppCompatActivity() {
                 setPadding(dp(16), dp(4), dp(16), dp(16))
             }
             card.addView(cardContent)
-            listContainer.addView(card, LinearLayout.LayoutParams(matchParent, wrapContent).apply {
+            listContainer.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8)
             })
             val openPicker = { openFontPicker(entry) }

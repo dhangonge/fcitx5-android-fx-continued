@@ -209,7 +209,7 @@ class CustomThemeActivity : AppCompatActivity() {
             setSelection(text?.length ?: 0)
             setSingleLine(true)
         }
-        inputLayout.addView(input, LinearLayout.LayoutParams(matchParent, wrapContent))
+        inputLayout.addView(input, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val form = ScrollView(this).apply {
             setPadding(dp(24), dp(8), dp(24), dp(8))
             addView(inputLayout)
