@@ -52,7 +52,7 @@ class MacroRunnerTest {
         )
         val first = runner.start(
             this,
-            MacroAction(emptyList()),
+            MacroAction(listOf(MacroStep.Text("hold"))),
             consumesOneShot = true,
             onConsumed = { consumed++ },
         ) { _, keys ->
@@ -77,7 +77,7 @@ class MacroRunnerTest {
     }
 
     @Test
-    fun exceptionDuringTapReleasesKeyAndConsumesOnce() {
+    fun exceptionDuringTapReleasesKeyAndConsumesOnce() = runBlocking {
         val events = mutableListOf<String>()
         var consumed = 0
         val exceptions = CoroutineExceptionHandler { _, _ -> }
@@ -136,7 +136,7 @@ class MacroRunnerTest {
         )
         val job = runner.start(
             this,
-            MacroAction(emptyList()),
+            MacroAction(listOf(MacroStep.Text("hold"))),
             consumesOneShot = true,
             onConsumed = { consumed++ },
         ) { _, keys ->
