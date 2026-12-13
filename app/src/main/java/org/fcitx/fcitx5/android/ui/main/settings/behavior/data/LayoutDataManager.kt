@@ -12,6 +12,7 @@ import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.migration.DataMigrationManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
+import org.fcitx.fcitx5.android.utils.AtomicFileCommit
 import java.io.File
 
 /**
@@ -332,7 +333,7 @@ class LayoutDataManager(private val context: Context) {
                 normalizedLayoutAuxBarKeys()
             )
             val compactJson = LayoutJsonUtils.formatJsonCompact(jsonElement)
-            file.writeText(compactJson + "\n")
+            AtomicFileCommit.writeText(file, compactJson + "\n")
             
             // 清除缓存
             TextKeyboard.clearCachedKeyDefLayouts()

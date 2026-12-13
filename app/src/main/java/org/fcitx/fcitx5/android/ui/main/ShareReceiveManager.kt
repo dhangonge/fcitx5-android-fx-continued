@@ -51,6 +51,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.JsonFileQrShareM
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.LayoutQrTransferCodec
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeQrTransferCodec
 import org.fcitx.fcitx5.android.ui.common.withProgressLoadingDialog
+import org.fcitx.fcitx5.android.utils.AtomicFileCommit
 import org.fcitx.fcitx5.android.utils.queryFileName
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import java.io.File
@@ -247,7 +248,11 @@ class ShareReceiveManager(
             is AutoDetectedImport.Popup -> importPopupDetection(detected.detection)
             is AutoDetectedImport.Layout -> importLayoutDetection(detected.detection)
             is AutoDetectedImport.IconTheme -> importIconThemeDetection(detected.detection)
-            is AutoDetectedImport.IconThemeZip -> importIconThemeZip(detected.detection)
+            is AutoDetectedImport.IconThemeZip -> try {
+                importIconThemeZip(detected.detection)
+            } finally {
+                detected.detection.zipFile.delete()
+            }
         }
     }
 
@@ -277,7 +282,7 @@ class ShareReceiveManager(
             val jsonElement = JsonObject(parsed.toSortedMap().mapValues { (_, value) ->
                 JsonArray(value.map { JsonPrimitive(it) })
             })
-            file.writeText(json.encodeToString(jsonElement) + "\n")
+            AtomicFileCommit.writeText(file, json.encodeToString(jsonElement) + "\n")
         }
         ConfigProviders.ensureWatching()
         showMessage(activity.getString(R.string.share_receive_popup_imported)) {
@@ -403,19 +408,20 @@ class ShareReceiveManager(
         if (hasConflicts && !confirmFileOverwrite(activity.getString(R.string.share_receive_file_exists_message_multiple))) {
             return
         }
-        var importedCount = 0
-        targets.forEach { target ->
-            importedCount += copyRawImportItem(target.item, target.target)
-        }
-        if (archiveImportMode == ArchiveImportMode.EXTRACT_TO_DIRECTORY) {
-            archiveItems.forEach { item ->
-                val archiveType = item.archiveType ?: return@forEach
-                importedCount += extractSharedArchive(
-                    item.uri,
-                    archiveType,
-                    baseDirectory,
-                    checkConflicts = false
-                )
+        val importedCount = withContext(Dispatchers.IO) {
+            AtomicFileCommit.batch {
+                val files = targets.sumOf { copyRawImportItem(it.item, it.target) }
+                if (archiveImportMode == ArchiveImportMode.EXTRACT_TO_DIRECTORY) {
+                    files + archiveItems.sumOf { item ->
+                        val archive = File.createTempFile("shared-archive-", ".tmp", activity.cacheDir)
+                        try {
+                            archive.outputStream().use { copySharedUri(item.uri, it) }
+                            extractArchiveToDirectory(archive, checkNotNull(item.archiveType), baseDirectory)
+                        } finally {
+                            archive.delete()
+                        }
+                    }
+                } else files
             }
         }
         if (importedCount > 0 || targets.any { it.target.isDirectory }) {
@@ -802,7 +808,7 @@ class ShareReceiveManager(
             }
             if (!overwrite) return
         }
-        IconThemeManager.saveTheme(theme)
+        withContext(Dispatchers.IO) { IconThemeManager.installTheme(theme) }
         withContext(Dispatchers.Main) {
             Toast.makeText(activity, activity.getString(R.string.icon_theme_imported, theme.name), Toast.LENGTH_SHORT).show()
         }
@@ -879,13 +885,13 @@ class ShareReceiveManager(
         }
     }
 
-    private suspend fun copySharedUriToFile(uri: Uri, target: File) {
-        withContext(Dispatchers.IO) {
-            target.parentFile?.mkdirs()
-            activity.contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
-            } ?: error("Cannot open shared file")
-        }
+    private fun copySharedUri(uri: Uri, output: java.io.OutputStream) {
+        activity.contentResolver.openInputStream(uri)?.use { it.copyTo(output) }
+            ?: error("Cannot open shared file")
+    }
+
+    private suspend fun copySharedUriToFile(uri: Uri, target: File) = withContext(Dispatchers.IO) {
+        AtomicFileCommit.write(target, allowEmpty = true) { copySharedUri(uri, it) }
     }
 
     private suspend fun rawImportItem(uri: Uri): RawImportItem = withContext(Dispatchers.IO) {
@@ -932,7 +938,7 @@ class ShareReceiveManager(
                     true
                 }
                 if (!overwrite) return@withContext 0
-                extractArchiveToDirectory(tempArchive, archiveType, targetDirectory)
+                AtomicFileCommit.batch { extractArchiveToDirectory(tempArchive, archiveType, targetDirectory) }
             }
         } finally {
             tempArchive.delete()
@@ -959,12 +965,12 @@ class ShareReceiveManager(
 
     private fun listArchiveEntries(archiveFile: File, archiveType: ArchiveType): List<ArchiveEntrySpec> {
         return when (archiveType) {
-            ArchiveType.ZIP -> listZipEntries(archiveFile)
+            ArchiveType.ZIP -> listZipEntries(archiveFile).second
             ArchiveType.SEVEN_Z -> listSevenZEntries(archiveFile)
         }
     }
 
-    private fun listZipEntries(archiveFile: File): List<ArchiveEntrySpec> {
+    private fun listZipEntries(archiveFile: File): Pair<String, List<ArchiveEntrySpec>> {
         val encodings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             listOf("UTF-8", "GBK", "Big5")
         } else {
@@ -993,7 +999,7 @@ class ShareReceiveManager(
                             entry = zip.nextEntry
                         }
                         check(entries.isNotEmpty()) { activity.getString(R.string.share_receive_target_not_supported) }
-                        return entries
+                        return encoding to entries
                     }
                 }
             }.onFailure {
@@ -1033,73 +1039,57 @@ class ShareReceiveManager(
         }
     }
 
-    private fun extractArchiveToDirectory(archiveFile: File, archiveType: ArchiveType, targetDirectory: File): Int {
+    private fun AtomicFileCommit.Batch.extractArchiveToDirectory(
+        archiveFile: File,
+        archiveType: ArchiveType,
+        targetDirectory: File
+    ): Int {
         val canonicalTargetDirectory = targetDirectory.canonicalFile
-        canonicalTargetDirectory.mkdirs()
+        directory(canonicalTargetDirectory)
         return when (archiveType) {
-            ArchiveType.ZIP -> extractZipArchive(archiveFile, canonicalTargetDirectory)
-            ArchiveType.SEVEN_Z -> extractSevenZArchive(archiveFile, canonicalTargetDirectory)
+            ArchiveType.ZIP -> extractZipArchive(this, archiveFile, canonicalTargetDirectory)
+            ArchiveType.SEVEN_Z -> extractSevenZArchive(this, archiveFile, canonicalTargetDirectory)
         }
     }
 
-    private fun extractZipArchive(archiveFile: File, targetDirectory: File): Int {
-        val encodings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            listOf("UTF-8", "GBK", "Big5")
-        } else {
-            listOf("UTF-8")
-        }
-        var lastError: Throwable? = null
-        encodings.forEach { encoding ->
-            runCatching {
-                archiveFile.inputStream().use { input ->
-                    val zip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        ZipInputStream(input, Charset.forName(encoding))
-                    } else {
-                        ZipInputStream(input)
-                    }
-                    zip.use {
-                        var extractedCount = 0
-                        var totalEntries = 0
-                        var totalBytes = 0L
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var entry = zip.nextEntry
-                        while (entry != null) {
-                            totalEntries += 1
-                            check(totalEntries <= MAX_ARCHIVE_ENTRY_COUNT) { "Too many archive entries." }
-                            val normalizedPath = normalizeArchiveEntryPath(entry.name)
-                            if (normalizedPath != null) {
-                                val target = resolveArchiveEntryTarget(targetDirectory, normalizedPath)
-                                if (entry.isDirectory) {
-                                    target.mkdirs()
-                                } else {
-                                    target.parentFile?.mkdirs()
-                                    target.outputStream().use { output ->
-                                        while (true) {
-                                            val read = zip.read(buffer)
-                                            if (read < 0) break
-                                            totalBytes += read
-                                            check(totalBytes <= MAX_ARCHIVE_EXTRACT_BYTES) {
-                                                "Extracted archive is too large."
-                                            }
-                                            output.write(buffer, 0, read)
-                                        }
-                                    }
-                                    extractedCount += 1
+    private fun extractZipArchive(batch: AtomicFileCommit.Batch, archiveFile: File, targetDirectory: File): Int {
+        val (encoding, _) = listZipEntries(archiveFile)
+        var extractedCount = 0
+        var totalBytes = 0L
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        archiveFile.inputStream().use { input ->
+            val stream = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                ZipInputStream(input, Charset.forName(encoding))
+            } else {
+                ZipInputStream(input)
+            }
+            stream.use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    normalizeArchiveEntryPath(entry.name)?.let { path ->
+                        val target = resolveArchiveEntryTarget(targetDirectory, path)
+                        if (entry.isDirectory) {
+                            batch.directory(target)
+                        } else {
+                            batch.stage(target, allowEmpty = true) { output ->
+                                while (true) {
+                                    val read = zip.read(buffer)
+                                    if (read < 0) break
+                                    totalBytes += read
+                                    check(totalBytes <= MAX_ARCHIVE_EXTRACT_BYTES) { "Extracted archive is too large." }
+                                    output.write(buffer, 0, read)
                                 }
                             }
-                            entry = zip.nextEntry
+                            extractedCount++
                         }
-                        return extractedCount
                     }
                 }
-            }.onFailure {
-                lastError = it
             }
         }
-        throw (lastError ?: IllegalStateException("Cannot extract zip archive"))
+        return extractedCount
     }
 
-    private fun extractSevenZArchive(archiveFile: File, targetDirectory: File): Int {
+    private fun extractSevenZArchive(batch: AtomicFileCommit.Batch, archiveFile: File, targetDirectory: File): Int {
         var extractedCount = 0
         var totalEntries = 0
         var totalBytes = 0L
@@ -1113,10 +1103,9 @@ class ShareReceiveManager(
                 if (normalizedPath != null) {
                     val target = resolveArchiveEntryTarget(targetDirectory, normalizedPath)
                     if (entry.isDirectory) {
-                        target.mkdirs()
+                        batch.directory(target)
                     } else {
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { output ->
+                        batch.stage(target, allowEmpty = true) { output ->
                             while (true) {
                                 val read = sevenZ.read(buffer)
                                 if (read < 0) break
@@ -1164,20 +1153,17 @@ class ShareReceiveManager(
         }.getOrNull()
     }
 
-    private suspend fun copyRawImportItem(item: RawImportItem, target: File): Int {
-        return if (item.isDirectory) {
-            withContext(Dispatchers.IO) {
-                val document = documentFile(item.uri)?.takeIf { it.isDirectory }
-                    ?: error("Cannot open shared directory")
-                copySharedDirectoryBlocking(document, target, MAX_DIRECTORY_TRAVERSAL_DEPTH, MAX_DIRECTORY_ENTRY_COUNT)
-            }
-        } else {
-            copySharedUriToFile(item.uri, target)
-            1
+    private fun AtomicFileCommit.Batch.copyRawImportItem(item: RawImportItem, target: File): Int {
+        if (!item.isDirectory) {
+            stage(target, allowEmpty = true) { copySharedUri(item.uri, it) }
+            return 1
         }
+        val document = documentFile(item.uri)?.takeIf { it.isDirectory }
+            ?: error("Cannot open shared directory")
+        return copySharedDirectoryBlocking(document, target, MAX_DIRECTORY_TRAVERSAL_DEPTH, MAX_DIRECTORY_ENTRY_COUNT)
     }
 
-    private fun copySharedDirectoryBlocking(
+    private fun AtomicFileCommit.Batch.copySharedDirectoryBlocking(
         source: DocumentFile,
         target: File,
         maxDepth: Int,
@@ -1196,7 +1182,7 @@ class ShareReceiveManager(
             if (!visited.add(uriKey)) {
                 continue
             }
-            current.target.mkdirs()
+            directory(current.target)
             val currentCanonical = current.target.canonicalFile
             current.source.listFiles().forEach { child ->
                 entryCount += 1
@@ -1212,10 +1198,7 @@ class ShareReceiveManager(
                 if (child.isDirectory) {
                     stack.addLast(PendingDirectory(child, childTarget, current.depth + 1))
                 } else {
-                    childTarget.parentFile?.mkdirs()
-                    activity.contentResolver.openInputStream(child.uri)?.use { input ->
-                        childTarget.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("Cannot open shared file")
+                    stage(childTarget, allowEmpty = true) { copySharedUri(child.uri, it) }
                     copiedCount += 1
                 }
             }
