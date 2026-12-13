@@ -11,6 +11,9 @@ import androidx.appcompat.view.ContextThemeWrapper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.MainActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.KeyEditorActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.MacroEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.PopupEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.SplitKeyboardCalibrationActivity
@@ -56,7 +59,9 @@ private fun Context.isMaterialSettingsEditorHost(): Boolean {
             current is MonetThemeEditorActivity || current is IconThemeEditorActivity ||
             current is FontsetEditorActivity || current is LayoutFileProfileInputActivity ||
             current is LayoutNameInputActivity || current is PopupEditorActivity ||
-            current is ButtonsCustomizerActivity || current is SplitKeyboardCalibrationActivity
+            current is ButtonsCustomizerActivity || current is SplitKeyboardCalibrationActivity ||
+            current is TextKeyboardLayoutEditorActivity || current is KeyEditorActivity ||
+            current is MacroEditorActivity
         ) return true
         val base = current.baseContext
         if (base === current) break
@@ -69,6 +74,8 @@ private class SettingsMaterialDialogBuilder(context: Context) : MaterialAlertDia
     override fun create(): AlertDialog = super.create().apply { bindSettingsDialogIme() }
 }
 
-fun Context.settingsDialogBuilder(): AlertDialog.Builder =
-    if (isMainSettingsHost() || isMaterialSettingsEditorHost()) SettingsMaterialDialogBuilder(this)
-    else AlertDialog.Builder(this)
+fun Context.settingsDialogBuilder(): AlertDialog.Builder = when {
+    isMainSettingsHost() -> MaterialAlertDialogBuilder(this)
+    isMaterialSettingsEditorHost() -> SettingsMaterialDialogBuilder(this)
+    else -> AlertDialog.Builder(this)
+}

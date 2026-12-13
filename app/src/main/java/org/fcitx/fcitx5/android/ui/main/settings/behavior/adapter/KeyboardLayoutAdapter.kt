@@ -17,7 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DraggableFlowLayout
 import splitties.dimensions.dp
-import splitties.resources.styledColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
 import splitties.views.backgroundColor
 import kotlin.math.abs
 
@@ -178,7 +178,7 @@ class KeyboardLayoutAdapter(
             text = "☰"
             textSize = 16f
             setPadding(context.dp(8), context.dp(8), context.dp(4), context.dp(8))
-            setTextColor(context.styledColor(android.R.attr.textColorSecondary))
+            setTextColor(context.settingsColor(android.R.attr.textColorSecondary))
             alpha = 0.5f
             minWidth = context.dp(32)
         }
@@ -232,8 +232,8 @@ class KeyboardLayoutAdapter(
             minWidth = context.dp(160)
             gravity = Gravity.CENTER
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(context.styledColor(android.R.attr.colorPrimary))
-                setStroke(context.dp(1), context.styledColor(android.R.attr.colorControlNormal))
+                setColor(context.settingsColor(android.R.attr.colorPrimary))
+                setStroke(context.dp(1), context.settingsColor(android.R.attr.colorControlNormal))
                 cornerRadius = context.dp(4).toFloat()
             }
             setOnClickListener { listener.onAddRowClick() }
@@ -410,19 +410,19 @@ class KeyboardLayoutAdapter(
                 background = android.graphics.drawable.GradientDrawable().apply {
                     if (isMacroKey) {
                         // MacroKey: 使用主题强调色区分
-                        setColor(context.styledColor(android.R.attr.colorAccent))
-                        setStroke(context.dp(2), context.styledColor(android.R.attr.colorControlHighlight))
+                        setColor(context.settingsColor(android.R.attr.colorAccent))
+                        setStroke(context.dp(2), context.settingsColor(android.R.attr.colorControlHighlight))
                     } else {
-                        setColor(context.styledColor(android.R.attr.colorButtonNormal))
-                        setStroke(context.dp(1), context.styledColor(android.R.attr.colorControlNormal))
+                        setColor(context.settingsColor(android.R.attr.colorButtonNormal))
+                        setStroke(context.dp(1), context.settingsColor(android.R.attr.colorControlNormal))
                     }
                     cornerRadius = context.dp(4).toFloat()
                 }
                 setTextColor(
                     when {
-                        isMacroKey -> context.styledColor(android.R.attr.textColorPrimaryInverse)
-                        hasComposeOverride -> context.styledColor(android.R.attr.colorAccent)
-                        else -> context.styledColor(android.R.attr.textColorPrimary)
+                        isMacroKey -> context.settingsColor(android.R.attr.textColorPrimaryInverse)
+                        hasComposeOverride -> context.settingsColor(android.R.attr.colorAccent)
+                        else -> context.settingsColor(android.R.attr.textColorPrimary)
                     }
                 )
                 setOnClickListener {
@@ -451,8 +451,8 @@ class KeyboardLayoutAdapter(
             setPadding(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
             gravity = Gravity.CENTER
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(context.styledColor(android.R.attr.colorPrimary))
-                setStroke(context.dp(1), context.styledColor(android.R.attr.colorControlNormal))
+                setColor(context.settingsColor(android.R.attr.colorPrimary))
+                setStroke(context.dp(1), context.settingsColor(android.R.attr.colorControlNormal))
                 cornerRadius = context.dp(4).toFloat()
             }
             setOnClickListener {

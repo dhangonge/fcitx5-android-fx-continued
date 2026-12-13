@@ -139,15 +139,21 @@
         <activity
             android:name=".ui.main.settings.behavior.TextKeyboardLayoutEditorActivity"
             android:exported="false"
-            android:label="@string/edit_text_keyboard_layout" />
+            android:label="@string/edit_text_keyboard_layout"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.settings.behavior.dialog.KeyEditorActivity"
             android:exported="false"
-            android:label="@string/edit_text_keyboard_layout" />
+            android:label="@string/edit_text_keyboard_layout"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.settings.behavior.dialog.MacroEditorActivity"
             android:exported="false"
-            android:label="编辑 Macro" />
+            android:label="编辑 Macro"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.settings.behavior.dialog.LayoutFileProfileInputActivity"
             android:exported="false"
