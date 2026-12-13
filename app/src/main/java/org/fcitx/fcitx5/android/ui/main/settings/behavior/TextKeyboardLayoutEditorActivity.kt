@@ -23,6 +23,7 @@ import android.widget.ArrayAdapter
 import com.google.android.material.textfield.TextInputEditText as EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView

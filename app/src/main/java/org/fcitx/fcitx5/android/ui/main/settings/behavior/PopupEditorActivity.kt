@@ -279,7 +279,7 @@ class PopupEditorActivity : AppCompatActivity() {
             setOnClickListener {
                 val edit = EditText(this@PopupEditorActivity).apply {
                     setText(currentKeyValue)
-                    setSelection(text.length)
+                    setSelection(text?.length ?: 0)
                     hint = getString(R.string.popup_editor_key_input_hint)
                 }
                 this@PopupEditorActivity.settingsDialogBuilder()
@@ -343,7 +343,7 @@ class PopupEditorActivity : AppCompatActivity() {
                     setOnClickListener {
                         EditText(this@PopupEditorActivity).apply {
                             setText(value)
-                            setSelection(text.length)
+                            setSelection(text?.length ?: 0)
                         }.let { edit ->
                             this@PopupEditorActivity.settingsDialogBuilder()
                                 .setTitle(R.string.edit)
