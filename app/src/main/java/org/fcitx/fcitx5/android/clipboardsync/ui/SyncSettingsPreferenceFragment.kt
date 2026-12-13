@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.clipboardsync.ui
 
 import android.os.Bundle
 import android.view.View
+import android.widget.EditText
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
@@ -37,6 +38,8 @@ abstract class SyncSettingsPreferenceFragment : PreferenceFragmentCompat() {
             setTargetFragment(this@SyncSettingsPreferenceFragment, 0)
         }.show(parentFragmentManager, tag)
     }
+
+    open fun bindDialogEditText(preference: EditTextPreference, editText: EditText) = Unit
 
     override fun onDestroyView() {
         highlighter?.close()

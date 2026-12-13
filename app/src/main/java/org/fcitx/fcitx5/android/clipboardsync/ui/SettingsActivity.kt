@@ -964,15 +964,6 @@ class SettingsActivity : AppCompatActivity() {
             val prefs = preferenceManager.sharedPreferences ?: return
             SyncFilterPrefs.ensureDefaults(prefs)
 
-            listOf(
-                SyncFilterPrefs.PREF_FILTER_MIN_TEXT_CHARS,
-                SyncFilterPrefs.PREF_FILTER_MAX_TEXT_CHARS
-            ).forEach { key ->
-                findPreference<EditTextPreference>(key)?.setOnBindEditTextListener { editText ->
-                    editText.inputType = InputType.TYPE_CLASS_NUMBER
-                }
-            }
-
             findPreference<EditTextPreference>(SyncFilterPrefs.PREF_FILTER_BLOCKED_EXTENSIONS)
                 ?.setOnPreferenceChangeListener { _, newValue ->
                     val normalized = newValue?.toString()
@@ -1018,6 +1009,14 @@ class SettingsActivity : AppCompatActivity() {
         override fun onPause() {
             preferenceManager.sharedPreferences?.unregisterOnSharedPreferenceChangeListener(previewListener)
             super.onPause()
+        }
+
+        override fun bindDialogEditText(preference: EditTextPreference, editText: EditText) {
+            if (preference.key == SyncFilterPrefs.PREF_FILTER_MIN_TEXT_CHARS ||
+                preference.key == SyncFilterPrefs.PREF_FILTER_MAX_TEXT_CHARS
+            ) {
+                editText.inputType = InputType.TYPE_CLASS_NUMBER
+            }
         }
 
         private fun persistNormalizedNumericValue(changedKey: String, peerKey: String, newValue: String?) {

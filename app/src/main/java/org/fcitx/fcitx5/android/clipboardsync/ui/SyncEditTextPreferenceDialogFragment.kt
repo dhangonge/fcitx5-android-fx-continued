@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.fragment.app.DialogFragment
 import androidx.preference.EditTextPreference
-import androidx.preference.PreferenceFragmentCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -19,9 +18,9 @@ import splitties.dimensions.dp
 class SyncEditTextPreferenceDialogFragment : DialogFragment() {
     private lateinit var input: TextInputEditText
 
-    @Suppress("DEPRECATION", "RestrictedApi")
+    @Suppress("DEPRECATION")
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val host = targetFragment as PreferenceFragmentCompat
+        val host = targetFragment as SyncSettingsPreferenceFragment
         val preference = host.findPreference<EditTextPreference>(requireArguments().getString(KEY)!!)!!
         val field = TextInputLayout(requireContext()).apply {
             setPadding(dp(24), dp(8), dp(24), 0)
@@ -32,7 +31,7 @@ class SyncEditTextPreferenceDialogFragment : DialogFragment() {
             setSelection(text?.length ?: 0)
         }
         field.addView(input)
-        preference.onBindEditTextListener?.onBindEditText(input)
+        host.bindDialogEditText(preference, input)
         return MaterialAlertDialogBuilder(requireContext())
             .setTitle(preference.dialogTitle)
             .setMessage(preference.dialogMessage)
