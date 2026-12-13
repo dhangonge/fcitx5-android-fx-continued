@@ -123,91 +123,51 @@ object UserDataManager {
         }
     }
 
-    /**
-     * Rewrite absolute custom button icon paths in ButtonsLayout.json to the
-     * portable relative form `file:button_icons/<name>`. No-op when the file is
-     * absent or contains no such paths.
-     */
-    private val absoluteButtonIconRegex =
-        Regex(""""file:[^"]*?button_icons/([^"/]+)"""")
+    private val restoreTransaction by lazy {
+        UserDataRestoreTransaction(
+            journal = appContext.filesDir.resolve(".user-data-restore"),
+            targets = linkedMapOf(
+                "shared_prefs" to sharedPrefsDir,
+                "databases" to dataBasesDir,
+                "external" to externalDir,
+                "recently_used" to recentlyUsedDir,
+            ),
+            currentPackage = appContext.packageName,
+        )
+    }
 
-    private fun normalizeButtonIconPaths(file: File) {
-        if (!file.isFile) return
+    /** Safe to call during application startup and before every import. */
+    fun recoverInterruptedRestoreIfNeeded() = synchronized(restoreTransaction) {
+        restoreTransaction.recoverInterruptedRestoreIfNeeded()
+    }
+
+    fun import(src: InputStream): Result<Metadata> = synchronized(restoreTransaction) {
         runCatching {
-            val original = file.readText()
-            val rewritten = absoluteButtonIconRegex.replace(original) {
-                """"file:button_icons/${it.groupValues[1]}""""
-            }
-            if (rewritten != original) file.writeText(rewritten)
-        }
-    }
-
-    private fun copyDir(source: File, target: File) {
-        val exists = source.exists()
-        val isDir = source.isDirectory
-        if (exists && isDir) {
-            source.copyRecursively(target, overwrite = true)
-        }
-    }
-
-    /**
-     * Copy shared_prefs directory, renaming preference files to match current package name.
-     * When importing between different build variants, we select the preferences file that
-     * matches the exported package name and rename it to the current package name.
-     */
-    private fun copySharedPrefs(source: File, target: File, exportedPackageName: String) {
-        if (!source.exists() || !source.isDirectory) {
-            return
-        }
-
-        target.mkdirs()
-
-        val currentPkgName = appContext.packageName
-        val exportedPrefsFileName = "${exportedPackageName}_preferences.xml"
-        val exportedPrefsFile = source.listFiles()?.find { it.name == exportedPrefsFileName }
-
-        // Copy files, renaming the exported package-specific file to current package name
-        source.listFiles()?.forEach { sourceFile ->
-            when {
-                sourceFile == exportedPrefsFile -> {
-                    sourceFile.copyTo(File(target, "${currentPkgName}_preferences.xml"), overwrite = true)
-                }
-                sourceFile.name.endsWith("_preferences.xml") -> {
-                    // Skip other package-specific files to avoid conflicts
-                }
-                else -> {
-                    sourceFile.copyTo(File(target, sourceFile.name), overwrite = true)
+            restoreTransaction.recoverInterruptedRestoreIfNeeded()
+            ZipInputStream(src).use { zipStream ->
+                withTempDir { tempDir ->
+                    zipStream.extract(tempDir)
+                    val topLevel = tempDir.listFiles() ?: emptyArray()
+                    val importRoot = if (topLevel.size == 1 && topLevel[0].isDirectory) {
+                        topLevel[0]
+                    } else {
+                        tempDir
+                    }
+                    val metadataFile = File(importRoot, "metadata.json")
+                    if (!metadataFile.isFile) errorRuntime(R.string.exception_user_data_metadata)
+                    val metadata = json.decodeFromString<Metadata>(metadataFile.readText())
+                    if (!isAllowedPackageName(metadata.packageName)) {
+                        errorRuntime(
+                            R.string.exception_user_data_package_name_mismatch,
+                            metadata.packageName,
+                        )
+                    }
+                    require(metadata.versionCode >= 0 && metadata.exportTime > 0 && metadata.versionName.isNotBlank()) {
+                        "Invalid user data metadata"
+                    }
+                    restoreTransaction.restore(importRoot, metadata.packageName)
+                    metadata
                 }
             }
         }
     }
-
-    fun import(src: InputStream): Result<Metadata> = runCatching {
-        ZipInputStream(src).use { zipStream ->
-            withTempDir { tempDir ->
-                zipStream.extract(tempDir)
-                val topLevel = tempDir.listFiles() ?: emptyArray()
-                val importRoot =
-                    if (topLevel.size == 1 && topLevel[0].isDirectory) topLevel[0] else tempDir
-                val metadataFile = File(importRoot, "metadata.json")
-                if (!metadataFile.exists())
-                    errorRuntime(R.string.exception_user_data_metadata)
-                val metadata = json.decodeFromString<Metadata>(metadataFile.readText())
-                if (!isAllowedPackageName(metadata.packageName)) {
-                    errorRuntime(R.string.exception_user_data_package_name_mismatch, metadata.packageName)
-                }
-                // Copy shared_prefs with package name renaming
-                copySharedPrefs(File(importRoot, "shared_prefs"), sharedPrefsDir, metadata.packageName)
-                copyDir(File(importRoot, "databases"), dataBasesDir)
-                copyDir(File(importRoot, "external"), externalDir)
-                // Rewrite absolute custom button icon paths (which embed the source
-                // build's applicationId) to the portable relative form, so imported
-                // configs keep working across build variants.
-                normalizeButtonIconPaths(File(externalDir, "config/ButtonsLayout.json"))
-                // keep importing recently_used for backwords compatibility
-                copyDir(File(importRoot, "recently_used"), recentlyUsedDir)
-                return@runCatching metadata
-            }
-        }
-    }
-}

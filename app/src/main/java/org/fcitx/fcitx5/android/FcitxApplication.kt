@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
+import org.fcitx.fcitx5.android.data.UserDataManager
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SmartDefaultInitializer
@@ -152,6 +153,11 @@ class FcitxApplication : Application() {
         // we don't have AppPrefs available yet
         val sharedPrefs = PreferenceManager.getDefaultSharedPreferences(ctx)
         Timber.setupForest(verbose = sharedPrefs.getBoolean("verbose_log", false))
+
+        // A direct-boot process cannot safely access credential-encrypted user data.
+        if (!isDirectBootMode) {
+            UserDataManager.recoverInterruptedRestoreIfNeeded()
+        }
 
         Timber.d("isDirectBootMode=$isDirectBootMode")
 
