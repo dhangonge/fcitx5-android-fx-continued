@@ -557,7 +557,7 @@ class ThemeThumbnailUi(private val context: android.content.Context, private val
     }
 
     private fun applySelectionBackground(isActive: Boolean) {
-        val accent = MaterialColors.getColor(root, com.google.android.material.R.attr.colorPrimary)
+        val accent = MaterialColors.getColor(root, androidx.appcompat.R.attr.colorPrimary)
         val background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = context.dp(20f)
@@ -573,7 +573,7 @@ class ThemeThumbnailUi(private val context: android.content.Context, private val
     }
 
     fun bindNew() {
-        val accent = MaterialColors.getColor(root, com.google.android.material.R.attr.colorPrimary)
+        val accent = MaterialColors.getColor(root, androidx.appcompat.R.attr.colorPrimary)
         previewIcon.setImageResource(android.R.drawable.ic_input_add)
         previewIcon.imageTintList = android.content.res.ColorStateList.valueOf(accent)
         nameText.text = activity.getString(R.string.icon_theme_new)
@@ -584,7 +584,7 @@ class ThemeThumbnailUi(private val context: android.content.Context, private val
     }
 
     fun bind(theme: IconTheme, isActive: Boolean, isDefault: Boolean) {
-        val accent = MaterialColors.getColor(root, com.google.android.material.R.attr.colorPrimary)
+        val accent = MaterialColors.getColor(root, androidx.appcompat.R.attr.colorPrimary)
         val primary = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurface)
         val thumbnailSvg = theme.thumbnailSvg
             ?.takeIf { it.isNotBlank() }
