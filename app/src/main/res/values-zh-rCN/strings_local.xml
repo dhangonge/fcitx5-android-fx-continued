@@ -115,6 +115,9 @@
     <string name="about_server_syncclipboard_summary">点击打开 SyncClipboard GitHub 项目</string>
     <string name="about_current_version_new_available">%1$s  新版本：%2$s</string>
     <string name="update_page_title">检查更新</string>
+    <string name="update_refresh">重新检查更新</string>
+    <string name="update_include_prerelease">包含测试版 / Nightly</string>
+    <string name="update_offline_cache">网络检查失败，当前显示的是上次缓存结果</string>
     <string name="update_checking">正在检查最新版本…</string>
     <string name="update_latest_version_line">最新版本：%1$s %2$s</string>
     <string name="update_new_version_badge">（有新版本）</string>

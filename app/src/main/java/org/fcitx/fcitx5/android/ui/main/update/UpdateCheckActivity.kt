@@ -176,11 +176,25 @@ class UpdateCheckActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.menu_update_check, menu)
+        menu.findItem(R.id.action_update_prerelease).isChecked = UpdatePrefs.includePrerelease(this)
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
+            R.id.action_update_refresh -> {
+                refreshLatestRelease(forceRefresh = true)
+                true
+            }
+            R.id.action_update_prerelease -> {
+                item.isChecked = !item.isChecked
+                UpdatePrefs.setIncludePrerelease(this, item.isChecked)
+                downloadStates.clear()
+                adapter.submitList(emptyList())
+                adapter.setReleaseNotes("")
+                refreshLatestRelease(forceRefresh = true)
+                true
+            }
             android.R.id.home -> {
                 finish()
                 true
@@ -193,13 +207,16 @@ class UpdateCheckActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshLatestRelease() {
+    private var refreshJob: Job? = null
+
+    private fun refreshLatestRelease(forceRefresh: Boolean = false) {
+        refreshJob?.cancel()
         latestVersionText.text = getString(R.string.update_checking)
-        lifecycleScope.launch {
+        refreshJob = lifecycleScope.launch {
             try {
-                val release = UpdateRepository.fetchLatestRelease(this@UpdateCheckActivity)
-                val versionFallback = release.assets.firstOrNull()?.name ?: release.releaseName
-                val newBadge = if (UpdateRepository.isNewerVersion(
+                val release = UpdateRepository.fetchLatestRelease(this@UpdateCheckActivity, forceRefresh)
+                val versionFallback = release.versionFallback
+                val newBadge = if (!release.isStale && UpdateRepository.isNewerVersion(
                         release.tagName,
                         Const.versionName,
                         release.publishedAt,
@@ -210,20 +227,14 @@ class UpdateCheckActivity : AppCompatActivity() {
                 } else {
                     ""
                 }
-                // Extract version string from asset name (e.g. "0.1.3-Vega-1-0-g3229a054");
-                // tag names may carry a codename between the upstream version and the
-                // dash-number groups, so it is matched explicitly instead of being swept
-                // into the leading word-char class.
-                val versionFromAsset = versionFallback.let { name ->
-                    Regex("""(\d+\.\d+\.\d+(?:-[A-Za-z]\w*)?(?:-\d+)+-g[0-9a-fA-F]+)""").find(name)?.value
-                }
-                val displayVersion = versionFromAsset
-                    ?: release.tagName.ifBlank { release.releaseName }
-                latestVersionText.text = getString(
+                val versionLine = getString(
                     R.string.update_latest_version_line,
-                    displayVersion,
+                    release.displayVersion,
                     newBadge
                 ).trim()
+                latestVersionText.text = if (release.isStale) {
+                    getString(R.string.update_offline_cache) + "\n" + versionLine
+                } else versionLine
                 val notes = if (release.releaseBody.isBlank()) {
                     getString(R.string.update_release_notes_empty)
                 } else {
@@ -240,7 +251,10 @@ class UpdateCheckActivity : AppCompatActivity() {
                 list.forEach { downloadStates[it.asset.browserDownloadUrl] = it }
                 adapter.submitList(list)
                 adapter.setReleaseNotes(notes)
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
+                coroutineContext.ensureActive()
                 Timber.w(t, "Failed to fetch release")
                 latestVersionText.text = getString(R.string.update_failed_to_fetch)
                 adapter.setReleaseNotes("")

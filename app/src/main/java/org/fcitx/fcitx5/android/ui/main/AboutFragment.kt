@@ -71,22 +71,17 @@ class AboutFragment : PaddingPreferenceFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val latest = UpdateRepository.fetchLatestRelease(requireContext())
-                val versionFallback = latest.assets.firstOrNull()?.name ?: latest.releaseName
-                val summary = if (UpdateRepository.isNewerVersion(
+                val summary = if (!latest.isStale && UpdateRepository.isNewerVersion(
                         latest.tagName,
                         Const.versionName,
                         latest.publishedAt,
                         BuildConfig.BUILD_TIME,
-                        versionFallback
+                        latest.versionFallback
                     )) {
-                    // Extract version string from asset name (e.g. "0.1.2-352-g6f8634b9" or "latest-352-g6f8634b9")
-                    val versionFromAsset = versionFallback.let { name ->
-                        Regex("""([\w.]+-\d+-g[0-9a-fA-F]+)""").find(name)?.value
-                    }
                     getString(
                         R.string.about_current_version_new_available,
                         Const.versionName,
-                        versionFromAsset ?: latest.tagName
+                        latest.displayVersion
                     )
                 } else {
                     Const.versionName

@@ -37,5 +37,14 @@ data class ReleaseInfo(
     val releaseName: String,
     val releaseBody: String,
     val assets: List<ReleaseAsset>,
-    val publishedAt: Long? = null // Timestamp of release publish time (milliseconds)
-)
+    val publishedAt: Long? = null,
+    val fetchedAt: Long = 0L,
+    @kotlinx.serialization.Transient val isStale: Boolean = false
+) {
+    val versionFallback: String
+        get() = assets.firstNotNullOfOrNull { UpdateVersion.extract(it.name) } ?: releaseName
+
+    val displayVersion: String
+        get() = UpdateVersion.extract(tagName) ?: UpdateVersion.extract(versionFallback)
+            ?: tagName.ifBlank { releaseName }
+}
