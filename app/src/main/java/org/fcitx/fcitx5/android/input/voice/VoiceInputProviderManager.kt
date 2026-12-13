@@ -88,7 +88,7 @@ object VoiceInputProviderManager {
     private var activeProviderBinder: IBinder? = null
     private var activeProviderDeathRecipient: IBinder.DeathRecipient? = null
     private var activeCallback: IVoiceInputCallback? = null
-    private var activeCapture: VoiceInputAudioCapture? = null
+    @Volatile private var activeCapture: VoiceInputAudioCapture? = null
     private var activeAudioFeedJob: Job? = null
     private var activeAudioFeedQueue: Channel<QueuedAudio>? = null
     private var activeSessionConfig = SessionConfig()
@@ -763,12 +763,14 @@ object VoiceInputProviderManager {
             preRollActive = true
         }
         val preRollConfig = VoiceInputAudioCapture.Config()
-        val capture = VoiceInputAudioCapture(
+        lateinit var capture: VoiceInputAudioCapture
+        capture = VoiceInputAudioCapture(
             context = service,
             config = preRollConfig,
             onPcm = { buf, off, len, pts ->
                 val packet = QueuedAudio(buf.copyOfRange(off, off + len), pts)
-                val pushDirect = synchronized(preRollLock) {
+                synchronized(preRollLock) {
+                    if (activeCapture !== capture) return@synchronized
                     if (preRollActive) {
                         preRollBuffer.addLast(packet)
                         while (preRollBuffer.size > 1 &&
@@ -776,27 +778,23 @@ object VoiceInputProviderManager {
                         ) {
                             preRollBuffer.removeFirst()
                         }
-                        false
                     } else {
-                        true
+                        activeAudioFeedQueue?.trySend(packet)
                     }
                 }
-                if (pushDirect) {
-                    activeAudioFeedQueue?.trySend(packet)
+            },
+            onLevel = { rms -> service.lifecycleScope.launch { if (activeCapture === capture) onLevel(rms) } },
+            onTerminated = { msg ->
+                if (msg != null) service.lifecycleScope.launch {
+                    if (activeCapture === capture) {
+                        stop(service)
+                        onError(msg)
+                    }
                 }
             },
-            onLevel = { rms -> service.lifecycleScope.launch { onLevel(rms) } },
-            onError = { msg ->
-                service.lifecycleScope.launch { onError(msg) }
-                stop(service)
-            },
         )
-        if (!capture.start()) {
-            logW("pre-roll capture start failed; will fall back to onReady-time capture")
-            resetPreRoll()
-            return
-        }
         activeCapture = capture
+        capture.start()
         logI("pre-roll capture started config=$preRollConfig")
     }
 
@@ -881,7 +879,8 @@ object VoiceInputProviderManager {
         val audioQueue = Channel<QueuedAudio>(capacity = Channel.UNLIMITED)
         activeAudioFeedQueue = audioQueue
         activeAudioFeedJob = launchAudioFeedJob(service, audioQueue)
-        val capture = VoiceInputAudioCapture(
+        lateinit var capture: VoiceInputAudioCapture
+        capture = VoiceInputAudioCapture(
             context = service,
             config = activeSessionConfig.audio,
             onPcm = { buf, off, len, pts ->
@@ -892,23 +891,18 @@ object VoiceInputProviderManager {
                     ),
                 )
             },
-            onLevel = { rms -> service.lifecycleScope.launch { onLevel(rms) } },
-            onError = { msg ->
-                service.lifecycleScope.launch { onError(msg) }
-                stop(service)
+            onLevel = { rms -> service.lifecycleScope.launch { if (activeCapture === capture) onLevel(rms) } },
+            onTerminated = { msg ->
+                if (msg != null) service.lifecycleScope.launch {
+                    if (activeCapture === capture) {
+                        stop(service)
+                        onError(msg)
+                    }
+                }
             },
         )
         activeCapture = capture
-        if (!capture.start()) {
-            logW("capture start failed")
-            activeCapture = null
-            activeAudioFeedQueue?.close()
-            activeAudioFeedQueue = null
-            activeAudioFeedJob?.cancel()
-            activeAudioFeedJob = null
-        } else {
-            logI("capture started")
-        }
+        capture.start()
     }
 
     private fun finish(context: Context = appContext) {

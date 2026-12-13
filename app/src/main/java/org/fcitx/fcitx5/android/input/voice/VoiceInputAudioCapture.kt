@@ -10,19 +10,20 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.util.Log
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import org.fcitx.fcitx5.android.R
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-// Mic capture for the IME's voice-input AIDL bridge.
-// onPcm is invoked on the recording thread. Implementations must not block.
+// Single-use. The capture worker owns the recorder until shutdown takes over.
 class VoiceInputAudioCapture(
     private val context: Context,
     private val config: Config = Config(),
     private val onPcm: (ByteArray, Int, Int, Long) -> Unit,
     private val onLevel: ((Int) -> Unit)? = null,
-    private val onError: (String) -> Unit,
+    private val onTerminated: (String?) -> Unit,
 ) {
     data class Config(
         val sampleRate: Int = DEFAULT_SAMPLE_RATE,
@@ -31,7 +32,6 @@ class VoiceInputAudioCapture(
     )
 
     companion object {
-        private const val TAG = "FcitxVoiceInput"
         const val DEFAULT_SAMPLE_RATE = 16000
         const val DEFAULT_BITS_PER_SAMPLE = 16
         const val DEFAULT_CHANNELS = 1
@@ -41,109 +41,69 @@ class VoiceInputAudioCapture(
                 PackageManager.PERMISSION_GRANTED
     }
 
+    private val loop = CaptureLoop()
+    private val cleaning = AtomicBoolean()
     @Volatile private var recorder: AudioRecord? = null
-    @Volatile private var worker: Thread? = null
-    @Volatile private var running = false
-
-    fun start(): Boolean {
-        if (!hasPermission(context)) {
-            onError(context.getString(org.fcitx.fcitx5.android.R.string.voice_error_no_permission))
-            return false
+    private val worker = thread(start = false, name = "voice-input-capture", isDaemon = true) {
+        val reason = try {
+            record()
+        } catch (e: Exception) {
+            Timber.w(e, "capture failed")
+            context.getString(R.string.voice_error_audio_start_failed, e.message)
         }
-        val minBuf = AudioRecord.getMinBufferSize(
-            config.sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-        )
-        if (minBuf <= 0) {
-            onError(context.getString(org.fcitx.fcitx5.android.R.string.voice_error_audio_minbuf, minBuf))
-            return false
-        }
-        // A 100 ms read at 16 kHz needs 12.8 KB; give the recorder at least four
-        // such blocks so a scheduling hiccup does not drop audio into an overrun.
-        val chunkSamples = config.sampleRate / 10
-        val chunkBytes = chunkSamples * config.bitsPerSample / 8 * config.channels
-        val bufferBytes = maxOf(minBuf * 2, chunkBytes * 4)
-        // AudioRecord has no performance-mode knob (that is MediaRecorder); the
-        // explicit buffer size is the whole point of using the builder here.
-        val rec = try {
-            AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.MIC)
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(config.sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(bufferBytes)
-                .build()
-        } catch (e: Throwable) {
-            onError(context.getString(org.fcitx.fcitx5.android.R.string.voice_error_audio_construct, e.message))
-            return false
-        }
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release()
-            onError(context.getString(org.fcitx.fcitx5.android.R.string.voice_error_audio_not_init))
-            return false
-        }
-        recorder = rec
-        running = true
         try {
-            rec.startRecording()
-        } catch (e: IllegalStateException) {
-            rec.release(); recorder = null; running = false
-            onError(context.getString(org.fcitx.fcitx5.android.R.string.voice_error_audio_start_failed, e.message))
-            return false
+            onTerminated(if (loop.stopped) null else reason)
+        } finally {
+            stop()
         }
+    }
 
-        val buf = ByteArray(chunkBytes)
-        val startedAt = System.currentTimeMillis()
+    fun start() = worker.start()
 
-        worker = thread(name = "voice-input-capture", isDaemon = true) {
-            var lastLevelLogAt = 0L
-            try {
-                while (running && recorder != null) {
-                    val read = recorder?.read(buf, 0, chunkBytes) ?: break
-                    if (read <= 0) {
-                        if (read == AudioRecord.ERROR_INVALID_OPERATION ||
-                            read == AudioRecord.ERROR_BAD_VALUE
-                        ) {
-                            Timber.w("AudioRecord.read error=$read")
-                            break
-                        }
-                        continue
-                    }
-                    val pts = System.currentTimeMillis() - startedAt
-                    onPcm(buf, 0, read, pts)
-                    val rms = rmsOf(buf, read)
-                    if (pts - lastLevelLogAt >= 1000L) {
-                        lastLevelLogAt = pts
-                        Log.i(TAG, "capture level rms=$rms read=$read pts=$pts")
-                    }
-                    onLevel?.invoke(rms)
-                }
-            } catch (e: Throwable) {
-                Timber.w(e, "capture thread crashed")
-            }
-        }
-        Timber.i(
-            "VoiceInputAudioCapture started: config=$config minBuf=$minBuf " +
-                "bufferBytes=$bufferBytes chunkBytes=$chunkBytes"
+    private fun record(): String? {
+        if (!hasPermission(context)) return context.getString(R.string.voice_error_no_permission)
+        val minBuf = AudioRecord.getMinBufferSize(
+            config.sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
         )
-        return true
+        if (minBuf <= 0) return context.getString(R.string.voice_error_audio_minbuf, minBuf)
+        // At 16 kHz mono PCM16, 100 ms is 3,200 bytes. Four blocks take 12,800 bytes.
+        val chunkBytes = config.sampleRate / 10 * config.bitsPerSample / 8 * config.channels
+        if (loop.stopped) return null
+        val rec = AudioRecord.Builder()
+            .setAudioSource(MediaRecorder.AudioSource.MIC)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(config.sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(maxOf(minBuf * 2, chunkBytes * 4))
+            .build()
+        recorder = rec
+        if (rec.state != AudioRecord.STATE_INITIALIZED) return context.getString(R.string.voice_error_audio_not_init)
+        if (loop.stopped) return null
+        rec.startRecording()
+        check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        val buf = ByteArray(chunkBytes)
+        val startedAt = SystemClock.elapsedRealtime()
+        return loop.run({ rec.read(buf, 0, chunkBytes) }, Thread::sleep) { read ->
+            onPcm(buf, 0, read, SystemClock.elapsedRealtime() - startedAt)
+            if (!loop.stopped) onLevel?.invoke(rmsOf(buf, read))
+        }
     }
 
     fun stop() {
-        running = false
-        val rec = recorder
-        recorder = null
-        try { rec?.stop() } catch (_: Exception) {}
-        try { rec?.release() } catch (_: Exception) {}
-        worker?.let {
-            try { it.join(300) } catch (_: InterruptedException) {}
+        loop.stop()
+        if (!cleaning.compareAndSet(false, true)) return
+        thread(name = "voice-input-release", isDaemon = true) {
+            // Unblock a pending read. Construction may still be underway, so
+            // fetch the recorder again after joining before releasing it.
+            runCatching { recorder?.stop() }.onFailure { Timber.w(it, "capture stop") }
+            worker.join()
+            runCatching { recorder?.release() }.onFailure { Timber.w(it, "capture release") }
+            recorder = null
         }
-        worker = null
     }
 
     private fun rmsOf(buf: ByteArray, len: Int): Int {
