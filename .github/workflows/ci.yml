@@ -89,6 +89,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Run backend JVM tests
+        if: matrix.build_type == 'standard'
+        run: |
+          ./gradlew :lib:voice-asr:testDebugUnitTest :app:testFxDebugUnitTest --tests 'org.fcitx.fcitx5.android.input.voice.*'
+          grep -h '<testsuite ' lib/voice-asr/build/test-results/testDebugUnitTest/TEST-*.xml app/build/test-results/testFxDebugUnitTest/TEST-*.xml
+
       - name: Build Standard APK
         if: matrix.build_type == 'standard'
         run: |
