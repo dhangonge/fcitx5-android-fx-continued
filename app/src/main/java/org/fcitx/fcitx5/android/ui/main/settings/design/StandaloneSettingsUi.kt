@@ -6,6 +6,8 @@ package org.fcitx.fcitx5.android.ui.main.settings.design
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -20,6 +22,8 @@ fun AppCompatActivity.bindSettingsToolbar(toolbar: MaterialToolbar, content: Vie
     setSupportActionBar(toolbar)
     supportActionBar?.setDisplayHomeAsUpEnabled(true)
     toolbar.setBackgroundColor(MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorSurface))
+    toolbar.navigationIcon?.setTint(MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface))
+    toolbar.setTitleTextColor(MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface))
     toolbar.elevation = 0f
     val toolbarHeight = resources.getDimensionPixelSize(R.dimen.settings_toolbar_height)
     val top = toolbar.paddingTop
@@ -40,4 +44,9 @@ fun AppCompatActivity.bindSettingsToolbar(toolbar: MaterialToolbar, content: Vie
     }
     ViewCompat.requestApplyInsets(toolbar)
     ViewCompat.requestApplyInsets(content)
+}
+
+/** Floating dialogs already consume IME insets; resize instead of adding keyboard padding twice. */
+fun AlertDialog.bindSettingsDialogIme() {
+    window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 }

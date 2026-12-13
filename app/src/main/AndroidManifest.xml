@@ -97,12 +97,16 @@
             android:name=".ui.main.settings.theme.CustomThemeActivity"
             android:configChanges="orientation|screenSize"
             android:exported="false"
-            android:label="@string/edit_theme" />
+            android:label="@string/edit_theme"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.settings.theme.ThemeColorEditorActivity"
             android:configChanges="orientation|screenSize"
             android:exported="false"
-            android:label="@string/edit_color" />
+            android:label="@string/edit_color"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.settings.icon.IconThemeListActivity"
             android:configChanges="orientation|screenSize"
@@ -113,16 +117,19 @@
             android:name=".ui.main.settings.icon.IconThemeEditorActivity"
             android:configChanges="orientation|screenSize"
             android:exported="false"
-            android:label="@string/edit_icon_theme" />
+            android:label="@string/edit_icon_theme"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.settings.theme.MonetThemeEditorActivity"
             android:configChanges="orientation|screenSize"
             android:exported="false"
-            android:label="@string/edit_monet_theme" />
+            android:label="@string/edit_monet_theme"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.settings.behavior.FontsetEditorActivity"
             android:exported="false"
-            android:label="@string/edit_fontset" />
+            android:label="@string/edit_fontset"
+            android:theme="@style/Theme.FcitxSettings" />
         <activity
             android:name=".ui.main.settings.behavior.PopupEditorActivity"
             android:exported="false"
@@ -142,11 +149,15 @@
         <activity
             android:name=".ui.main.settings.behavior.dialog.LayoutFileProfileInputActivity"
             android:exported="false"
-            android:label="@string/edit_text_keyboard_layout" />
+            android:label="@string/edit_text_keyboard_layout"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.settings.behavior.dialog.LayoutNameInputActivity"
             android:exported="false"
-            android:label="@string/edit_text_keyboard_layout" />
+            android:label="@string/edit_text_keyboard_layout"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.main.update.UpdateCheckActivity"
             android:exported="false"

@@ -11,9 +11,8 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
 import splitties.dimensions.dp
-import splitties.resources.styledColor
 import splitties.views.backgroundColor
 import splitties.views.setPaddingDp
 import org.fcitx.fcitx5.android.R
@@ -67,7 +66,7 @@ object SystemColorResourcePickerDialog {
         val currentIndex = colorItems.indexOfFirst { it.first == currentResource }
             .takeIf { it >= 0 } ?: 0
 
-        val builder = AlertDialog.Builder(context)
+        val builder = context.settingsDialogBuilder()
             .setTitle(R.string.monet_editor_select_color_resource)
             .setSingleChoiceItems(
                 ColorPreviewAdapter(context, colorItems.map { it.first }, colorItems.map { it.second }),
@@ -105,7 +104,13 @@ object SystemColorResourcePickerDialog {
                     layoutParams = LinearLayout.LayoutParams(context.dp(20), context.dp(20))
                 }
                 val nameText = TextView(context).apply {
-                    setTextColor(context.styledColor(android.R.attr.textColorPrimary))
+                    context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary)).let { attributes ->
+                        try {
+                            setTextColor(attributes.getColorStateList(0))
+                        } finally {
+                            attributes.recycle()
+                        }
+                    }
                     textSize = 14f
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,

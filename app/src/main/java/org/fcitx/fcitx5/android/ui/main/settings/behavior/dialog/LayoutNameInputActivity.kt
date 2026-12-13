@@ -14,16 +14,16 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.AppCompatEditText
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import androidx.activity.enableEdgeToEdge
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
 import org.fcitx.fcitx5.android.R
 import splitties.dimensions.dp
-import splitties.resources.styledColor
-import splitties.views.backgroundColor
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.wrapContent
 
@@ -41,14 +41,16 @@ class LayoutNameInputActivity : AppCompatActivity() {
         private const val MENU_SAVE_ID = 9101
     }
 
-    private val toolbar by lazy {
-        Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            elevation = dp(4f)
+    private val toolbar by lazy { MaterialToolbar(this) }
+
+    private val formScroll by lazy {
+        android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
         }
     }
 
-    private lateinit var input: AppCompatEditText
+    private lateinit var input: TextInputEditText
     private var copySourceSpinner: Spinner? = null
     private var copySources: List<String> = emptyList()
 
@@ -58,29 +60,29 @@ class LayoutNameInputActivity : AppCompatActivity() {
             val pad = dp(16)
             setPadding(pad, pad, pad, pad)
 
-            addView(TextView(this@LayoutNameInputActivity).apply {
-                text = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank {
+            val inputLayout = TextInputLayout(this@LayoutNameInputActivity).apply {
+                hint = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank {
                     getString(R.string.text_keyboard_layout_layout_name)
                 }
-                textSize = 13f
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
-            })
-
-            input = AppCompatEditText(this@LayoutNameInputActivity).apply {
-                hint = intent.getStringExtra(EXTRA_HINT).orEmpty().ifBlank {
+                helperText = intent.getStringExtra(EXTRA_HINT).orEmpty().ifBlank {
                     getString(R.string.text_keyboard_layout_layout_name_hint)
                 }
+                boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+            }
+            input = TextInputEditText(inputLayout.context).apply {
+                isSingleLine = true
                 setText(intent.getStringExtra(EXTRA_INITIAL_VALUE).orEmpty())
                 setSelection(text?.length ?: 0)
             }
-            addView(input, LinearLayout.LayoutParams(matchParent, wrapContent))
+            inputLayout.addView(input, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(inputLayout, LinearLayout.LayoutParams(matchParent, wrapContent))
 
             copySources = intent.getStringArrayListExtra(EXTRA_COPY_SOURCE_OPTIONS)?.toList().orEmpty()
             if (copySources.isNotEmpty()) {
                 addView(TextView(this@LayoutNameInputActivity).apply {
                     text = getString(R.string.text_keyboard_layout_copy_from)
                     textSize = 13f
-                    setTextColor(styledColor(android.R.attr.textColorSecondary))
+                    setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
                     setPadding(0, dp(12), 0, 0)
                 })
                 val adapter = ArrayAdapter(
@@ -104,27 +106,39 @@ class LayoutNameInputActivity : AppCompatActivity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(toolbar, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(content, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(formScroll, LinearLayout.LayoutParams(matchParent, 0, 1f))
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        enableEdgeToEdge()
         setContentView(root)
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        bindSettingsToolbar(toolbar, formScroll)
         supportActionBar?.title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank {
             getString(R.string.text_keyboard_layout_add_layout)
         }
 
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
+        content.addView(MaterialButton(this).apply {
+            setText(R.string.save)
+            setOnClickListener { submitAndFinish() }
+        }, LinearLayout.LayoutParams(matchParent, wrapContent).apply { topMargin = dp(16) })
+    }
+
+    private fun submitAndFinish() {
+        val name = input.text?.toString().orEmpty().trim()
+        if (name.isEmpty()) {
+            Toast.makeText(this, getString(R.string.text_keyboard_layout_name_empty), Toast.LENGTH_SHORT).show()
+            return
         }
-        ViewCompat.requestApplyInsets(toolbar)
+        setResult(RESULT_OK, Intent().apply {
+            putExtra(EXTRA_RESULT_LAYOUT_NAME, name)
+            copySourceSpinner?.selectedItem?.toString()?.let {
+                putExtra(EXTRA_RESULT_COPY_SOURCE, it)
+            }
+        })
+        finish()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -140,18 +154,7 @@ class LayoutNameInputActivity : AppCompatActivity() {
                 true
             }
             MENU_SAVE_ID -> {
-                val name = input.text?.toString().orEmpty().trim()
-                if (name.isEmpty()) {
-                    Toast.makeText(this, getString(R.string.text_keyboard_layout_name_empty), Toast.LENGTH_SHORT).show()
-                    return true
-                }
-                setResult(RESULT_OK, Intent().apply {
-                    putExtra(EXTRA_RESULT_LAYOUT_NAME, name)
-                    copySourceSpinner?.selectedItem?.toString()?.let {
-                        putExtra(EXTRA_RESULT_COPY_SOURCE, it)
-                    }
-                })
-                finish()
+                submitAndFinish()
                 true
             }
             else -> super.onOptionsItemSelected(item)

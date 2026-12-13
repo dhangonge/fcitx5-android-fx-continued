@@ -29,15 +29,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
+import com.google.android.material.appbar.MaterialToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
 import kotlinx.parcelize.Parcelize
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.parcelable
 import splitties.dimensions.dp
-import splitties.resources.styledColor
 import splitties.views.backgroundColor
 import splitties.views.setPaddingDp
 
@@ -67,7 +66,7 @@ class ThemeColorEditorActivity : AppCompatActivity() {
             intent?.parcelable(EXTRA_RESULT)
     }
 
-    private lateinit var toolbar: Toolbar
+    private lateinit var toolbar: MaterialToolbar
     private lateinit var currentInput: EditorInput
     private lateinit var previewColorView: View
     private lateinit var argbField: EditText
@@ -83,6 +82,7 @@ class ThemeColorEditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SettingsTheme.applyDynamicColors(this)
         enableEdgeToEdge()
         currentInput = intent.parcelable(EXTRA_INPUT) ?: run {
             finish()
@@ -96,13 +96,13 @@ class ThemeColorEditorActivity : AppCompatActivity() {
         if (currentInput.allowClear) {
             menu.add(Menu.NONE, MENU_CLEAR, Menu.NONE, getString(R.string.clear)).apply {
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-                icon?.setTint(styledColor(android.R.attr.textColorPrimary))
+                icon?.setTint(settingsColor(com.google.android.material.R.attr.colorOnSurface))
             }
         }
         menu.add(Menu.NONE, MENU_DONE, Menu.NONE, getString(R.string.save)).apply {
             setIcon(R.drawable.ic_baseline_check_24)
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            icon?.setTint(styledColor(android.R.attr.textColorPrimary))
+            icon?.setTint(settingsColor(com.google.android.material.R.attr.colorOnSurface))
         }
         return true
     }
@@ -110,22 +110,10 @@ class ThemeColorEditorActivity : AppCompatActivity() {
     private fun initUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            backgroundColor = styledColor(android.R.attr.colorBackground)
+            backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
         }
 
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
-            val navigationBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                topMargin = statusBars.top
-                bottomMargin = navigationBars.bottom
-            }
-            insets
-        }
-
-        toolbar = Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            elevation = dp(4f)
+        toolbar = MaterialToolbar(this).apply {
             title = getString(currentInput.titleRes)
         }
         root.addView(
@@ -135,9 +123,6 @@ class ThemeColorEditorActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        toolbar.setNavigationOnClickListener { finish() }
 
         val scrollView = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -250,7 +235,7 @@ class ThemeColorEditorActivity : AppCompatActivity() {
         argbRow.addView(
             TextView(this).apply {
                 text = getString(R.string.theme_color_editor_argb_label)
-                setTextColor(styledColor(android.R.attr.textColorPrimary))
+                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
         )
@@ -260,9 +245,9 @@ class ThemeColorEditorActivity : AppCompatActivity() {
             }
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            setTextColor(styledColor(android.R.attr.textColorPrimary))
-            setHintTextColor(styledColor(android.R.attr.textColorHint))
-            backgroundTintList = ColorStateList.valueOf(styledColor(android.R.attr.colorControlActivated))
+            setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
+            setHintTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+            backgroundTintList = ColorStateList.valueOf(settingsColor(androidx.appcompat.R.attr.colorPrimary))
             setText(formatArgbHex(currentColor))
             setSelection(text.length)
             addTextChangedListener(object : android.text.TextWatcher {
@@ -293,6 +278,8 @@ class ThemeColorEditorActivity : AppCompatActivity() {
         scrollView.addView(content)
         root.addView(scrollView)
         setContentView(root)
+        bindSettingsToolbar(toolbar, scrollView)
+        toolbar.setNavigationOnClickListener { finish() }
 
         syncWidgets(syncInputText = true)
     }

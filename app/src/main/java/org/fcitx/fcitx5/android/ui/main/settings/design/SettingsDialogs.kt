@@ -11,6 +11,13 @@ import androidx.appcompat.view.ContextThemeWrapper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.MainActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.LayoutFileProfileInputActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.LayoutNameInputActivity
+import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeEditorActivity
+import org.fcitx.fcitx5.android.ui.main.settings.theme.CustomThemeActivity
+import org.fcitx.fcitx5.android.ui.main.settings.theme.MonetThemeEditorActivity
+import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeColorEditorActivity
 
 /** Keep shared helpers from changing dialogs hosted by the IME or standalone editors. */
 fun Context.isMainSettingsHost(): Boolean {
@@ -38,5 +45,22 @@ fun Context.hasMaterial3Theme(): Boolean = obtainStyledAttributes(
 fun Context.materialPreferenceContext(): Context =
     if (hasMaterial3Theme()) this else ContextThemeWrapper(this, R.style.Theme_FcitxSettings)
 
+/** Opt in migrated editors without changing dialogs in the IME or older editor hosts. */
+private fun Context.isMaterialSettingsEditorHost(): Boolean {
+    var current = this
+    while (current is ContextWrapper) {
+        if (current is CustomThemeActivity || current is ThemeColorEditorActivity ||
+            current is MonetThemeEditorActivity || current is IconThemeEditorActivity ||
+            current is FontsetEditorActivity || current is LayoutFileProfileInputActivity ||
+            current is LayoutNameInputActivity
+        ) return true
+        val base = current.baseContext
+        if (base === current) break
+        current = base
+    }
+    return false
+}
+
 fun Context.settingsDialogBuilder(): AlertDialog.Builder =
-    if (isMainSettingsHost()) MaterialAlertDialogBuilder(this) else AlertDialog.Builder(this)
+    if (isMainSettingsHost() || isMaterialSettingsEditorHost()) MaterialAlertDialogBuilder(this)
+    else AlertDialog.Builder(this)

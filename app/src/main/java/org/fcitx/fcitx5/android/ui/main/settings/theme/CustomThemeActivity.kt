@@ -5,7 +5,7 @@
 package org.fcitx.fcitx5.android.ui.main.settings.theme
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -14,7 +14,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -27,12 +26,11 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.MimeTypeMap
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.LinearLayout.LayoutParams
 import android.widget.SeekBar.OnSeekBarChangeListener
@@ -42,10 +40,16 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsDialogIme
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
 import androidx.lifecycle.lifecycleScope
 import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.Dispatchers
@@ -68,11 +72,9 @@ import org.fcitx.fcitx5.android.utils.toast
 import splitties.dimensions.dp
 import splitties.resources.color
 import splitties.resources.resolveThemeAttribute
-import splitties.resources.styledColor
 import splitties.resources.styledDrawable
 import splitties.views.backgroundColor
 import splitties.views.bottomPadding
-import splitties.views.dsl.appcompat.switch
 import splitties.views.dsl.constraintlayout.above
 import splitties.views.dsl.constraintlayout.before
 import splitties.views.dsl.constraintlayout.below
@@ -82,7 +84,6 @@ import splitties.views.dsl.constraintlayout.constraintLayout
 import splitties.views.dsl.constraintlayout.endOfParent
 import splitties.views.dsl.constraintlayout.lParams
 import splitties.views.dsl.constraintlayout.matchConstraints
-import splitties.views.dsl.constraintlayout.packed
 import splitties.views.dsl.constraintlayout.startOfParent
 import splitties.views.dsl.constraintlayout.topOfParent
 import splitties.views.dsl.constraintlayout.topToTopOf
@@ -97,7 +98,6 @@ import splitties.views.dsl.core.wrapInScrollView
 import splitties.views.gravityVerticalCenter
 import splitties.views.horizontalPadding
 import splitties.views.textAppearance
-import splitties.views.topPadding
 import java.io.File
 
 class CustomThemeActivity : AppCompatActivity() {
@@ -125,12 +125,7 @@ class CustomThemeActivity : AppCompatActivity() {
             intent?.parcelable(RESULT)
     }
 
-    private val toolbar by lazy {
-        view(::Toolbar) {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            elevation = dp(4f)
-        }
-    }
+    private val toolbar by lazy { MaterialToolbar(this) }
 
     private lateinit var previewUi: KeyboardPreviewUi
     private var previewScale = 1f
@@ -205,14 +200,23 @@ class CustomThemeActivity : AppCompatActivity() {
     }
 
     private fun promptRenameTheme() {
-        val input = EditText(this).apply {
+        val inputLayout = TextInputLayout(this).apply {
+            hint = getString(R.string.theme_name)
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+        }
+        val input = TextInputEditText(inputLayout.context).apply {
             setText(theme.name)
-            setSelection(text.length)
+            setSelection(text?.length ?: 0)
             setSingleLine(true)
         }
-        val dialog = AlertDialog.Builder(this)
+        inputLayout.addView(input, LinearLayout.LayoutParams(matchParent, wrapContent))
+        val form = ScrollView(this).apply {
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+            addView(inputLayout)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.theme_name)
-            .setView(input)
+            .setView(form)
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -240,6 +244,7 @@ class CustomThemeActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+        dialog.bindSettingsDialogIme()
     }
 
     private fun toThemeLabel(name: String): String {
@@ -436,7 +441,7 @@ class CustomThemeActivity : AppCompatActivity() {
             tag = INLINE_COLOR_EDITOR_TAG
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            backgroundColor = styledColor(android.R.attr.colorBackground)
+            backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
 
             // ========== 1. Saturation/Value Picker + Hue Slider ==========
             addView(LinearLayout(context).apply {
@@ -508,7 +513,7 @@ class CustomThemeActivity : AppCompatActivity() {
                     text = "ARGB:"
                     textSize = 14f
                     layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-                    setTextColor(styledColor(android.R.attr.textColorPrimary))
+                    setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
                 })
                 
                 val argbInput = EditText(context).apply {
@@ -517,9 +522,9 @@ class CustomThemeActivity : AppCompatActivity() {
                     setText(formatArgbHex(editingColor))
                     setPadding(dp(8), dp(8), dp(8), dp(8))
                     inputType = android.text.InputType.TYPE_CLASS_TEXT
-                    setTextColor(styledColor(android.R.attr.textColorPrimary))
-                    setHintTextColor(styledColor(android.R.attr.textColorHint))
-                    backgroundTintList = ColorStateList.valueOf(styledColor(android.R.attr.colorControlActivated))
+                    setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
+                    setHintTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+                    backgroundTintList = ColorStateList.valueOf(settingsColor(androidx.appcompat.R.attr.colorPrimary))
                     addTextChangedListener(object : android.text.TextWatcher {
                         override fun afterTextChanged(s: android.text.Editable?) {
                             if (internalTextUpdate) return
@@ -552,7 +557,7 @@ class CustomThemeActivity : AppCompatActivity() {
                 setPadding(0, dp(8), 0, 0)
                 gravity = Gravity.CENTER
 
-                addView(Button(this@CustomThemeActivity).apply {
+                addView(MaterialButton(this@CustomThemeActivity).apply {
                     text = getString(R.string.custom_theme_confirm)
                     layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
@@ -566,7 +571,7 @@ class CustomThemeActivity : AppCompatActivity() {
                 })
 
                 if (allowClear) {
-                    addView(Button(this@CustomThemeActivity).apply {
+                    addView(MaterialButton(this@CustomThemeActivity).apply {
                         text = getString(R.string.clear)
                         layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
                         setOnClickListener {
@@ -580,7 +585,7 @@ class CustomThemeActivity : AppCompatActivity() {
                     })
                 }
 
-                addView(Button(this@CustomThemeActivity).apply {
+                addView(MaterialButton(this@CustomThemeActivity).apply {
                     text = getString(R.string.custom_theme_cancel)
                     layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
@@ -599,7 +604,7 @@ class CustomThemeActivity : AppCompatActivity() {
         createTextView(R.string.dark_keys, ripple = true)
     }
     private val variantSwitch by lazy {
-        switch {
+        MaterialSwitch(this).apply {
             // Use dark keys by default
             isChecked = false
         }
@@ -1076,7 +1081,7 @@ class CustomThemeActivity : AppCompatActivity() {
                     pickNewSource = true
                 )
             } else {
-                AlertDialog.Builder(this@CustomThemeActivity)
+                MaterialAlertDialogBuilder(this@CustomThemeActivity)
                     .setTitle(R.string.change_background_image)
                     .setItems(
                         arrayOf(
@@ -1152,6 +1157,7 @@ class CustomThemeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SettingsTheme.applyDynamicColors(this)
         // recover from bundle
         val originTheme = intent?.parcelable<Theme.Custom>(ORIGIN_THEME)?.also { t ->
             theme = t
@@ -1180,22 +1186,8 @@ class CustomThemeActivity : AppCompatActivity() {
         }
         previewUi = KeyboardPreviewUi(this, theme)
         enableEdgeToEdge()
-        ViewCompat.setOnApplyWindowInsetsListener(ui) { _, windowInsets ->
-            val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
-            val navBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            ui.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = navBars.left
-                rightMargin = navBars.right
-            }
-            toolbar.topPadding = statusBars.top
-            scrollView.bottomPadding = navBars.bottom
-            ui.post { updatePreviewScale() }
-            windowInsets
-        }
+        bindSettingsToolbar(toolbar, scrollView)
         // show Activity label on toolbar
-        setSupportActionBar(toolbar)
-        // show back button
-        supportActionBar!!.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = toThemeLabel(theme.name)
         setContentView(ui)
         bindBackgroundControls()
@@ -1381,7 +1373,7 @@ class CustomThemeActivity : AppCompatActivity() {
     }
 
     private fun promptDelete() {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(R.string.delete_theme)
             .setMessage(getString(R.string.delete_theme_msg, theme.name))
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -1398,7 +1390,7 @@ class CustomThemeActivity : AppCompatActivity() {
                 promptDelete()
             }
         }
-        val iconTint = styledColor(android.R.attr.colorControlNormal)
+        val iconTint = settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
         menu.item(R.string.theme_name, R.drawable.ic_baseline_edit_24, iconTint, true) {
             promptRenameTheme()
         }

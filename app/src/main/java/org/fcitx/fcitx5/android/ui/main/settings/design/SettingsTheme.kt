@@ -9,6 +9,8 @@ import com.google.android.material.color.DynamicColors
 import org.fcitx.fcitx5.android.R
 
 object SettingsTheme {
+    fun applyDynamicColors(activity: Activity) = applyToActivity(activity)
+
     fun applyToActivity(activity: Activity) {
         DynamicColors.applyToActivityIfAvailable(activity)
         // Shared settings views still read framework colors instead of Material roles.

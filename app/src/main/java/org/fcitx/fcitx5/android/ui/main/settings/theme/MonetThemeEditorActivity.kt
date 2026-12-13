@@ -19,10 +19,10 @@ import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
+import com.google.android.material.appbar.MaterialToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
 import androidx.core.graphics.ColorUtils
 import kotlinx.parcelize.Parcelize
 import org.fcitx.fcitx5.android.R
@@ -31,7 +31,6 @@ import org.fcitx.fcitx5.android.data.theme.SystemColorResourceId
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeMonet
 import org.fcitx.fcitx5.android.utils.parcelable
-import splitties.resources.styledColor
 import splitties.views.backgroundColor
 import splitties.views.bottomPadding
 import splitties.views.gravityCenter
@@ -62,7 +61,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
             intent?.parcelable(EXTRA_RESULT)
     }
     
-    private lateinit var toolbar: Toolbar
+    private lateinit var toolbar: MaterialToolbar
     private lateinit var previewUi: KeyboardPreviewUi
     private var previewScale = 1f
     
@@ -114,6 +113,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
             finish()
             return
         }
+        SettingsTheme.applyDynamicColors(this)
         enableEdgeToEdge()
         
         themeName = intent.getStringExtra(EXTRA_THEME_NAME) ?: "Monet"
@@ -165,34 +165,13 @@ class MonetThemeEditorActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
         
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
-            val navigationBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                topMargin = statusBars.top
-                bottomMargin = navigationBars.bottom
-            }
-            insets
-        }
-        
         // Toolbar
-        toolbar = Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            elevation = 4f // dp(4f)
-        }
+        toolbar = MaterialToolbar(this)
         root.addView(toolbar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         
-        setSupportActionBar(toolbar)
-        supportActionBar?.apply {
-            setDisplayHomeAsUpEnabled(true)
-            title = toThemeLabel(themeName)
-        }
-        
-        toolbar.setNavigationOnClickListener { finish() }
-
         // 固定在顶部并水平居中的键盘预览
         previewUi = KeyboardPreviewUi(this, currentTheme.toCustom())
         val previewContainer = LinearLayout(this).apply {
@@ -233,7 +212,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
         TextView(this).apply {
             text = getString(R.string.monet_editor_color_mapping_title)
             textSize = 18f
-            setTextColor(styledColor(android.R.attr.textColorPrimary))
+            setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
             topPadding = dp(16f)
             bottomPadding = dp(8f)
             horizontalPadding = dp(16f)
@@ -247,7 +226,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
         TextView(this).apply {
             text = getString(R.string.monet_editor_description)
             textSize = 14f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
             bottomPadding = dp(10f)
             horizontalPadding = dp(16f)
             contentLayout.addView(this, LinearLayout.LayoutParams(
@@ -275,6 +254,9 @@ class MonetThemeEditorActivity : AppCompatActivity() {
         root.addView(scrollView)
         
         setContentView(root)
+        bindSettingsToolbar(toolbar, scrollView)
+        supportActionBar?.title = toThemeLabel(themeName)
+        toolbar.setNavigationOnClickListener { finish() }
         
         // 初始化预览
         applyThemePreview(currentTheme)
@@ -316,13 +298,13 @@ class MonetThemeEditorActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     weight = 1f
                 }
-                setTextColor(styledColor(android.R.attr.textColorPrimary))
+                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
             }.also { addView(it) }
 
             // 当前资源名称（截断显示）
             val resourceNameText = TextView(this@MonetThemeEditorActivity).apply {
                 text = formatResourceName(currentResource)
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
+                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
                 textSize = 12f
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     marginStart = dp(8f)
@@ -360,12 +342,12 @@ class MonetThemeEditorActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     weight = 1f
                 }
-                setTextColor(styledColor(android.R.attr.textColorPrimary))
+                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
             }.also { addView(it) }
 
             val colorText = TextView(this@MonetThemeEditorActivity).apply {
                 text = waterRippleResource?.let { formatResourceName(it) } ?: "Auto"
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
+                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
                 textSize = 12f
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     marginStart = dp(8f)
@@ -510,7 +492,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
 
             // Use themed text color so the icon follows other UI elements and respects theming
             icon?.let { ic ->
-                val tintColor = styledColor(android.R.attr.textColorPrimary)
+                val tintColor = settingsColor(com.google.android.material.R.attr.colorOnSurface)
                 ic.setTint(tintColor)
             }
         }

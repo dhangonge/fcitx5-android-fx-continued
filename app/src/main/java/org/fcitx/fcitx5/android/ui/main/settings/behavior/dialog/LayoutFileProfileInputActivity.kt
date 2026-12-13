@@ -9,21 +9,19 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.AppCompatEditText
-import androidx.appcompat.widget.SwitchCompat
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import androidx.activity.enableEdgeToEdge
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import splitties.dimensions.dp
-import splitties.resources.styledColor
-import splitties.views.backgroundColor
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.wrapContent
 
@@ -55,10 +53,12 @@ class LayoutFileProfileInputActivity : AppCompatActivity() {
         }
     }
 
-    private val toolbar by lazy {
-        Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            elevation = dp(4f)
+    private val toolbar by lazy { MaterialToolbar(this) }
+
+    private val formScroll by lazy {
+        android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
         }
     }
 
@@ -66,12 +66,12 @@ class LayoutFileProfileInputActivity : AppCompatActivity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(toolbar, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(content, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(formScroll, LinearLayout.LayoutParams(matchParent, 0, 1f))
         }
     }
 
-    private lateinit var profileInput: AppCompatEditText
-    private var copySwitch: SwitchCompat? = null
+    private lateinit var profileInput: TextInputEditText
+    private var copySwitch: MaterialSwitch? = null
     private lateinit var action: String
 
     private val content by lazy {
@@ -80,31 +80,23 @@ class LayoutFileProfileInputActivity : AppCompatActivity() {
             val pad = dp(16)
             setPadding(pad, pad, pad, pad)
 
-            addView(TextView(this@LayoutFileProfileInputActivity).apply {
-                text = getString(R.string.text_keyboard_layout_file_name)
-                textSize = 13f
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
-            })
-
-            profileInput = AppCompatEditText(this@LayoutFileProfileInputActivity).apply {
-                hint = getString(R.string.text_keyboard_layout_file_name_hint)
+            val inputLayout = TextInputLayout(this@LayoutFileProfileInputActivity).apply {
+                hint = getString(R.string.text_keyboard_layout_file_name)
+                helperText = getString(R.string.text_keyboard_layout_file_name_hint)
+                boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
             }
-            addView(
-                profileInput,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
+            profileInput = TextInputEditText(inputLayout.context).apply { isSingleLine = true }
+            inputLayout.addView(profileInput, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(inputLayout, LinearLayout.LayoutParams(matchParent, wrapContent))
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        enableEdgeToEdge()
         setContentView(root)
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        bindSettingsToolbar(toolbar, formScroll)
 
         action = intent.getStringExtra(EXTRA_ACTION) ?: ACTION_CREATE
         supportActionBar?.title = if (action == ACTION_RENAME) {
@@ -113,14 +105,6 @@ class LayoutFileProfileInputActivity : AppCompatActivity() {
             getString(R.string.text_keyboard_layout_file_create)
         }
 
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
-
         val initial = intent.getStringExtra(EXTRA_INITIAL_PROFILE).orEmpty()
         if (initial.isNotBlank()) {
             profileInput.setText(initial)
@@ -128,7 +112,7 @@ class LayoutFileProfileInputActivity : AppCompatActivity() {
         }
 
         if (intent.getBooleanExtra(EXTRA_SHOW_COPY_SWITCH, false)) {
-            copySwitch = SwitchCompat(this).apply {
+            copySwitch = MaterialSwitch(this).apply {
                 text = getString(R.string.text_keyboard_layout_file_copy_current)
                 isChecked = intent.getBooleanExtra(EXTRA_COPY_CURRENT_DEFAULT, true)
             }
@@ -140,6 +124,10 @@ class LayoutFileProfileInputActivity : AppCompatActivity() {
                 )
             )
         }
+        content.addView(MaterialButton(this).apply {
+            setText(R.string.save)
+            setOnClickListener { submitAndFinish() }
+        }, LinearLayout.LayoutParams(matchParent, wrapContent).apply { topMargin = dp(16) })
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
