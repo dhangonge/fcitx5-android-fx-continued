@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.ui.main.update
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -23,52 +24,47 @@ import java.net.URL
 import timber.log.Timber
 
 object UpdateRepository {
-    private const val RELEASE_CACHE_TTL_MS = 2 * 60 * 1000L
-
     private val json = Json {
         ignoreUnknownKeys = true
     }
-    @Volatile
-    private var cachedReleaseInfo: ReleaseInfo? = null
-    @Volatile
-    private var cachedReleaseAt: Long = 0L
+    private val cache = java.util.concurrent.ConcurrentHashMap<Boolean, ReleaseInfo>()
 
-    private fun invalidateReleaseCache() {
-        cachedReleaseInfo = null
-        cachedReleaseAt = 0L
-    }
+    private fun invalidateReleaseCache() = cache.clear()
 
     suspend fun fetchLatestRelease(context: Context, forceRefresh: Boolean = false): ReleaseInfo {
-        if (!forceRefresh) {
-            val cached = cachedReleaseInfo
-            val age = System.currentTimeMillis() - cachedReleaseAt
-            if (cached != null && age in 0 until RELEASE_CACHE_TTL_MS) {
-                return cached
-            }
-        }
+        val preview = UpdatePrefs.includePrerelease(context)
         return withContext(Dispatchers.IO) {
+            val memory = cache[preview]
+            if (UpdateRepositoryPolicy.canReuse(memory, forceRefresh, System.currentTimeMillis())) {
+                return@withContext checkNotNull(memory)
+            }
             val hosts = UpdatePrefs.loadHostsConfig(context)
             val url = URL(Const.githubRepo)
             val owner = url.path.trim('/').split('/').getOrNull(0)
                 ?: throw IOException("Invalid GitHub repo owner")
             val repo = url.path.trim('/').split('/').getOrNull(1)
                 ?: throw IOException("Invalid GitHub repo name")
-            val apiUrl = "https://api.github.com/repos/$owner/$repo/releases?per_page=1"
-            val request = Request.Builder()
-                .url(apiUrl)
-                .addHeader("Accept", "application/vnd.github+json")
-                .addHeader("User-Agent", "fcitx5-android-update")
-                .build()
+            val apiUrl = "https://api.github.com/repos/$owner/$repo/releases"
             val mapping = if (hosts.enabled) hosts.mapping else emptyMap()
+            val client = clientWithHosts(mapping)
+            fun request(endpoint: String): kotlinx.serialization.json.JsonElement {
+                val request = Request.Builder()
+                    .url(endpoint)
+                    .addHeader("Accept", "application/vnd.github+json")
+                    .addHeader("User-Agent", "fcitx5-android-update")
+                    .build()
+                return client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("GitHub API request failed: ${response.code}")
+                    val body = response.body?.string() ?: throw IOException("Empty release response")
+                    json.parseToJsonElement(body)
+                }
+            }
             try {
-                clientWithHosts(mapping).newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("GitHub API request failed: ${response.code}")
-                    }
-                    val body = response.body?.string()
-                        ?: throw IOException("GitHub API response body is empty")
-                    val obj = json.parseToJsonElement(body).jsonArray.firstOrNull()?.jsonObject
-                        ?: throw IOException("No release found")
+                val releases = request("$apiUrl?per_page=20").jsonArray
+                val selected = UpdateRepositoryPolicy.select(releases, preview)
+                    ?: UpdateRepositoryPolicy.select(kotlinx.serialization.json.JsonArray(listOf(request("$apiUrl/latest"))), false)
+                    ?: throw IOException("No matching release found")
+                val release = selected.let { obj ->
                     val assets = obj["assets"]?.jsonArray.orEmpty().mapNotNull { item ->
                         val o = item.jsonObject
                         val name = o["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
@@ -92,27 +88,28 @@ object UpdateRepository {
                         // Parse ISO 8601 time to milliseconds
                         java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli()
                     }
-                    val release = ReleaseInfo(
+                    ReleaseInfo(
                         tagName = obj["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         releaseName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         releaseBody = obj["body"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         assets = assets,
-                        publishedAt = publishedAt
+                        publishedAt = publishedAt,
+                        fetchedAt = System.currentTimeMillis()
                     )
-                    cachedReleaseInfo = release
-                    cachedReleaseAt = System.currentTimeMillis()
-                    UpdatePrefs.saveReleaseCache(context, release)
-                    return@withContext release
                 }
-            } catch (t: Throwable) {
-                val cached = UpdatePrefs.loadReleaseCache(context)
-                if (cached != null) {
-                    Timber.w(t, "Failed to fetch release, falling back to cached release info")
-                    cachedReleaseInfo = cached
-                    cachedReleaseAt = System.currentTimeMillis()
-                    return@withContext cached
-                }
-                throw t
+                coroutineContext.ensureActive()
+                UpdatePrefs.saveReleaseCache(context, preview, release)
+                cache[preview] = release
+                release
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                coroutineContext.ensureActive()
+                val previous = cache[preview] ?: UpdatePrefs.loadReleaseCache(context, preview)
+                val stale = UpdateRepositoryPolicy.fallback(previous, e)
+                Timber.w(e, "Failed to fetch release, using cached result")
+                cache[preview] = stale
+                stale
             }
         }
     }
@@ -187,38 +184,10 @@ object UpdateRepository {
         buildTimeMs: Long? = null,
         fallbackVersionSource: String? = null
     ): Boolean {
-        val latest = extractVersionNumbers(latestTag).ifEmpty {
-            extractVersionNumbers(fallbackVersionSource.orEmpty())
-        }
-        val current = extractVersionNumbers(currentVersion)
-        if (latest.isEmpty() || current.isEmpty()) {
-            // Version numbers not comparable, fallback to timestamp
-            if (publishedAtMs != null && buildTimeMs != null) {
-                return publishedAtMs > buildTimeMs
-            }
-            return false
-        }
-        val maxSize = maxOf(latest.size, current.size)
-        for (i in 0 until maxSize) {
-            val l = latest.getOrElse(i) { 0 }
-            val c = current.getOrElse(i) { 0 }
-            if (l > c) return true
-            if (l < c) return false
-        }
-        return false
-    }
-
-    private fun extractVersionNumbers(value: String): List<Int> {
-        // Only take the version segment (e.g. 0.1.3-Vega-1-0-gxxxx), ignore suffixes (e.g.
-        // arm64-v8a). The codename carries no digits, so it drops out of the list and the
-        // fork release counter lands right after the upstream X.Y.Z parts — that ordering
-        // is what makes 0.1.3-Vega-2 newer than 0.1.3-Vega-1.
-        val versionPart = Regex(
-            """(\d+\.\d+\.\d+(?:-[A-Za-z]\w*)?(?:-\d+)*(?:-g[0-9a-fA-F]+)?)"""
-        ).find(value)?.value ?: value
-        return Regex("""\d+""").findAll(versionPart).map {
-            it.value.toIntOrNull() ?: 0
-        }.toList()
+        val latest = UpdateVersion.parse(latestTag) ?: UpdateVersion.parse(fallbackVersionSource.orEmpty())
+        val current = UpdateVersion.parse(currentVersion)
+        if (latest != null && current != null) return latest > current
+        return publishedAtMs != null && buildTimeMs != null && publishedAtMs > buildTimeMs
     }
 
     private fun parseHostsMapping(content: String): Map<String, List<String>> {

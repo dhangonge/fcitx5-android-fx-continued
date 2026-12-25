@@ -8,8 +8,11 @@ import android.content.Intent
 import android.net.Uri
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
@@ -272,12 +275,19 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
             // Already running — show dialog with open/stop options
             showWebEditorBridgeDialog(session)
         } else {
-            // Not running — start it
-            val result = runCatching { ImeWebEditorBridgeServer.start() }
-            result.onSuccess {
-                showWebEditorBridgeDialog(it)
-            }.onFailure {
-                toast(it.localizedMessage ?: getString(R.string.web_editor_bridge_start_failed, ""))
+            val preference = webEditorBridgePreference
+            preference?.isEnabled = false
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val started = ImeWebEditorBridgeServer.start()
+                    if (ImeWebEditorBridgeServer.currentSession() === started) showWebEditorBridgeDialog(started)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    toast(error.localizedMessage ?: getString(R.string.web_editor_bridge_start_failed, ""))
+                } finally {
+                    preference?.isEnabled = true
+                }
             }
         }
     }
@@ -298,10 +308,12 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
             .setTitle(R.string.web_editor_bridge_title)
             .setMessage(msg)
             .setPositiveButton(R.string.web_editor_bridge_open) { _, _ ->
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.editorUrl)))
+                if (ImeWebEditorBridgeServer.currentSession() === session) {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.editorUrl)))
+                }
             }
             .setNeutralButton(R.string.web_editor_bridge_stop) { _, _ ->
-                ImeWebEditorBridgeServer.stop()
+                ImeWebEditorBridgeServer.stop(session)
                 updateWebEditorBridgeStatus()
             }
             .setNegativeButton(android.R.string.cancel, null)

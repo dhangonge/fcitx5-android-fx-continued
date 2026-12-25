@@ -110,6 +110,9 @@
     <string name="about_server_syncclipboard_summary">Tap to open SyncClipboard GitHub project</string>
     <string name="about_current_version_new_available">%1$s  New: %2$s</string>
     <string name="update_page_title">Check updates</string>
+    <string name="update_refresh">Check again</string>
+    <string name="update_include_prerelease">Include pre-releases / Nightly</string>
+    <string name="update_offline_cache">Network check failed. Showing the last cached result.</string>
     <string name="update_checking">Checking latest version…</string>
     <string name="update_latest_version_line">Latest version: %1$s %2$s</string>
     <string name="update_new_version_badge">(new version)</string>

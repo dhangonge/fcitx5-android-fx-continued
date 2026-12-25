@@ -95,18 +95,21 @@ jobs:
           ./gradlew :lib:voice-asr:testDebugUnitTest :app:testFxDebugUnitTest \
             --tests 'org.fcitx.fcitx5.android.input.voice.*' \
             --tests 'org.fcitx.fcitx5.android.data.UserDataRestoreTransactionTest' \
-            --tests 'org.fcitx.fcitx5.android.input.keyboard.MacroRunnerTest'
+            --tests 'org.fcitx.fcitx5.android.input.keyboard.MacroRunnerTest' \
+            --tests 'org.fcitx.fcitx5.android.ui.main.settings.PreferenceShapeResolverTest' \
+            --tests 'org.fcitx.fcitx5.android.ui.main.settings.SettingsCatalogTest' \
+            --tests 'org.fcitx.fcitx5.android.ui.main.settings.SettingsSearchIndexTest' \
+            --tests 'org.fcitx.fcitx5.android.ui.main.settings.SettingsSliderSpecTest' \
+            --tests 'org.fcitx.fcitx5.android.utils.AtomicFileCommitTest' \
+            --tests 'org.fcitx.fcitx5.android.ui.main.update.*' \
+            --tests 'org.fcitx.fcitx5.android.clipboardsync.ClipboardIpcControllerTest' \
+            --tests 'org.fcitx.fcitx5.android.ui.main.settings.behavior.webeditor.WebEditorSessionLifecycleTest'
           grep -h '<testsuite ' lib/voice-asr/build/test-results/testDebugUnitTest/TEST-*.xml app/build/test-results/testFxDebugUnitTest/TEST-*.xml
 
       - name: Build Standard APK
         if: matrix.build_type == 'standard'
         run: |
           ./gradlew :app:assembleRelease
-
-      - name: Test settings catalog, search and preference shapes
-        if: matrix.build_type == 'standard'
-        run: |
-          ./gradlew :app:testFxDebugUnitTest --tests 'org.fcitx.fcitx5.android.ui.main.settings.*'
 
       - name: Build Plugins APK
         if: matrix.build_type == 'plugins'

@@ -9,6 +9,9 @@ import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
 import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.action.ButtonAction
@@ -145,14 +148,18 @@ fun executeMacroSteps(steps: List<MacroStep>, service: FcitxInputMethodService, 
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         })
                     } else if (step.id == "web_editor_bridge" && context != null) {
-                        try {
-                            val session = ImeWebEditorBridgeServer.start()
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.editorUrl)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            })
-                        } catch (_: Exception) {
-                            context.let {
-                                Toast.makeText(it, it.getString(R.string.web_editor_bridge_start_failed, "unknown"), Toast.LENGTH_SHORT).show()
+                        service.lifecycleScope.launch {
+                            try {
+                                val session = ImeWebEditorBridgeServer.start()
+                                if (ImeWebEditorBridgeServer.currentSession() !== session) return@launch
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.editorUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                })
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                val message = context.getString(R.string.web_editor_bridge_start_failed, "unknown")
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                             }
                         }
                     } else {

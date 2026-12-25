@@ -16,7 +16,19 @@ object UpdatePrefs {
     private const val KEY_MIRROR_RULES = "update_mirror_rules_v1"
     private const val KEY_SELECTED_MIRROR = "update_selected_mirror_v1"
     private const val KEY_HOSTS_CONFIG = "update_hosts_config_v1"
-    private const val KEY_RELEASE_CACHE = "update_release_cache_v1"
+    private const val KEY_INCLUDE_PRERELEASE = "update_include_prerelease"
+
+    private fun cacheKey(includePrerelease: Boolean) =
+        if (includePrerelease) "update_release_cache_preview_v2" else "update_release_cache_stable_v2"
+
+    fun includePrerelease(context: Context): Boolean =
+        PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY_INCLUDE_PRERELEASE, false)
+
+    fun setIncludePrerelease(context: Context, enabled: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit {
+            putBoolean(KEY_INCLUDE_PRERELEASE, enabled)
+        }
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -84,9 +96,9 @@ object UpdatePrefs {
         }
     }
 
-    fun loadReleaseCache(context: Context): ReleaseInfo? {
+    fun loadReleaseCache(context: Context, includePrerelease: Boolean): ReleaseInfo? {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
-        val raw = sp.getString(KEY_RELEASE_CACHE, null).orEmpty()
+        val raw = sp.getString(cacheKey(includePrerelease), null).orEmpty()
         if (raw.isBlank()) return null
         return try {
             json.decodeFromString<ReleaseInfo>(raw)
@@ -96,10 +108,10 @@ object UpdatePrefs {
         }
     }
 
-    fun saveReleaseCache(context: Context, release: ReleaseInfo) {
+    fun saveReleaseCache(context: Context, includePrerelease: Boolean, release: ReleaseInfo) {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
         sp.edit {
-            putString(KEY_RELEASE_CACHE, json.encodeToString(release))
+            putString(cacheKey(includePrerelease), json.encodeToString(release))
         }
     }
 }

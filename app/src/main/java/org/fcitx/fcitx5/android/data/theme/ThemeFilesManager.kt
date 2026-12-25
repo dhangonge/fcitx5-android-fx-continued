@@ -2,6 +2,7 @@ package org.fcitx.fcitx5.android.data.theme
 
 import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.utils.AtomicFileCommit
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.errorRuntime
 import org.fcitx.fcitx5.android.utils.extract
@@ -103,7 +104,9 @@ object ThemeFilesManager {
         return trimmed.replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_")
     }
 
-    fun saveThemeFiles(theme: Theme.Custom) {
+    fun saveThemeFiles(theme: Theme.Custom) = AtomicFileCommit.batch { stageTheme(theme) }
+
+    private fun AtomicFileCommit.Batch.stageTheme(theme: Theme.Custom) {
         // Normalize background paths to portable relative form (relative to theme dir)
         // so the persisted JSON survives export/import across build variants with
         // different applicationIds.
@@ -118,7 +121,9 @@ object ThemeFilesManager {
                 )
             )
         } ?: theme
-        themeFile(theme).writeText(Json.encodeToString(CustomThemeSerializer, normalized))
+        val file = themeFile(theme)
+        require(file.canonicalFile.parentFile == themeDir().canonicalFile)
+        stage(file) { it.write(Json.encodeToString(CustomThemeSerializer, normalized).toByteArray()) }
     }
 
     fun deleteThemeFiles(theme: Theme.Custom, allThemes: List<Theme.Custom> = emptyList()) {
@@ -419,9 +424,10 @@ object ThemeFilesManager {
                 var entry = zipStream.nextEntry
                 while (entry != null) {
                     if (!entry.isDirectory) {
-                        val file = File(tempDir, entry.name)
+                        val file = File(tempDir, entry.name).canonicalFile
+                        require(file.path.startsWith(tempDir.canonicalPath + File.separator))
                         file.parentFile?.mkdirs()
-                        zipStream.copyTo(file.outputStream())
+                        file.outputStream().use { zipStream.copyTo(it) }
                         extractedPaths[entry.name] = file
                         if (entry.name.endsWith(".json")) {
                             jsonFile = file
@@ -446,69 +452,39 @@ object ThemeFilesManager {
                 val oldTheme = ThemeManager.getTheme(importedThemeName) as? Theme.Custom
                 val newCreated = oldTheme == null
                 val theme = decoded.copy(name = importedThemeName)
-                val newTheme = if (decoded.backgroundImage != null) {
-                    val appFilesDir = appContext.getExternalFilesDir(null) ?: appContext.filesDir
-                    val baseDir = themeDir()
-
-                    // Resolve target paths: handle both absolute and relative paths
-                    val (croppedTarget, srcTarget) = if (importedName == null) {
-                        resolveImagePath(
-                            decoded.backgroundImage.croppedFilePath,
-                            appFilesDir,
-                            baseDir
-                        ) to resolveImagePath(
-                            decoded.backgroundImage.srcFilePath,
-                            appFilesDir,
-                            baseDir
-                        )
-                    } else {
-                        newBackgroundImagesForTheme(importedThemeName)
-                    }
-
-                    srcTarget.parentFile?.mkdirs()
-                    croppedTarget.parentFile?.mkdirs()
-
-                    val oldSrcFile = oldTheme?.backgroundImage?.srcFilePath?.let { File(it) }
-                    val srcFileNameMatches = oldSrcFile?.name == srcTarget.name
-                    val srcFileNameInZip = File(decoded.backgroundImage.srcFilePath).name
-
-                    // Find source file by filename (handles ZIP encoding differences)
-                    val srcFileInZip = extractedPaths.values.find { it.name == srcFileNameInZip }
-
-                    srcFileInZip?.let {
-                        it.copyTo(srcTarget, overwrite = srcFileNameMatches)
-                    } ?: errorRuntime(R.string.exception_theme_src_image)
-
-                    val oldCroppedFile = oldTheme?.backgroundImage?.croppedFilePath?.let { File(it) }
-                    val croppedFileNameMatches = oldCroppedFile?.name == croppedTarget.name
-                    val croppedFileNameInZip = File(decoded.backgroundImage.croppedFilePath).name
-
-                    // Find cropped file by filename
-                    val croppedFileInZip = extractedPaths.values.find { it.name == croppedFileNameInZip }
-
-                    croppedFileInZip?.let {
-                        it.copyTo(croppedTarget, overwrite = croppedFileNameMatches)
-                    } ?: errorRuntime(R.string.exception_theme_cropped_image)
-
-                    if (!srcFileNameMatches) {
-                        oldSrcFile?.delete()
-                    }
-                    if (!croppedFileNameMatches) {
-                        oldCroppedFile?.delete()
-                    }
-
-                    // Save theme with absolute paths; saveThemeFiles normalizes to
-                    // portable relative form so the JSON survives cross-variant import.
-                    theme.copy(
-                        backgroundImage = decoded.backgroundImage.copy(
+                val newTheme = AtomicFileCommit.batch {
+                    val prepared = decoded.backgroundImage?.let { background ->
+                        val appFilesDir = appContext.getExternalFilesDir(null) ?: appContext.filesDir
+                        val baseDir = themeDir().canonicalFile
+                        val (croppedTarget, srcTarget) = if (importedName == null) {
+                            resolveImagePath(background.croppedFilePath, appFilesDir, baseDir) to
+                                resolveImagePath(background.srcFilePath, appFilesDir, baseDir)
+                        } else {
+                            val name = safeThemePathComponent(importedThemeName)
+                            val folder = File(baseDir, name)
+                            File(folder, "$name-cropped.png") to File(folder, "$name-src")
+                        }
+                        fun stageImage(target: File, sourcePath: String, errorMessage: Int) {
+                            require(target.canonicalFile.path.startsWith(baseDir.path + File.separator))
+                            val previous = oldTheme?.backgroundImage
+                            val existingPaths = listOfNotNull(previous?.srcFilePath, previous?.croppedFilePath)
+                            require(!target.exists() || existingPaths.any {
+                                resolveImagePath(it, appFilesDir, baseDir).canonicalFile == target.canonicalFile
+                            }) { "Background already belongs to another theme" }
+                            val source = extractedPaths.values.find { it.name == File(sourcePath).name }
+                                ?: errorRuntime(errorMessage)
+                            stage(target) { output -> source.inputStream().use { it.copyTo(output) } }
+                        }
+                        stageImage(srcTarget, background.srcFilePath, R.string.exception_theme_src_image)
+                        stageImage(croppedTarget, background.croppedFilePath, R.string.exception_theme_cropped_image)
+                        theme.copy(backgroundImage = background.copy(
                             croppedFilePath = croppedTarget.path,
                             srcFilePath = srcTarget.path
-                        )
-                    )
-                } else {
-                    theme
+                        ))
+                    } ?: theme
+                    stageTheme(prepared)
+                    prepared
                 }
-                saveThemeFiles(newTheme)
                 Triple(newCreated, newTheme, migrated)
             }
         }

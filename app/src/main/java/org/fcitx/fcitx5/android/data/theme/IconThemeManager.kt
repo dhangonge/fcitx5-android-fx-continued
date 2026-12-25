@@ -20,6 +20,7 @@ import android.util.LruCache
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
+import org.fcitx.fcitx5.android.utils.AtomicFileCommit
 import org.fcitx.fcitx5.android.utils.WeakHashSet
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.utils.appContext
@@ -447,14 +448,19 @@ object IconThemeManager {
     }
 
     fun saveTheme(theme: IconTheme) {
+        runCatching { installTheme(theme) }.onFailure {
+            Timber.w(it, "Failed to save icon theme: ${theme.name}")
+        }
+    }
+
+    internal fun installTheme(theme: IconTheme, assets: Map<File, ByteArray> = emptyMap()) {
         val normalizedTheme = fillMissingThumbnail(theme)
-        val dir = themeDir ?: return
+        val dir = checkNotNull(themeDir)
         val file = File(dir, "${normalizedTheme.name}.json")
-        runCatching {
-            file.writeText(json.encodeToString(normalizedTheme))
-        }.onFailure {
-            Timber.w(it, "Failed to save icon theme: ${normalizedTheme.name}")
-            return
+        require(file.canonicalFile.parentFile == dir.canonicalFile)
+        AtomicFileCommit.batch {
+            assets.forEach { (target, bytes) -> stage(target) { it.write(bytes) } }
+            stage(file) { it.write(json.encodeToString(normalizedTheme).toByteArray()) }
         }
         synchronized(themeLock) {
             val mutable = installedThemes.toMutableList()
@@ -642,15 +648,12 @@ object IconThemeManager {
         val theme = json.decodeFromString<IconTheme>(normalizedJson)
         val finalName = importedName ?: theme.name
 
-        // Write PNG files to the theme's directory
-        pngEntries.forEach { (entryName, data) ->
-            runCatching {
-                val fileName = File(entryName).name
-                if (fileName.isBlank()) return@forEach
-                val targetFile = File(pngDirForTheme(finalName), fileName)
-                targetFile.parentFile?.mkdirs()
-                targetFile.writeBytes(data)
-            }.onFailure { Timber.w(it, "Failed to write PNG from ZIP: $entryName") }
+        val assetDir = File(btnIconsBase, sanitizeFileName(finalName))
+        require(assetDir.canonicalFile.parentFile == btnIconsBase.canonicalFile)
+        val assets = pngEntries.associate { (entryName, data) ->
+            val target = File(assetDir, File(entryName).name)
+            require(target.canonicalFile.parentFile == assetDir.canonicalFile)
+            target to data
         }
 
         // Re-resolve file paths in the theme to point to the correct location
@@ -664,7 +667,7 @@ object IconThemeManager {
         }
 
         val finalTheme = theme.copy(name = finalName, icons = resolvedIcons)
-        saveTheme(finalTheme)
+        installTheme(finalTheme, assets)
         return finalTheme
     }
 
