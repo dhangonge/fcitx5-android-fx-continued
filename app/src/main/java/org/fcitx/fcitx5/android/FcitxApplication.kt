@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Process
@@ -22,6 +23,7 @@ import kotlinx.coroutines.plus
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.UserDataManager
+import org.fcitx.fcitx5.android.data.initializeAfterRestoreRecovery
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SmartDefaultInitializer
@@ -118,46 +120,15 @@ class FcitxApplication : Application() {
             registerReceiver(unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED))
         }
         val ctx = directBootAwareContext
-
-        if (!BuildConfig.DEBUG) {
-            Thread.setDefaultUncaughtExceptionHandler { _, e ->
-                val crashTime = System.currentTimeMillis()
-                val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(ctx)
-                val lastCrashTimePrefKey = "last_crash_time"
-                val lastCrashTime = sharedPreferences.getLong(lastCrashTimePrefKey, -1L)
-                // make sure it was written to persistent storage
-                sharedPreferences.edit(commit = true) {
-                    putLong(lastCrashTimePrefKey, crashTime)
-                }
-                if (crashTime - lastCrashTime <= 10_000L) {
-                    // continuous crashes within 10 seconds, maybe in a crash loop. just bail
-                    exitProcess(10)
-                }
-                startActivity<LogActivity> {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                    putExtra(LogActivity.FROM_CRASH, true)
-                    // avoid transaction overflow
-                    val truncated = e.stackTraceToString().let {
-                        if (it.length > MAX_STACKTRACE_SIZE)
-                            it.take(MAX_STACKTRACE_SIZE) + "<truncated>"
-                        else
-                            it
-                    }
-                    putExtra(LogActivity.CRASH_STACK_TRACE, truncated)
-                }
-                exitProcess(10)
-            }
-        }
-
         instance = this
-        // we don't have AppPrefs available yet
-        val sharedPrefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+        // Complete a pending CE restore before opening the default preferences file.
+        val sharedPrefs = initializeAfterRestoreRecovery(
+            isDirectBootMode = isDirectBootMode,
+            recoverInterruptedRestore = { UserDataManager.recoverInterruptedRestoreIfNeeded() },
+            initialize = { PreferenceManager.getDefaultSharedPreferences(ctx) },
+        )
+        if (!BuildConfig.DEBUG) installCrashHandler(sharedPrefs)
         Timber.setupForest(verbose = sharedPrefs.getBoolean("verbose_log", false))
-
-        // A direct-boot process cannot safely access credential-encrypted user data.
-        if (!isDirectBootMode) {
-            UserDataManager.recoverInterruptedRestoreIfNeeded()
-        }
 
         Timber.d("isDirectBootMode=$isDirectBootMode")
 
@@ -199,6 +170,35 @@ class FcitxApplication : Application() {
             addAction(Intent.ACTION_PACKAGE_REPLACED)
             addDataScheme("package")
         })
+    }
+
+    private fun installCrashHandler(sharedPreferences: SharedPreferences) {
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            val crashTime = System.currentTimeMillis()
+            val lastCrashTimePrefKey = "last_crash_time"
+            val lastCrashTime = sharedPreferences.getLong(lastCrashTimePrefKey, -1L)
+            // make sure it was written to persistent storage
+            sharedPreferences.edit(commit = true) {
+                putLong(lastCrashTimePrefKey, crashTime)
+            }
+            if (crashTime - lastCrashTime <= 10_000L) {
+                // continuous crashes within 10 seconds, maybe in a crash loop. just bail
+                exitProcess(10)
+            }
+            startActivity<LogActivity> {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                putExtra(LogActivity.FROM_CRASH, true)
+                // avoid transaction overflow
+                val truncated = e.stackTraceToString().let {
+                    if (it.length > MAX_STACKTRACE_SIZE)
+                        it.take(MAX_STACKTRACE_SIZE) + "<truncated>"
+                    else
+                        it
+                }
+                putExtra(LogActivity.CRASH_STACK_TRACE, truncated)
+            }
+            exitProcess(10)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

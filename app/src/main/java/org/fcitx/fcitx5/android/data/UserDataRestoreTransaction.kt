@@ -13,7 +13,8 @@ import java.io.IOException
 /** A small file transaction used by cross-variant restore. */
 internal class UserDataRestoreTransaction(
     private val journal: File,
-    private val targets: Map<String, File>,
+    // Resolve roots only as needed and preflight all recovery destinations before mutation.
+    private val targets: Map<String, () -> File?>,
     private val currentPackage: String,
 ) {
     @Serializable
@@ -26,7 +27,9 @@ internal class UserDataRestoreTransaction(
     private val iconPath = Regex(""""file:[^"]*?button_icons/([^"/]+)"""")
 
     private fun target(path: String): File {
-        val root = targets.getValue(path.substringBefore('/'))
+        val section = path.substringBefore('/')
+        val root = targets.getValue(section)()
+            ?: throw IOException("Restore target is unavailable for $section")
         val relative = path.substringAfter('/', "")
         require(relative.isEmpty() || relative.split('/').none { it.isEmpty() || it == "." || it == ".." })
         val file = root.resolve(relative)
@@ -119,14 +122,17 @@ internal class UserDataRestoreTransaction(
         when (if (marker.exists()) marker.readText() else null) {
             "IN_PROGRESS" -> {
                 val entries = Json.decodeFromString<List<Entry>>(manifest.readText())
-                for (entry in entries.asReversed()) {
-                    if (!entry.existed && !entry.directory) remove(target(entry.path))
+                val destinations = entries.map { it to target(it.path) }
+                for ((entry, destination) in destinations.asReversed()) {
+                    if (!entry.existed && !entry.directory) remove(destination)
                 }
-                for (entry in entries) {
-                    if (entry.existed && !entry.directory) copy(snapshot.resolve(entry.path), target(entry.path))
+                for ((entry, destination) in destinations) {
+                    if (entry.existed && !entry.directory) {
+                        copy(snapshot.resolve(entry.path), destination)
+                    }
                 }
-                for (entry in entries.asReversed()) {
-                    if (!entry.existed && entry.directory) remove(target(entry.path))
+                for ((entry, destination) in destinations.asReversed()) {
+                    if (!entry.existed && entry.directory) remove(destination)
                 }
                 remove(marker)
             }
@@ -167,4 +173,17 @@ internal class UserDataRestoreTransaction(
     private fun remove(file: File) {
         check(!file.exists() || file.delete()) { "Cannot remove $file" }
     }
+}
+
+internal inline fun <T> initializeAfterRestoreRecovery(
+    isDirectBootMode: Boolean,
+    recoverInterruptedRestore: () -> Unit,
+    initialize: () -> T,
+): T {
+    if (!isDirectBootMode) recoverInterruptedRestore()
+    return initialize()
+}
+
+internal inline fun recoverIfRestoreJournalExists(journal: File, recover: () -> Unit) {
+    if (journal.exists()) recover()
 }

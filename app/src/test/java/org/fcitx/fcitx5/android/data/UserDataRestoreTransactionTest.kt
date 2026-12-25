@@ -21,13 +21,15 @@ class UserDataRestoreTransactionTest {
     private val base get() = tmp.root
     private val current get() = "org.fcitx.fcitx5.android.fx"
     private val roots get() = linkedMapOf(
-        "shared_prefs" to base.resolve("data/shared_prefs"),
-        "databases" to base.resolve("data/databases"),
-        "external" to base.resolve("external"),
-        "recently_used" to base.resolve("files/recently_used"),
+        "shared_prefs" to { base.resolve("data/shared_prefs") },
+        "databases" to { base.resolve("data/databases") },
+        "external" to { base.resolve("external") },
+        "recently_used" to { base.resolve("files/recently_used") },
     )
     private val journal get() = base.resolve("files/.user-data-restore")
     private val transaction get() = UserDataRestoreTransaction(journal, roots, current)
+
+    private fun root(section: String) = roots.getValue(section)()!!
 
     private fun zip(vararg entries: Pair<String, String>): File {
         val file = base.resolve("input.zip")
@@ -58,31 +60,31 @@ class UserDataRestoreTransactionTest {
             "recently_used/items" to "legacy",
         )
         restore(file)
-        assertEquals("prefs", roots.getValue("shared_prefs").resolve("$current" + "_preferences.xml").readText())
-        assertEquals("{\"icon\":\"file:button_icons/a.png\"}", roots.getValue("external").resolve("config/ButtonsLayout.json").readText())
-        assertEquals("legacy", roots.getValue("recently_used").resolve("items").readText())
+        assertEquals("prefs", root("shared_prefs").resolve("$current" + "_preferences.xml").readText())
+        assertEquals("{\"icon\":\"file:button_icons/a.png\"}", root("external").resolve("config/ButtonsLayout.json").readText())
+        assertEquals("legacy", root("recently_used").resolve("items").readText())
     }
 
     private fun seed() {
-        roots.getValue("shared_prefs").apply { mkdirs(); resolve("old.xml").writeText("old prefs") }
-        roots.getValue("databases").apply {
+        root("shared_prefs").apply { mkdirs(); resolve("old.xml").writeText("old prefs") }
+        root("databases").apply {
             mkdirs(); resolve("main.db").writeText("old db")
             resolve("main.db-wal").writeText("old wal")
             resolve("main.db-shm").writeText("old shm")
             resolve("main.db-journal").writeText("old journal")
         }
-        roots.getValue("external").apply { mkdirs(); resolve("old.txt").writeText("old external") }
-        roots.getValue("recently_used").apply { mkdirs(); resolve("old").writeText("old recent") }
+        root("external").apply { mkdirs(); resolve("old.txt").writeText("old external") }
+        root("recently_used").apply { mkdirs(); resolve("old").writeText("old recent") }
     }
 
     private fun assertSeedRestored() {
-        assertEquals("old prefs", roots.getValue("shared_prefs").resolve("old.xml").readText())
-        assertEquals("old db", roots.getValue("databases").resolve("main.db").readText())
-        assertEquals("old wal", roots.getValue("databases").resolve("main.db-wal").readText())
-        assertEquals("old shm", roots.getValue("databases").resolve("main.db-shm").readText())
-        assertEquals("old journal", roots.getValue("databases").resolve("main.db-journal").readText())
-        assertEquals("old external", roots.getValue("external").resolve("old.txt").readText())
-        assertEquals("old recent", roots.getValue("recently_used").resolve("old").readText())
+        assertEquals("old prefs", root("shared_prefs").resolve("old.xml").readText())
+        assertEquals("old db", root("databases").resolve("main.db").readText())
+        assertEquals("old wal", root("databases").resolve("main.db-wal").readText())
+        assertEquals("old shm", root("databases").resolve("main.db-shm").readText())
+        assertEquals("old journal", root("databases").resolve("main.db-journal").readText())
+        assertEquals("old external", root("external").resolve("old.txt").readText())
+        assertEquals("old recent", root("recently_used").resolve("old").readText())
     }
 
     @Test fun databaseFailureRollsBackEverySection() {
@@ -109,16 +111,16 @@ class UserDataRestoreTransactionTest {
     @Test fun databaseReplaceRemovesUnshippedWalAndShm() {
         seed()
         restore(zip("databases/main.db" to "new db"))
-        assertEquals("new db", roots.getValue("databases").resolve("main.db").readText())
-        assertFalse(roots.getValue("databases").resolve("main.db-wal").exists())
-        assertFalse(roots.getValue("databases").resolve("main.db-shm").exists())
-        assertFalse(roots.getValue("databases").resolve("main.db-journal").exists())
+        assertEquals("new db", root("databases").resolve("main.db").readText())
+        assertFalse(root("databases").resolve("main.db-wal").exists())
+        assertFalse(root("databases").resolve("main.db-shm").exists())
+        assertFalse(root("databases").resolve("main.db-journal").exists())
     }
 
     @Test fun interruptedRestoreRecoversAndCommittedJournalCleans() {
         seed()
         journal.resolve("snapshot/databases").mkdirs()
-        roots.getValue("databases").resolve("main.db")
+        root("databases").resolve("main.db")
             .copyTo(journal.resolve("snapshot/databases/main.db"))
         journal.resolve("manifest.json").writeText(
             """[
@@ -128,20 +130,135 @@ class UserDataRestoreTransactionTest {
             ]""".trimIndent(),
         )
         journal.resolve("state").writeText("IN_PROGRESS")
-        roots.getValue("databases").resolve("main.db").writeText("partial")
-        roots.getValue("external").resolve("new-dir").apply {
+        root("databases").resolve("main.db").writeText("partial")
+        root("external").resolve("new-dir").apply {
             mkdirs()
             resolve("new-file").writeText("partial")
         }
 
         transaction.recoverInterruptedRestoreIfNeeded()
         assertSeedRestored()
-        assertFalse(roots.getValue("external").resolve("new-dir").exists())
+        assertFalse(root("external").resolve("new-dir").exists())
 
         journal.mkdirs()
         journal.resolve("state").writeText("COMMITTED")
         journal.resolve("leftover").writeText("x")
         transaction.recoverInterruptedRestoreIfNeeded()
+        assertFalse(journal.exists())
+    }
+
+    @Test fun startupReadsTheRestoredPreferenceValueFirst() {
+        seed()
+        val prefs = root("shared_prefs")
+        val snapshot = journal.resolve("snapshot/shared_prefs/first.xml")
+        snapshot.parentFile!!.mkdirs()
+        snapshot.writeText("before interrupted restore")
+        journal.resolve("manifest.json").writeText(
+            """[{"path":"shared_prefs/first.xml","directory":false,"existed":true}]""",
+        )
+        journal.resolve("state").writeText("IN_PROGRESS")
+        prefs.resolve("first.xml").writeText("partial restore")
+
+        val firstRead = initializeAfterRestoreRecovery(
+            isDirectBootMode = false,
+            recoverInterruptedRestore = transaction::recoverInterruptedRestoreIfNeeded,
+            initialize = { prefs.resolve("first.xml").readText() },
+        )
+
+        assertEquals("before interrupted restore", firstRead)
+        assertFalse(journal.exists())
+    }
+
+    @Test fun normalStartupWithNoJournalDoesNotResolveExternalStorage() {
+        var externalLookups = 0
+        var preferenceReads = 0
+        val preferences = initializeAfterRestoreRecovery(
+            isDirectBootMode = false,
+            recoverInterruptedRestore = {
+                recoverIfRestoreJournalExists(journal) {
+                    UserDataRestoreTransaction(
+                        journal,
+                        linkedMapOf(
+                            "shared_prefs" to { root("shared_prefs") },
+                            "databases" to { root("databases") },
+                            "external" to { externalLookups++; null },
+                            "recently_used" to { root("recently_used") },
+                        ),
+                        current,
+                    ).recoverInterruptedRestoreIfNeeded()
+                }
+            },
+            initialize = { preferenceReads++; "normal startup" },
+        )
+
+        assertEquals("normal startup", preferences)
+        assertEquals(1, preferenceReads)
+        assertEquals(0, externalLookups)
+    }
+
+    @Test fun directBootSkipsCredentialEncryptedRestoreRecovery() {
+        var recoveryCalls = 0
+        val initialization = initializeAfterRestoreRecovery(
+            isDirectBootMode = true,
+            recoverInterruptedRestore = { recoveryCalls++ },
+            initialize = { "device-protected preferences" },
+        )
+
+        assertEquals("device-protected preferences", initialization)
+        assertEquals(0, recoveryCalls)
+    }
+
+    @Test fun failedRecoveryPreventsTheFirstPreferenceRead() {
+        var preferenceReads = 0
+        val failure = runCatching {
+            initializeAfterRestoreRecovery(
+                isDirectBootMode = false,
+                recoverInterruptedRestore = { error("restore snapshot unavailable") },
+                initialize = { preferenceReads++; "preferences" },
+            )
+        }
+
+        assertTrue(failure.isFailure)
+        assertEquals(0, preferenceReads)
+    }
+
+    @Test fun unavailableExternalTargetPreservesSnapshotForLaterRecovery() {
+        seed()
+        val prefs = root("shared_prefs")
+        val snapshot = journal.resolve("snapshot/shared_prefs/first.xml")
+        snapshot.parentFile!!.mkdirs()
+        snapshot.writeText("old prefs")
+        journal.resolve("manifest.json").writeText(
+            """[
+                {"path":"shared_prefs/first.xml","directory":false,"existed":true},
+                {"path":"external/old.txt","directory":false,"existed":true}
+            ]""".trimIndent(),
+        )
+        journal.resolve("snapshot/external").mkdirs()
+        root("external").resolve("old.txt").copyTo(journal.resolve("snapshot/external/old.txt"))
+        journal.resolve("state").writeText("IN_PROGRESS")
+        prefs.resolve("first.xml").writeText("partial prefs")
+        root("external").resolve("old.txt").writeText("partial external")
+
+        val unavailable = UserDataRestoreTransaction(
+            journal,
+            linkedMapOf(
+                "shared_prefs" to { root("shared_prefs") },
+                "databases" to { root("databases") },
+                "external" to { null },
+                "recently_used" to { root("recently_used") },
+            ),
+            current,
+        )
+        assertTrue(runCatching { unavailable.recoverInterruptedRestoreIfNeeded() }.isFailure)
+        assertEquals("partial prefs", prefs.resolve("first.xml").readText())
+        assertEquals("partial external", root("external").resolve("old.txt").readText())
+        assertEquals("IN_PROGRESS", journal.resolve("state").readText())
+        assertEquals("old prefs", snapshot.readText())
+
+        transaction.recoverInterruptedRestoreIfNeeded()
+        assertEquals("old prefs", prefs.resolve("first.xml").readText())
+        assertEquals("old external", root("external").resolve("old.txt").readText())
         assertFalse(journal.exists())
     }
 }

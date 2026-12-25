@@ -96,7 +96,8 @@ object UserDataManager {
 
     private val sharedPrefsDir = File(appContext.applicationInfo.dataDir, "shared_prefs")
     private val dataBasesDir = File(appContext.applicationInfo.dataDir, "databases")
-    private val externalDir = appContext.getExternalFilesDir(null)!!
+    // External storage may be unavailable during recovery and is unnecessary without a journal.
+    private fun externalDir() = appContext.getExternalFilesDir(null)
     private val recentlyUsedDir = appContext.filesDir.resolve(RecentlyUsed.DIR_NAME)
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -107,7 +108,11 @@ object UserDataManager {
             // databases
             writeFileTree(dataBasesDir, "databases", zipStream)
             // external
-            writeFileTree(externalDir, "external", zipStream)
+            writeFileTree(
+                requireNotNull(externalDir()) { "External files directory is unavailable" },
+                "external",
+                zipStream,
+            )
             // recently_used moved to SharedPreference and should not be exported
             // metadata — write canonical upstream package name so upstream's import accepts it
             zipStream.putNextEntry(ZipEntry("metadata.json"))
@@ -127,18 +132,22 @@ object UserDataManager {
         UserDataRestoreTransaction(
             journal = appContext.filesDir.resolve(".user-data-restore"),
             targets = linkedMapOf(
-                "shared_prefs" to sharedPrefsDir,
-                "databases" to dataBasesDir,
-                "external" to externalDir,
-                "recently_used" to recentlyUsedDir,
+                "shared_prefs" to { sharedPrefsDir },
+                "databases" to { dataBasesDir },
+                "external" to { externalDir() },
+                "recently_used" to { recentlyUsedDir },
             ),
             currentPackage = appContext.packageName,
         )
     }
 
     /** Safe to call during application startup and before every import. */
-    fun recoverInterruptedRestoreIfNeeded() = synchronized(restoreTransaction) {
-        restoreTransaction.recoverInterruptedRestoreIfNeeded()
+    fun recoverInterruptedRestoreIfNeeded() {
+        val journal = appContext.filesDir.resolve(".user-data-restore")
+        recoverIfRestoreJournalExists(journal) {
+            val transaction = restoreTransaction
+            synchronized(transaction) { transaction.recoverInterruptedRestoreIfNeeded() }
+        }
     }
 
     fun import(src: InputStream): Result<Metadata> = synchronized(restoreTransaction) {
