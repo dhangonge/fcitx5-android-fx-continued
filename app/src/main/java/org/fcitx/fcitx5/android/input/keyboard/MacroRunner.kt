@@ -9,7 +9,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -50,6 +53,10 @@ internal class MacroRunner(
     private val lock = Any()
     private var current: Job? = null
 
+    // A cancelled waiter may finish before the macro that still owns the keys.
+    // Keep ownership through cleanup, independently of the latest requested job.
+    private val execution = Mutex()
+
     fun start(
         scope: CoroutineScope,
         action: MacroAction,
@@ -57,8 +64,6 @@ internal class MacroRunner(
         onConsumed: () -> Unit,
         executeStep: suspend (MacroStep, Keys) -> Unit,
     ): Job = synchronized(lock) {
-        val previous = current
-        previous?.cancel()
         val consumed = AtomicBoolean()
         val consumeOnce = {
             if (consumesOneShot && consumed.compareAndSet(false, true)) {
@@ -66,22 +71,29 @@ internal class MacroRunner(
             }
         }
         val next = scope.launch(start = CoroutineStart.LAZY) {
-            val keys = Keys()
-            try {
-                previous?.join()
-                for (step in action.steps) executeStep(step, keys)
-            } finally {
-                withContext(NonCancellable) {
-                    keys.releaseAll()
-                    consumeOnce()
+            execution.withLock {
+                val keys = Keys()
+                try {
+                    for (step in action.steps) {
+                        ensureActive()
+                        executeStep(step, keys)
+                    }
+                } finally {
+                    withContext(NonCancellable) {
+                        keys.releaseAll()
+                        consumeOnce()
+                    }
                 }
             }
         }
+        val previous = current
         current = next
         next.invokeOnCompletion {
             if (next.isCancelled) consumeOnce()
             synchronized(lock) { if (current === next) current = null }
         }
+        // Cancellation can synchronously call onConsumed and re-enter start() or cancel().
+        previous?.cancel()
         next.start()
         next
     }
