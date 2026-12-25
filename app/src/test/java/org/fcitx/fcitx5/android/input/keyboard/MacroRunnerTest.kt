@@ -15,9 +15,13 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 
 class MacroRunnerTest {
+    @get:Rule val timeout = Timeout.seconds(5)
+
     private val key = KeyRef.Fcitx("Ctrl_L")
 
     @Test
@@ -62,13 +66,14 @@ class MacroRunnerTest {
         }
         started.await()
 
+        val switch = MacroAction(listOf(MacroStep.LayerSwitch(KeyAction.LayerSwitchMode.OSL, "second")))
         val second = runner.start(
             this,
-            MacroAction(emptyList()),
-            consumesOneShot = false,
+            switch,
+            consumesOneShot = switch.hasOneShotLayerConsumingStep(),
             onConsumed = { consumed++ },
-        ) { _, _ ->
-            events += "second"
+        ) { step, _ ->
+            events += (step as MacroStep.LayerSwitch).target
         }
         joinAll(first, second)
 
@@ -80,7 +85,8 @@ class MacroRunnerTest {
     fun exceptionDuringTapReleasesKeyAndConsumesOnce() = runBlocking {
         val events = mutableListOf<String>()
         var consumed = 0
-        val exceptions = CoroutineExceptionHandler { _, _ -> }
+        var caught: Throwable? = null
+        val exceptions = CoroutineExceptionHandler { _, error -> caught = error }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + exceptions)
         val runner = MacroRunner(
             dispatchDown = { events += "down:$it" },
@@ -96,6 +102,8 @@ class MacroRunnerTest {
         scope.cancel()
 
         assertTrue(job.isCancelled)
+        assertTrue(caught is IllegalStateException)
+        assertEquals("injected pause failure", caught?.message)
         assertEquals(listOf("down:$key", "up:$key"), events)
         assertEquals(1, consumed)
     }
@@ -113,7 +121,7 @@ class MacroRunnerTest {
 
         val job = runner.start(
             scope,
-            MacroAction(emptyList()),
+            MacroAction(listOf(MacroStep.Text("must not run"))),
             consumesOneShot = true,
             onConsumed = { consumed++ },
         ) { _, _ -> error("cancelled scope must not execute the macro") }
