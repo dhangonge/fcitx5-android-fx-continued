@@ -5,8 +5,10 @@
 package org.fcitx.fcitx5.android.ui.main.settings.behavior.webeditor
 
 import android.content.res.Configuration
-import android.os.Looper
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -34,20 +36,21 @@ import org.fcitx.fcitx5.android.input.config.ButtonIconFile
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.LayoutQrTransferCodec
+import org.fcitx.fcitx5.android.utils.AtomicFileCommit
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.net.Inet4Address
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+
+private typealias EditorGeneration = WebEditorSessionLifecycle<ImeWebEditorBridgeServer.Session>.Generation
 
 object ImeWebEditorBridgeServer {
     data class Session(
@@ -56,103 +59,64 @@ object ImeWebEditorBridgeServer {
     ) {
         val editorUrl: String get() = "http://$host:$port/editor"
         val apiBaseUrl: String get() = "http://$host:$port"
+
+        @Volatile
+        internal var cachedPage: CachedPage? = null
     }
+
+    internal data class CachedPage(val html: String, val fetchedAt: Long)
 
     private const val UPSTREAM_EDITOR_BASE = "https://fxliang.github.io/f5a-see-me/"
     private const val UPSTREAM_EDITOR_INDEX = "${UPSTREAM_EDITOR_BASE}index.html"
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 
-    private val ioExecutor = Executors.newCachedThreadPool()
-    private val autoStopScheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
-    private const val AUTO_STOP_HOURS = 3L
-    @Volatile
-    private var autoStopFuture: ScheduledFuture<*>? = null
+    private val lifecycle = WebEditorSessionLifecycle<Session>(TimeUnit.HOURS.toMillis(3))
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
         prettyPrint = false
     }
     private val httpClient = OkHttpClient.Builder().build()
-    private val running = AtomicBoolean(false)
-    @Volatile
-    private var serverSocket: ServerSocket? = null
-    @Volatile
-    private var session: Session? = null
 
-    @Volatile
-    private var cachedEditorHtml: String? = null
-    @Volatile
-    private var cachedAt: Long = 0L
-
-    @Synchronized
-    fun start(): Session {
-        session?.let { if (running.get()) return it }
-        val (socket, port) = bindServerSocket()
+    suspend fun start(): Session = lifecycle.start(open = {
         val host = detectBestHostAddress() ?: "127.0.0.1"
-        serverSocket = socket
-        session = Session(host = host, port = port)
-        running.set(true)
-        ioExecutor.execute { acceptLoop(socket) }
-        scheduleAutoStop()
-        return session!!
+        val (socket, port) = bindServerSocket()
+        Session(host, port) to socket
+    }) { client ->
+        handleClient(client)
     }
 
-    @Synchronized
-    fun stop() {
-        running.set(false)
-        runCatching { serverSocket?.close() }
-        serverSocket = null
-        session = null
-        cancelAutoStop()
+    fun stop(expected: Session? = currentSession()) {
+        expected?.let { lifecycle.stop(it) }
     }
 
-    fun currentSession(): Session? = session?.takeIf { running.get() }
-
-    private fun scheduleAutoStop() {
-        cancelAutoStop()
-        autoStopFuture = autoStopScheduler.schedule({
-            if (running.get()) stop()
-        }, AUTO_STOP_HOURS, TimeUnit.HOURS)
-    }
-
-    private fun cancelAutoStop() {
-        autoStopFuture?.cancel(false)
-        autoStopFuture = null
-    }
+    fun currentSession(): Session? = lifecycle.session
 
     private fun bindServerSocket(): Pair<ServerSocket, Int> {
         val candidatePorts = sequenceOf(18888, 18889, 18890) + (18900..18950).asSequence()
         candidatePorts.forEach { port ->
+            val socket = ServerSocket()
             runCatching {
-                val socket = ServerSocket(port)
                 socket.reuseAddress = true
+                socket.bind(InetSocketAddress(port))
                 return socket to port
-            }
+            }.onFailure { socket.close() }
         }
         throw IllegalStateException("Cannot bind local web-editor bridge server port")
     }
 
-    private fun acceptLoop(socket: ServerSocket) {
-        while (running.get()) {
-            val client = runCatching { socket.accept() }.getOrNull() ?: break
-            ioExecutor.execute {
-                runCatching { handleClient(client) }
-                runCatching { client.close() }
-            }
-        }
-    }
-
-    private fun handleClient(socket: Socket) {
+    private suspend fun EditorGeneration.handleClient(socket: Socket) {
         socket.soTimeout = 10_000
         val input = BufferedInputStream(socket.getInputStream())
         val output = BufferedOutputStream(socket.getOutputStream())
-        val request = parseRequest(input) ?: return writeResponse(output, 400, "Bad Request", "text/plain", "bad request")
-        val path = request.path.substringBefore('?')
-        val query = parseQuery(request.path.substringAfter('?', ""))
-        if (request.method == "OPTIONS") {
-            return writeResponse(output, 204, "No Content", "text/plain", "", extraHeaders = corsHeaders())
-        }
         try {
+            val request = parseRequest(input) ?: return writeResponse(output, 400, "Bad Request", "text/plain", "bad request")
+            ensureCurrent()
+            val path = request.path.substringBefore('?')
+            val query = parseQuery(request.path.substringAfter('?', ""))
+            if (request.method == "OPTIONS") {
+                return writeResponse(output, 204, "No Content", "text/plain", "", extraHeaders = corsHeaders())
+            }
             when {
                 request.method == "GET" && (path == "/" || path == "/editor") -> {
                     val html = getEditorBootstrapHtml()
@@ -200,9 +164,10 @@ object ImeWebEditorBridgeServer {
                     val normalized = LayoutQrTransferCodec.normalizeLayoutJson(rawJson)
                     val file = UserConfigFiles.textKeyboardLayoutJson(profile)
                         ?: throw IllegalStateException("Cannot resolve layout file")
-                    file.parentFile?.mkdirs()
-                    file.writeText(normalized)
-                    ConfigProviders.ensureWatching()
+                    commit {
+                        AtomicFileCommit.writeText(file, normalized)
+                        ConfigProviders.ensureWatching()
+                    }
                     writeJson(output, buildJsonObject {
                         put("ok", JsonPrimitive(true))
                         put("profile", JsonPrimitive(profile))
@@ -221,9 +186,10 @@ object ImeWebEditorBridgeServer {
                         ?: throw IllegalArgumentException("popup json is required")
                     val element = json.parseToJsonElement(rawJson).jsonObject
                     val file = UserConfigFiles.popupPresetJson() ?: throw IllegalStateException("Cannot resolve popup file")
-                    file.parentFile?.mkdirs()
-                    file.writeText(json.encodeToString(element) + "\n")
-                    ConfigProviders.ensureWatching()
+                    commit {
+                        AtomicFileCommit.writeText(file, json.encodeToString(element) + "\n")
+                        ConfigProviders.ensureWatching()
+                    }
                     writeJson(output, buildJsonObject { put("ok", JsonPrimitive(true)) })
                 }
                 request.method == "GET" && path == "/api/v1/theme" -> {
@@ -249,21 +215,9 @@ object ImeWebEditorBridgeServer {
                         else -> themeNode.toString()
                     }
                     val theme = json.decodeFromString(CustomThemeSerializer, themeRaw)
-                    val save = {
-                        ThemeManager.saveTheme(theme)
-                        ThemeManager.setNormalModeTheme(theme)
-                    }
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        save()
-                    } else {
-                        val done = java.util.concurrent.CountDownLatch(1)
-                        var failure: Throwable? = null
-                        android.os.Handler(Looper.getMainLooper()).post {
-                            runCatching { save() }.onFailure { failure = it }
-                            done.countDown()
-                        }
-                        done.await()
-                        failure?.let { throw it }
+                    commit {
+                        ThemeFilesManager.saveThemeFiles(theme)
+                        refreshThemes(theme)
                     }
                     writeJson(output, buildJsonObject {
                         put("ok", JsonPrimitive(true))
@@ -292,23 +246,10 @@ object ImeWebEditorBridgeServer {
                 request.method == "PUT" && path == "/api/v1/theme/package" -> {
                     val bytes = request.body ?: throw IllegalArgumentException("theme package is required")
                     val importedName = query["name"]?.takeIf { it.isNotBlank() }
-                    val (_, importedTheme, _) = ThemeFilesManager.importTheme(bytes.inputStream(), importedName).getOrThrow()
-                    val save = {
-                        ThemeManager.refreshThemes()
-                        val theme = ThemeManager.getTheme(importedTheme.name) ?: importedTheme
-                        ThemeManager.setNormalModeTheme(theme)
-                    }
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        save()
-                    } else {
-                        val done = java.util.concurrent.CountDownLatch(1)
-                        var failure: Throwable? = null
-                        android.os.Handler(Looper.getMainLooper()).post {
-                            runCatching { save() }.onFailure { failure = it }
-                            done.countDown()
-                        }
-                        done.await()
-                        failure?.let { throw it }
+                    val importedTheme = commit {
+                        val (_, theme, _) = ThemeFilesManager.importTheme(bytes.inputStream(), importedName).getOrThrow()
+                        refreshThemes(theme)
+                        theme
                     }
                     writeJson(output, buildJsonObject {
                         put("ok", JsonPrimitive(true))
@@ -364,58 +305,33 @@ object ImeWebEditorBridgeServer {
                 }
                 request.method == "PUT" && path == "/api/v1/theme/prefs" -> {
                     val body = parseBodyJson(request)
-                    val prefs = ThemeManager.prefs
-                    body["borderEnabled"]?.jsonPrimitive?.booleanOrNull?.let { prefs.keyBorder.setValue(it) }
-                    body["borderOutline"]?.jsonPrimitive?.booleanOrNull?.let { prefs.keyBorderStroke.setValue(it) }
-                    body["gboardStyle"]?.jsonPrimitive?.booleanOrNull?.let { prefs.specialKeyOvalShape.setValue(it) }
-                    body["keyHGap"]?.jsonPrimitive?.intOrNull?.let { prefs.keyHorizontalMargin.setValue(it) }
-                    body["keyVGap"]?.jsonPrimitive?.intOrNull?.let { prefs.keyVerticalMargin.setValue(it) }
-                    body["keyRadius"]?.jsonPrimitive?.intOrNull?.let { prefs.keyRadius.setValue(it) }
-                    body["punctPos"]?.jsonPrimitive?.contentOrNull?.let { raw ->
-                        punctuationPositionFromWebValue(raw)?.let { prefs.punctuationPosition.setValue(it) }
+                    commit {
+                        val prefs = ThemeManager.prefs
+                        body["borderEnabled"]?.jsonPrimitive?.booleanOrNull?.let { prefs.keyBorder.setValue(it) }
+                        body["borderOutline"]?.jsonPrimitive?.booleanOrNull?.let { prefs.keyBorderStroke.setValue(it) }
+                        body["gboardStyle"]?.jsonPrimitive?.booleanOrNull?.let { prefs.specialKeyOvalShape.setValue(it) }
+                        body["keyHGap"]?.jsonPrimitive?.intOrNull?.let { prefs.keyHorizontalMargin.setValue(it) }
+                        body["keyVGap"]?.jsonPrimitive?.intOrNull?.let { prefs.keyVerticalMargin.setValue(it) }
+                        body["keyRadius"]?.jsonPrimitive?.intOrNull?.let { prefs.keyRadius.setValue(it) }
+                        body["punctPos"]?.jsonPrimitive?.contentOrNull?.let { raw ->
+                            punctuationPositionFromWebValue(raw)?.let { prefs.punctuationPosition.setValue(it) }
+                        }
                     }
                     writeJson(output, buildJsonObject { put("ok", JsonPrimitive(true)) })
                 }
-                request.method == "DELETE" && path == "/api/v1/theme" -> {
+                request.method == "DELETE" && (path == "/api/v1/theme" || path == "/api/v1/theme/package") -> {
                     val name = query["name"]?.takeIf { it.isNotBlank() }
                         ?: throw IllegalArgumentException("name query parameter is required")
-                    val delete = {
-                        ThemeManager.deleteTheme(name)
-                    }
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        delete()
-                    } else {
-                        val done = java.util.concurrent.CountDownLatch(1)
-                        var failure: Throwable? = null
-                        android.os.Handler(Looper.getMainLooper()).post {
-                            runCatching { delete() }.onFailure { failure = it }
-                            done.countDown()
+                    commit {
+                        val themes = withContext(Dispatchers.Main) {
+                            ensureCurrent()
+                            ThemeManager.getAllThemes().filterIsInstance<Theme.Custom>()
                         }
-                        done.await()
-                        failure?.let { throw it }
-                    }
-                    writeJson(output, buildJsonObject {
-                        put("ok", JsonPrimitive(true))
-                        put("name", JsonPrimitive(name))
-                    })
-                }
-                request.method == "DELETE" && path == "/api/v1/theme/package" -> {
-                    val name = query["name"]?.takeIf { it.isNotBlank() }
-                        ?: throw IllegalArgumentException("name query parameter is required")
-                    val delete = {
-                        ThemeManager.deleteTheme(name)
-                    }
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        delete()
-                    } else {
-                        val done = java.util.concurrent.CountDownLatch(1)
-                        var failure: Throwable? = null
-                        android.os.Handler(Looper.getMainLooper()).post {
-                            runCatching { delete() }.onFailure { failure = it }
-                            done.countDown()
+                        themes.find { it.name == name }?.let { theme ->
+                            ensureCurrent()
+                            ThemeFilesManager.deleteThemeFiles(theme, themes.filterNot { it.name == name })
+                            refreshThemes()
                         }
-                        done.await()
-                        failure?.let { throw it }
                     }
                     writeJson(output, buildJsonObject {
                         put("ok", JsonPrimitive(true))
@@ -473,32 +389,7 @@ object ImeWebEditorBridgeServer {
                     val version = body["version"]?.jsonPrimitive?.intOrNull ?: 1
                     val thumbnailSvg = body["thumbnailSvg"]?.jsonPrimitive?.contentOrNull
                     val iconsObj = body["icons"]?.jsonObject ?: kotlinx.serialization.json.JsonObject(emptyMap())
-                    // Save new binary files from base64 data URIs in the payload
                     val fileUploads = body["_uploads"]?.jsonObject
-                    if (fileUploads != null) {
-                        val pngDir = IconThemeManager.pngDirForTheme(name)
-                        fileUploads.forEach { (slotKey, fileValue) ->
-                            val base64 = fileValue.jsonPrimitive.contentOrNull ?: return@forEach
-                            val (mime, data) = parseBase64DataUri(base64) ?: return@forEach
-                            val ext = when {
-                                mime.contains("png") -> "png"
-                                mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
-                                mime.contains("webp") -> "webp"
-                                mime.contains("svg") -> "svg"
-                                else -> "png"
-                            }
-                            val cleanSlot = slotKey.replace(".", "_").replace("/", "_")
-                            var fileName = "${cleanSlot}.$ext"
-                            var counter = 1
-                            while (java.io.File(pngDir, fileName).exists()) {
-                                fileName = "${cleanSlot}_${counter}.$ext"
-                                counter++
-                            }
-                            val target = java.io.File(pngDir, fileName)
-                            pngDir.mkdirs()
-                            target.writeBytes(data)
-                        }
-                    }
                     val icons = iconsObj.mapValues { (_, v) -> v.jsonPrimitive.contentOrNull ?: "" }
                         .filterValues { it.isNotBlank() }
                     val theme = IconTheme(
@@ -508,18 +399,10 @@ object ImeWebEditorBridgeServer {
                         thumbnailSvg = thumbnailSvg,
                         icons = icons
                     )
-                    val save = { IconThemeManager.saveTheme(theme) }
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        save()
-                    } else {
-                        val done = java.util.concurrent.CountDownLatch(1)
-                        var failure: Throwable? = null
-                        android.os.Handler(Looper.getMainLooper()).post {
-                            runCatching { save() }.onFailure { failure = it }
-                            done.countDown()
-                        }
-                        done.await()
-                        failure?.let { throw it }
+                    commit {
+                        val assets = iconAssets(name, fileUploads)
+                        ensureCurrent()
+                        IconThemeManager.installTheme(theme, assets)
                     }
                     writeJson(output, buildJsonObject {
                         put("ok", JsonPrimitive(true))
@@ -533,7 +416,9 @@ object ImeWebEditorBridgeServer {
                     writeResponse(output, 404, "Not Found", "text/plain; charset=utf-8", "not found", extraHeaders = corsHeaders())
                 }
             }
-        } catch (t: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Exception) {
             writeResponse(
                 output = output,
                 statusCode = 500,
@@ -543,6 +428,41 @@ object ImeWebEditorBridgeServer {
                 extraHeaders = corsHeaders()
             )
         }
+    }
+
+    private suspend fun EditorGeneration.refreshThemes(activate: Theme.Custom? = null) {
+        ensureCurrent()
+        val themes = ThemeFilesManager.listThemes()
+        withContext(Dispatchers.Main) {
+            ensureCurrent()
+            ThemeManager.refreshThemes(themes)
+            activate?.let { ThemeManager.setNormalModeTheme(ThemeManager.getTheme(it.name) ?: it) }
+        }
+    }
+
+    private fun EditorGeneration.iconAssets(name: String, uploads: JsonObject?): Map<File, ByteArray> {
+        if (uploads == null) return emptyMap()
+        val pngDir = IconThemeManager.pngDirForTheme(name)
+        val assets = mutableMapOf<File, ByteArray>()
+        uploads.forEach { (slotKey, fileValue) ->
+            ensureCurrent()
+            val base64 = fileValue.jsonPrimitive.contentOrNull ?: return@forEach
+            val (mime, data) = parseBase64DataUri(base64) ?: return@forEach
+            val ext = when {
+                mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+                mime.contains("webp") -> "webp"
+                mime.contains("svg") -> "svg"
+                else -> "png"
+            }
+            val cleanSlot = slotKey.replace(".", "_").replace("/", "_")
+            var target = File(pngDir, "$cleanSlot.$ext")
+            var counter = 1
+            while (target.exists() || target in assets) {
+                target = File(pngDir, "${cleanSlot}_${counter++}.$ext")
+            }
+            assets[target] = data
+        }
+        return assets
     }
 
     private fun escapeForJson(raw: String): String =
@@ -646,7 +566,7 @@ object ImeWebEditorBridgeServer {
         return json.parseToJsonElement(raw).jsonObject
     }
 
-    private fun writeJson(output: BufferedOutputStream, payload: JsonElement) {
+    private fun EditorGeneration.writeJson(output: BufferedOutputStream, payload: JsonElement) {
         writeResponse(
             output = output,
             statusCode = 200,
@@ -657,31 +577,34 @@ object ImeWebEditorBridgeServer {
         )
     }
 
-    private fun getEditorBootstrapHtml(): String {
+    private suspend fun EditorGeneration.getEditorBootstrapHtml(): String {
         val now = System.currentTimeMillis()
-        cachedEditorHtml?.takeIf { now - cachedAt < CACHE_TTL_MS }?.let { return it }
-        val upstream = fetchUpstreamEditorHtml()
+        session.cachedPage?.takeIf { now - it.fetchedAt < CACHE_TTL_MS }?.let { return it.html }
+        val upstream = useUpstream(UPSTREAM_EDITOR_INDEX) { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Failed to fetch web-editor index: ${resp.code}")
+            resp.body?.string() ?: throw IllegalStateException("Empty web-editor index")
+        }
         val rewritten = rewriteEditorHtml(upstream)
-        cachedEditorHtml = rewritten
-        cachedAt = now
+        commit { session.cachedPage = CachedPage(rewritten, now) }
         return rewritten
     }
 
-    private fun fetchUpstreamEditorHtml(): String {
-        val req = Request.Builder().url(UPSTREAM_EDITOR_INDEX).build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("Failed to fetch web-editor index: ${resp.code}")
-            return resp.body?.string() ?: throw IllegalStateException("Empty web-editor index")
+    private fun <T> EditorGeneration.useUpstream(url: String, read: (Response) -> T): T {
+        val call = httpClient.newCall(Request.Builder().url(url).build())
+        return cancellableCall(call::cancel) {
+            call.execute().use {
+                ensureCurrent()
+                read(it)
+            }
         }
     }
 
-    private fun proxyUpstreamAsset(pathWithQuery: String, output: BufferedOutputStream) {
+    private fun EditorGeneration.proxyUpstreamAsset(pathWithQuery: String, output: BufferedOutputStream) {
         val normalizedPath = pathWithQuery.trim().let {
             if (it.isEmpty() || it == "/") "index.html" else it.removePrefix("/")
         }
         val url = "$UPSTREAM_EDITOR_BASE$normalizedPath"
-        val req = Request.Builder().url(url).build()
-        httpClient.newCall(req).execute().use { resp ->
+        useUpstream(url) { resp ->
             if (!resp.isSuccessful) {
                 writeResponse(
                     output = output,
@@ -691,7 +614,7 @@ object ImeWebEditorBridgeServer {
                     body = "upstream ${resp.code}",
                     extraHeaders = corsHeaders()
                 )
-                return
+                return@useUpstream
             }
             val body = resp.body?.bytes() ?: ByteArray(0)
             val contentType = resp.header("Content-Type")
@@ -781,7 +704,7 @@ object ImeWebEditorBridgeServer {
         return HttpRequest(method = method, path = path, body = body)
     }
 
-    private fun writeResponse(
+    private fun EditorGeneration.writeResponse(
         output: BufferedOutputStream,
         statusCode: Int,
         statusText: String,
@@ -789,21 +712,10 @@ object ImeWebEditorBridgeServer {
         body: String,
         extraHeaders: Map<String, String> = emptyMap()
     ) {
-        val bytes = body.toByteArray(Charsets.UTF_8)
-        val header = buildString {
-            append("HTTP/1.1 $statusCode $statusText\r\n")
-            append("Content-Type: $contentType\r\n")
-            append("Content-Length: ${bytes.size}\r\n")
-            append("Connection: close\r\n")
-            extraHeaders.forEach { (k, v) -> append("$k: $v\r\n") }
-            append("\r\n")
-        }
-        output.write(header.toByteArray(Charsets.UTF_8))
-        output.write(bytes)
-        output.flush()
+        writeBinaryResponse(output, statusCode, statusText, contentType, body.toByteArray(Charsets.UTF_8), extraHeaders)
     }
 
-    private fun writeBinaryResponse(
+    private fun EditorGeneration.writeBinaryResponse(
         output: BufferedOutputStream,
         statusCode: Int,
         statusText: String,
@@ -819,6 +731,7 @@ object ImeWebEditorBridgeServer {
             extraHeaders.forEach { (k, v) -> append("$k: $v\r\n") }
             append("\r\n")
         }
+        ensureCurrent()
         output.write(header.toByteArray(Charsets.UTF_8))
         output.write(bytes)
         output.flush()
