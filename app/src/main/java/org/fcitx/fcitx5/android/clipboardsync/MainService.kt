@@ -39,8 +39,8 @@ import kotlinx.coroutines.sync.withLock
 import org.fcitx.fcitx5.android.common.ClipboardMetadata
 import org.fcitx.fcitx5.android.common.FcitxPluginService
 import org.fcitx.fcitx5.android.common.PluginMessage
-import org.fcitx.fcitx5.android.common.ipc.FcitxRemoteConnection
 import org.fcitx.fcitx5.android.common.ipc.IClipboardEntryTransformer
+import org.fcitx.fcitx5.android.common.ipc.IFcitxRemoteService
 import org.fcitx.fcitx5.android.common.ipc.bindFcitxRemoteService
 import org.fcitx.fcitx5.android.clipboardsync.ui.ClipboardSyncSettingsActivity
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipCascadeClient
@@ -224,13 +224,22 @@ class MainService : FcitxPluginService() {
     }
 
     private lateinit var prefs: SharedPreferences
-    private var connection: FcitxRemoteConnection? = null
     private var syncJob: Job? = null
     private var healthMonitorJob: Job? = null
     private var networkReconnectJob: Job? = null
     private var scope = createScope()
-    private var transformerRegistered = false
-    private var serviceRunning = false
+    private val ipc = ClipboardIpcController<IFcitxRemoteService>(
+        post = { event -> handler.post { event() } },
+        schedule = { delayMs, event ->
+            scope.launch(Dispatchers.Main) {
+                delay(delayMs)
+                event()
+            }
+        },
+        bind = ::bindClipboardService,
+        register = ::registerTransformer,
+        onReady = ::refreshAfterConnection
+    )
     private var selfStarted = false
     private var networkCallbackRegistered = false
     private var foregroundActive = false
@@ -252,7 +261,6 @@ class MainService : FcitxPluginService() {
     private var clipCascadeClient: ClipCascadeClient? = null
     private var oneClipClient: OneClipEventClient? = null
     private var lastNetworkAvailableAt = 0L
-    private var connectionSessionId = 0
     private var activeEndpointIdentity: String? = null
 
     // Cache to avoid circular updates (Pull -> Local -> Push -> Loop)
@@ -317,24 +325,6 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private val transformer = object : IClipboardEntryTransformer.Stub() {
-        override fun getPriority(): Int = 100
-
-        override fun transform(clipboardText: String): String {
-            // Clipboard filters should run first so sync observes the sanitized text.
-            // This is called when user copies text locally
-            if (clipboardText == lastRemoteContent) {
-                // If this change matches what we just pulled, ignore it (don't push back)
-                return clipboardText
-            }
-
-            handleLocalClipboardUpdate(clipboardText, "transformer")
-            return clipboardText
-        }
-
-        override fun getDescription(): String = "SyncClipboard"
-    }
-
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "MainService onCreate")
@@ -354,14 +344,13 @@ class MainService : FcitxPluginService() {
 
     override fun start() {
         ensureScope()
-        if (serviceRunning) {
+        if (ipc.running) {
             updateForegroundState()
             refreshSyncRuntime()
-            ensureRemoteBinding()
             return
         }
         Log.d(TAG, "MainService start")
-        serviceRunning = true
+        ipc.start()
         ensureSelfStarted()
         updateForegroundState()
         registerClipboardListenerIfNeeded()
@@ -370,14 +359,13 @@ class MainService : FcitxPluginService() {
         registerScreenStateReceiverIfNeeded()
         updateScreenshotWatcher()
         refreshSyncRuntime()
-        ensureRemoteBinding(forceRebind = true)
         handleSystemClipboardChanged()
     }
 
     override fun stop() {
-        if (!serviceRunning) return
+        if (!ipc.running) return
         Log.d(TAG, "MainService stop")
-        serviceRunning = false
+        ipc.stop()
         unregisterClipboardListenerIfNeeded()
         unregisterPrefsListenerIfNeeded()
         unregisterNetworkCallbackIfNeeded()
@@ -386,30 +374,11 @@ class MainService : FcitxPluginService() {
         stopPeriodicSync()
         stopHealthMonitor()
         stopForegroundState()
-        connectionSessionId += 1
-        val activeConnection = connection
-        connection = null
-        runCatching {
-            if (transformerRegistered) {
-                activeConnection?.remoteService?.unregisterClipboardEntryTransformer(transformer)
-            }
-        }
-        transformerRegistered = false
-        runCatching {
-            if (activeConnection != null) {
-                unbindService(activeConnection)
-            }
-        }
         scope.coroutineContext.cancelChildren()
     }
 
     override fun onDestroy() {
-        if (serviceRunning) {
-            stop()
-        } else {
-            connectionSessionId += 1
-            connection = null
-        }
+        stop()
         scope.cancel()
         selfStarted = false
         super.onDestroy()
@@ -442,7 +411,7 @@ class MainService : FcitxPluginService() {
 
     private fun handleLocalClipboardUpdate(content: String, origin: String) {
         if (content.isBlank()) return
-        val normalizedContent = OutgoingClipboardFilter.transform(this, connection?.remoteService, content)
+        val normalizedContent = OutgoingClipboardFilter.transform(this, ipc.snapshot?.remote, content)
         if (consumeIgnoredRemoteClipboardContent(normalizedContent)) {
             return
         }
@@ -480,7 +449,7 @@ class MainService : FcitxPluginService() {
 
     private fun updateScreenshotWatcher() {
         if (
-            serviceRunning &&
+            ipc.running &&
             prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED) &&
             prefs.getBoolean(PREF_SCREENSHOT_SYNC, false)
         ) {
@@ -770,6 +739,7 @@ class MainService : FcitxPluginService() {
                 downloadDirUri = downloadUri,
                 preDownloadFilter = ::shouldAcceptIncomingMetadata
             )
+            currentCoroutineContext().ensureActive()
             noteRemoteSyncSuccess()
 
             val fetchedItems = result.items
@@ -827,12 +797,12 @@ class MainService : FcitxPluginService() {
                     Log.d(TAG, "[Pull] Skipping echoed local clipboard item in remote history")
                     return@forEach
                 }
+                currentCoroutineContext().ensureActive()
                 importedAll = importRemoteClipboardEntry(data, downloadUri) && importedAll
             }
 
             if (endpoint.backend == ServerBackend.SYNCCLIPBOARD && !importedAll) {
                 Log.d(TAG, "[Pull] Remote history import is not ready yet; keeping SyncClipboard revision unchanged")
-                ensureRemoteBinding()
                 return
             }
 
@@ -868,7 +838,8 @@ class MainService : FcitxPluginService() {
     }
 
     private fun importRemoteClipboardEntry(data: ClipboardData, downloadUri: Uri?): Boolean {
-        val remoteService = connection?.remoteService ?: return false
+        val snapshot = ipc.snapshot ?: return false
+        val remoteService = snapshot.remote ?: return false
         val remoteText = data.text.takeIf { it.isNotBlank() } ?: return false
         grantRemoteClipboardPermissions(remoteText, downloadUri)
         return runCatching {
@@ -881,6 +852,7 @@ class MainService : FcitxPluginService() {
                 false
             )
         }.onFailure { error ->
+            ipc.requestReconnect(snapshot)
             Log.w(TAG, "[Pull] Failed to import remote clipboard entry into Fcitx history", error)
         }.isSuccess
     }
@@ -1170,56 +1142,51 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private fun ensureRemoteBinding(forceRebind: Boolean = false) {
-        if (!serviceRunning) return
-        if (!forceRebind && transformerRegistered && connection?.remoteService != null) {
-            return
+    private fun bindClipboardService(
+        connected: (IFcitxRemoteService) -> Unit,
+        disconnected: () -> Unit
+    ): (() -> Unit)? {
+        val connection = runCatching {
+            bindFcitxRemoteService(BuildConfig.APPLICATION_ID, disconnected, connected)
+        }.onFailure { Log.w(TAG, "Failed to bind Fcitx IPC", it) }.getOrNull() ?: return null
+        return {
+            runCatching { unbindService(connection) }
+                .onFailure { Log.w(TAG, "Failed to unbind Fcitx IPC", it) }
         }
+    }
 
-        val previousConnection = connection
-        connection = null
-        if (previousConnection != null) {
-            runCatching { unbindService(previousConnection) }
-        }
+    private fun registerTransformer(service: IFcitxRemoteService, isCurrent: () -> Boolean): (() -> Unit)? {
+        val transformer = object : IClipboardEntryTransformer.Stub() {
+            override fun getPriority(): Int = 100
 
-        val sessionId = ++connectionSessionId
-        connection = bindFcitxRemoteService(
-            BuildConfig.APPLICATION_ID,
-            onDisconnect = {
-                if (sessionId != connectionSessionId) return@bindFcitxRemoteService
-                Log.d(TAG, "Disconnected from Fcitx")
-                transformerRegistered = false
-                scope.launch {
-                    delay(1000)
-                    if (serviceRunning) {
-                        ensureRemoteBinding(forceRebind = true)
-                    }
+            override fun transform(clipboardText: String): String {
+                // Observe sanitized text, but never echo a pull or a retired binder's callback.
+                if (isCurrent() && clipboardText != lastRemoteContent) {
+                    handleLocalClipboardUpdate(clipboardText, "transformer")
                 }
-            },
-            onConnected = { service ->
-                if (sessionId != connectionSessionId || !serviceRunning) {
-                    return@bindFcitxRemoteService
-                }
-                Log.d(TAG, "Connected to Fcitx")
-                runCatching {
-                    service.registerClipboardEntryTransformer(transformer)
-                }.onSuccess {
-                    transformerRegistered = true
-                    Log.d(TAG, "Clipboard transformer registered")
-                    if (currentEndpoint().backend == ServerBackend.SYNCCLIPBOARD) {
-                        scope.launch {
-                            runCatching { checkRemoteClipboard() }
-                                .onFailure { error ->
-                                    Log.w(TAG, "Failed to refresh SyncClipboard after Fcitx IPC connected", error)
-                                }
-                        }
-                    }
-                }.onFailure { error ->
-                    transformerRegistered = false
-                    Log.e(TAG, "Failed to register transformer; pull sync will continue", error)
-                }
+                return clipboardText
             }
-        )
+
+            override fun getDescription(): String = "SyncClipboard"
+        }
+        try {
+            service.registerClipboardEntryTransformer(transformer)
+        } catch (error: Exception) {
+            Log.w(TAG, "Failed to register clipboard transformer", error)
+            return null
+        }
+        return {
+            runCatching { service.unregisterClipboardEntryTransformer(transformer) }
+                .onFailure { Log.w(TAG, "Failed to unregister clipboard transformer", it) }
+        }
+    }
+
+    private fun refreshAfterConnection() {
+        if (currentEndpoint().backend != ServerBackend.SYNCCLIPBOARD) return
+        scope.launch {
+            runCatching { checkRemoteClipboard() }
+                .onFailure { Log.w(TAG, "Failed to refresh SyncClipboard after Fcitx IPC connected", it) }
+        }
     }
 
     private fun registerNetworkCallbackIfNeeded() {
@@ -2199,7 +2166,7 @@ class MainService : FcitxPluginService() {
 
     private fun forceUploadClipboard(content: String, origin: String) {
         if (content.isBlank()) return
-        val normalizedContent = OutgoingClipboardFilter.transform(this, connection?.remoteService, content)
+        val normalizedContent = OutgoingClipboardFilter.transform(this, ipc.snapshot?.remote, content)
         scope.launch {
             val queued = enqueuePendingUpload(normalizedContent)
             if (!queued) {
