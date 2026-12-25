@@ -115,11 +115,10 @@ object ModelDownloader {
 
     private suspend fun download(app: Context, model: RemoteModel) {
         val modelsDir = ModelStore.modelsDir(app).apply { mkdirs() }
-        val staging = File(modelsDir, ".incoming-${model.id}").apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        val workspace = ModelDirectoryCommitter.staging(modelsDir)
+        val staging = File(workspace, model.id)
         try {
+            check(staging.mkdir())
             model.mirrorFiles.forEachIndexed { index, file ->
                 currentCoroutineContext().ensureActive()
                 val target = File(staging, file.name)
@@ -129,17 +128,11 @@ object ModelDownloader {
                     publish(model.id, previous + it, model.mirrorBytes)
                 }
             }
-            val usable = when (model.kind) {
-                ModelKind.STREAMING -> StreamingModel.fromDirectory(staging) != null
-                ModelKind.BATCH -> BatchModel.fromDirectory(staging) != null
-            }
-            if (!usable) throw IOException("Downloaded files do not form a ${model.kind} model")
-            val destination = File(modelsDir, model.id)
-            destination.deleteRecursively()
-            if (!staging.renameTo(destination)) {
-                if (!staging.copyRecursively(destination, overwrite = true)) {
-                    destination.deleteRecursively()
-                    throw IOException("Could not move the model into place")
+            currentCoroutineContext().ensureActive()
+            ModelDirectoryCommitter.commit(modelsDir, model.id, staging) { dir ->
+                when (model.kind) {
+                    ModelKind.STREAMING -> StreamingModel.fromDirectory(dir) != null
+                    ModelKind.BATCH -> BatchModel.fromDirectory(dir) != null
                 }
             }
             if (ModelStore.activeStreaming(app) == null && model.kind == ModelKind.STREAMING) {
@@ -149,7 +142,7 @@ object ModelDownloader {
                 ModelStore.setActiveBatch(app, model.id)
             }
         } finally {
-            staging.deleteRecursively()
+            workspace.deleteRecursively()
         }
     }
 
