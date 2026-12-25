@@ -32,11 +32,10 @@ import android.provider.OpenableColumns
 import android.provider.MediaStore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import androidx.activity.enableEdgeToEdge
+import com.google.android.material.appbar.MaterialToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -52,9 +51,6 @@ import okhttp3.Request
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.Const
-import splitties.dimensions.dp
-import splitties.resources.styledColor
-import splitties.views.backgroundColor
 import timber.log.Timber
 import java.io.FileInputStream
 import java.io.File
@@ -65,7 +61,7 @@ import java.util.regex.PatternSyntaxException
 import kotlin.coroutines.coroutineContext
 
 class UpdateCheckActivity : AppCompatActivity() {
-    private lateinit var toolbar: Toolbar
+    private lateinit var toolbar: MaterialToolbar
     private lateinit var mirrorsGroup: ChipGroup
     private lateinit var latestVersionText: TextView
     private lateinit var assetsView: RecyclerView
@@ -127,11 +123,10 @@ class UpdateCheckActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyToActivity(this)
+        enableEdgeToEdge()
         setContentView(R.layout.activity_update_check)
         toolbar = findViewById(R.id.toolbar)
-        toolbar.backgroundColor = styledColor(android.R.attr.colorPrimary)
-        toolbar.elevation = dp(4f)
         mirrorsGroup = findViewById(R.id.mirrorChipGroup)
         latestVersionText = findViewById(R.id.latestVersionText)
         assetsView = findViewById(R.id.assetsRecycler)
@@ -139,13 +134,7 @@ class UpdateCheckActivity : AppCompatActivity() {
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = getString(R.string.update_page_title)
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
+        bindSettingsToolbar(toolbar, findViewById(R.id.settings_content))
 
         adapter = UpdateAssetAdapter(
             onItemClick = { onAssetClicked(it) },
@@ -467,7 +456,7 @@ class UpdateCheckActivity : AppCompatActivity() {
     }
 
     private fun showUrlDialog(title: String, url: String) {
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(title)
             .setMessage(url)
             .setPositiveButton(android.R.string.ok, null)

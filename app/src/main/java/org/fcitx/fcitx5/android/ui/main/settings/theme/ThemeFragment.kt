@@ -6,6 +6,9 @@ package org.fcitx.fcitx5.android.ui.main.settings.theme
 
 import android.os.Build
 import android.os.Bundle
+import androidx.core.os.bundleOf
+import androidx.navigation.fragment.findNavController
+import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsFocusRequest
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -95,8 +98,8 @@ class ThemeFragment : Fragment() {
                 centerHorizontally()
                 bottomOfParent()
             })
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            elevation = dp(4f)
+            backgroundColor = styledColor(com.google.android.material.R.attr.colorSurface)
+            elevation = 0f
         }
 
         constraintLayout {
@@ -111,6 +114,21 @@ class ThemeFragment : Fragment() {
                 endOfParent()
                 bottomOfParent()
             })
+        }
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val state = findNavController().currentBackStackEntry?.savedStateHandle ?: return
+        state.getLiveData<SettingsFocusRequest>(SettingsFocusRequest.STATE_KEY).observe(viewLifecycleOwner) { request ->
+            if (request != null) {
+                state.remove<SettingsFocusRequest>(SettingsFocusRequest.STATE_KEY)
+                viewPager.setCurrentItem(1, false)
+                childFragmentManager.setFragmentResult(
+                    SettingsFocusRequest.STATE_KEY,
+                    bundleOf(SettingsFocusRequest.STATE_KEY to request)
+                )
+            }
         }
     }
 

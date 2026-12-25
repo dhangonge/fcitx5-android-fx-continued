@@ -1,0 +1,146 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+ */
+package org.fcitx.fcitx5.android.ui.main.settings.design
+
+import android.content.res.ColorStateList
+import android.graphics.Rect
+import android.graphics.drawable.RippleDrawable
+import android.view.View
+import android.view.ViewTreeObserver
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceGroupAdapter
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.shape.MaterialShapeDrawable
+import com.google.android.material.shape.ShapeAppearanceModel
+import java.util.WeakHashMap
+
+class SettingsPreferenceDecoration(
+    private val list: RecyclerView,
+    private val sectionId: (String?) -> String? = { null }
+) : RecyclerView.ItemDecoration(), AutoCloseable {
+    private val density = list.resources.displayMetrics.density
+    private fun dp(value: Int) = (value * density).toInt()
+    private var adapter: RecyclerView.Adapter<*>? = null
+    private var shapes = emptyList<PreferenceShapeResolver.Shape>()
+    private val styled = WeakHashMap<View, Triple<PreferenceShapeResolver.Shape, Boolean, android.graphics.drawable.Drawable?>>()
+    private var highlightedKey: String? = null
+    private var dirty = true
+    private val refresh = Runnable {
+        if (!list.isComputingLayout) list.invalidateItemDecorations()
+        list.invalidate()
+    }
+    private val observer = object : RecyclerView.AdapterDataObserver() {
+        override fun onChanged() = changed()
+        override fun onItemRangeChanged(positionStart: Int, itemCount: Int) = changed()
+        override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = changed()
+        override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) = changed()
+        override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) = changed()
+    }
+    private val preDraw = ViewTreeObserver.OnPreDrawListener {
+        bindAdapter()
+        if (!list.isComputingLayout) {
+            resolveShapes()
+            for (i in 0 until list.childCount) {
+                val child = list.getChildAt(i)
+                val position = list.getChildAdapterPosition(child)
+                if (position != RecyclerView.NO_POSITION) style(child, position)
+            }
+        }
+        true
+    }
+
+    init {
+        list.addItemDecoration(this)
+        list.viewTreeObserver.addOnPreDrawListener(preDraw)
+        bindAdapter()
+    }
+
+    private fun changed() {
+        dirty = true
+        styled.clear()
+        list.removeCallbacks(refresh)
+        list.postOnAnimation(refresh)
+    }
+
+    private fun bindAdapter() {
+        if (adapter === list.adapter) return
+        adapter?.unregisterAdapterDataObserver(observer)
+        adapter = list.adapter
+        adapter?.registerAdapterDataObserver(observer)
+        changed()
+    }
+
+    private fun resolveShapes() {
+        if (!dirty) return
+        val preferences = adapter as? PreferenceGroupAdapter
+        shapes = if (preferences == null) emptyList() else PreferenceShapeResolver.resolve(
+            (0 until preferences.itemCount).map { position ->
+                val pref = preferences.getItem(position)
+                PreferenceShapeResolver.Row(pref?.key, pref is PreferenceCategory, sectionId(pref?.key))
+            }
+        )
+        dirty = false
+    }
+
+    override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+        if (state.isPreLayout) return
+        bindAdapter()
+        resolveShapes()
+        val position = parent.getChildAdapterPosition(view)
+        if (position == RecyclerView.NO_POSITION) return
+        val shape = shapes.getOrNull(position) ?: return
+        val heading = shape == PreferenceShapeResolver.Shape.NONE
+        val newSection = shape == PreferenceShapeResolver.Shape.FIRST || shape == PreferenceShapeResolver.Shape.SINGLE
+        val previousIsCard = position > 0 && shapes.getOrNull(position - 1) != PreferenceShapeResolver.Shape.NONE
+        outRect.set(dp(16), if (position > 0 && (heading || newSection && previousIsCard)) dp(20) else 0, dp(16), if (heading) dp(8) else dp(2))
+    }
+
+    private fun style(view: View, position: Int) {
+        val shape = shapes.getOrNull(position) ?: return
+        val pref = (adapter as? PreferenceGroupAdapter)?.getItem(position) ?: return
+        val highlighted = highlightedKey != null && pref.key == highlightedKey
+        view.minimumHeight = dp(if (shape == PreferenceShapeResolver.Shape.NONE) 48 else if (pref.summary.isNullOrEmpty()) 64 else 76)
+        val signature = Triple(shape, highlighted, view.background)
+        if (styled[view] == signature) return
+        if (shape == PreferenceShapeResolver.Shape.NONE) {
+            view.background = null
+            view.clipToOutline = false
+            styled[view] = Triple(shape, highlighted, null)
+            return
+        }
+        val outer = dp(20).toFloat()
+        val inner = dp(4).toFloat()
+        val top = if (shape == PreferenceShapeResolver.Shape.SINGLE || shape == PreferenceShapeResolver.Shape.FIRST) outer else inner
+        val bottom = if (shape == PreferenceShapeResolver.Shape.SINGLE || shape == PreferenceShapeResolver.Shape.LAST) outer else inner
+        val model = ShapeAppearanceModel.builder()
+            .setTopLeftCornerSize(top).setTopRightCornerSize(top)
+            .setBottomLeftCornerSize(bottom).setBottomRightCornerSize(bottom).build()
+        val color = MaterialColors.getColor(view, if (highlighted) com.google.android.material.R.attr.colorSecondaryContainer else com.google.android.material.R.attr.colorSurfaceContainerHigh)
+        val background = MaterialShapeDrawable(model).apply { fillColor = ColorStateList.valueOf(color) }
+        val mask = MaterialShapeDrawable(model).apply { fillColor = ColorStateList.valueOf(android.graphics.Color.WHITE) }
+        view.background = RippleDrawable(
+            ColorStateList.valueOf(MaterialColors.getColor(view, android.R.attr.colorControlHighlight)), background, mask
+        )
+        view.clipToOutline = true
+        // Preference.onBindViewHolder may restore its own background on a reused holder.
+        styled[view] = Triple(shape, highlighted, view.background)
+    }
+
+    fun highlight(key: String?) {
+        highlightedKey = key
+        styled.clear()
+        list.invalidate()
+    }
+
+    override fun close() {
+        adapter?.unregisterAdapterDataObserver(observer)
+        adapter = null
+        list.removeCallbacks(refresh)
+        if (list.viewTreeObserver.isAlive) list.viewTreeObserver.removeOnPreDrawListener(preDraw)
+        list.removeItemDecoration(this)
+        styled.clear()
+    }
+}

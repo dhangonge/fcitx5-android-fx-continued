@@ -11,22 +11,18 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import androidx.activity.enableEdgeToEdge
+import com.google.android.material.appbar.MaterialToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.formatDateTime
-import splitties.dimensions.dp
-import splitties.resources.styledColor
-import splitties.views.backgroundColor
 import timber.log.Timber
 
 class UpdateHostsSettingsActivity : AppCompatActivity() {
-    private lateinit var toolbar: Toolbar
+    private lateinit var toolbar: MaterialToolbar
     private lateinit var sourceInput: EditText
     private lateinit var enableSwitch: SwitchCompat
     private lateinit var updateButton: Button
@@ -34,11 +30,10 @@ class UpdateHostsSettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyToActivity(this)
+        enableEdgeToEdge()
         setContentView(R.layout.activity_update_hosts)
         toolbar = findViewById(R.id.toolbar)
-        toolbar.backgroundColor = styledColor(android.R.attr.colorPrimary)
-        toolbar.elevation = dp(4f)
         sourceInput = findViewById(R.id.hostsSourceInput)
         enableSwitch = findViewById(R.id.hostsEnableSwitch)
         updateButton = findViewById(R.id.hostsUpdateButton)
@@ -47,13 +42,7 @@ class UpdateHostsSettingsActivity : AppCompatActivity() {
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = getString(R.string.update_hosts_settings_title)
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
+        bindSettingsToolbar(toolbar, findViewById(R.id.settings_content))
 
         val config = UpdatePrefs.loadHostsConfig(this)
         sourceInput.setText(config.sourceUrl)

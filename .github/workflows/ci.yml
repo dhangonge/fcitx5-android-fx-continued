@@ -94,6 +94,11 @@ jobs:
         run: |
           ./gradlew :app:assembleRelease
 
+      - name: Test settings catalog, search and preference shapes
+        if: matrix.build_type == 'standard'
+        run: |
+          ./gradlew :app:testFxDebugUnitTest --tests 'org.fcitx.fcitx5.android.ui.main.settings.*'
+
       - name: Build Plugins APK
         if: matrix.build_type == 'plugins'
         run: |

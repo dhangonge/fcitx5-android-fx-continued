@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.utils
 
 import android.content.Context
+import org.fcitx.fcitx5.android.R
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.preference.Preference
@@ -33,6 +34,7 @@ fun Preference.setup(
     @DrawableRes icon: Int? = null,
     onClick: (() -> Unit)? = null
 ) {
+    isPersistent = false
     isSingleLineTitle = false
     setTitle(title)
     setSummary(summary)
@@ -56,17 +58,17 @@ fun PreferenceGroup.addPreference(
     summary: String? = null,
     @DrawableRes icon: Int? = null,
     onClick: (() -> Unit)? = null
-) {
-    addPreference(Preference(context).apply { setup(title, summary, icon, onClick) })
-}
+): Preference = Preference(context).apply {
+    setup(title, summary, icon, onClick)
+}.also { addPreference(it) }
 
 fun PreferenceGroup.addPreference(
     @StringRes title: Int,
     summary: String,
     @DrawableRes icon: Int? = null,
     onClick: (() -> Unit)? = null
-) {
-    addPreference(context.getString(title), summary, icon, onClick)
+): Preference = addPreference(context.getString(title), summary, icon, onClick).apply {
+    key = stableUiKey(title)
 }
 
 fun PreferenceGroup.addPreference(
@@ -74,8 +76,8 @@ fun PreferenceGroup.addPreference(
     @StringRes summary: Int? = null,
     @DrawableRes icon: Int? = null,
     onClick: (() -> Unit)? = null
-) {
-    addPreference(context.getString(title), summary?.let(context::getString), icon, onClick)
+): Preference = addPreference(context.getString(title), summary?.let(context::getString), icon, onClick).apply {
+    key = stableUiKey(title)
 }
 
 class LongClickPreference(context: Context) : Preference(context) {
@@ -100,9 +102,28 @@ fun PreferenceGroup.addPreference(
     @DrawableRes icon: Int? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
-) {
-    addPreference(LongClickPreference(context).apply {
+): Preference = LongClickPreference(context).apply {
+        key = stableUiKey(title)
         setup(context.getString(title), summary?.let { context.getString(it) }, icon, onClick)
         setOnPreferenceLongClickListener(onLongClick)
-    })
+}.also { addPreference(it) }
+
+private fun Preference.stableUiKey(title: Int): String = when (title) {
+    R.string.browse_user_data_dir -> "action_browse_user_data"
+    R.string.export_user_data -> "action_export_user_data"
+    R.string.import_user_data -> "action_import_user_data"
+    R.string.real_time_logs -> "action_real_time_logs"
+    R.string.restart_fcitx_instance -> "action_restart_fcitx"
+    R.string.delete_and_sync_data -> "action_rebuild_data"
+    R.string.clear_clb_db -> "action_clear_clipboard"
+    R.string.capture_heap_dump -> "action_heap_dump"
+    R.string.privacy_policy -> "action_privacy"
+    R.string.open_source_licenses -> "action_open_source"
+    R.string.source_code -> "action_source"
+    R.string.license -> "action_license"
+    R.string.build_git_hash -> "about_git_hash"
+    R.string.build_time -> "about_build_time"
+    R.string.settings_check_update -> "action_check_update"
+    R.string.faq -> "action_faq"
+    else -> "ui_${context.resources.getResourceEntryName(title)}"
 }

@@ -4,7 +4,7 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings
 
-import android.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.net.Uri
@@ -150,7 +150,7 @@ class QuickPhraseListFragment : Fragment(), OnItemChangedListener<QuickPhrase> {
                     getString(R.string.import_from_file),
                     getString(R.string.create_new)
                 )
-                AlertDialog.Builder(requireContext())
+                MaterialAlertDialogBuilder(requireContext())
                     .setTitle(R.string.quickphrase_editor)
                     .setItems(actions) { _, i ->
                         when (i) {
@@ -170,7 +170,7 @@ class QuickPhraseListFragment : Fragment(), OnItemChangedListener<QuickPhrase> {
                     setPaddingDp(20, 10, 20, 0)
                     add(inputLayout, lParams(matchParent))
                 }
-                AlertDialog.Builder(requireContext())
+                MaterialAlertDialogBuilder(requireContext())
                     .setTitle(R.string.create_new)
                     .setView(layout)
                     .setPositiveButton(android.R.string.ok, null)

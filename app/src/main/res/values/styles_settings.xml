@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: LGPL-2.1-or-later
+    SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <style name="TextAppearance.FcitxSettings.ExpandedTitle" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="TextAppearance.FcitxSettings.CollapsedTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="Widget.FcitxSettings.AppBarLayout" parent="Widget.Material3Expressive.AppBarLayout">
+        <item name="android:background">?attr/colorSurface</item>
+        <item name="android:elevation">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="liftOnScroll">true</item>
+        <item name="liftOnScrollColor">?attr/colorSurfaceContainer</item>
+    </style>
+
+    <style name="Widget.FcitxSettings.Toolbar" parent="Widget.Material3Expressive.Toolbar">
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:minHeight">@dimen/settings_toolbar_height</item>
+        <item name="titleTextAppearance">@style/TextAppearance.FcitxSettings.CollapsedTitle</item>
+        <item name="titleTextColor">?attr/colorOnSurface</item>
+        <item name="navigationIconTint">?attr/colorOnSurface</item>
+    </style>
+    <style name="ThemeOverlay.FcitxSettings.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/MaterialAlertDialog.FcitxSettings</item>
+        <item name="dialogCornerRadius">28dp</item>
+        <item name="android:windowBackground">@drawable/settings_dialog_background</item>
+        <item name="android:colorBackground">?attr/colorSurfaceContainerHigh</item>
+        <item name="android:colorForeground">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="MaterialAlertDialog.FcitxSettings" parent="MaterialAlertDialog.Material3">
+        <item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.FcitxSettings.Dialog</item>
+    </style>
+
+    <style name="ShapeAppearance.FcitxSettings.Dialog" parent="ShapeAppearance.Material3.Corner.ExtraLarge">
+        <item name="cornerSize">28dp</item>
+    </style>
+
+    <style name="Widget.FcitxSettings.TabLayout" parent="Widget.Material3.TabLayout">
+        <item name="android:background">?attr/colorSurface</item>
+        <item name="tabIndicatorColor">?attr/colorPrimary</item>
+        <item name="tabSelectedTextColor">?attr/colorPrimary</item>
+        <item name="tabTextColor">?attr/colorOnSurfaceVariant</item>
+        <item name="tabIndicatorFullWidth">false</item>
+        <item name="tabRippleColor">?attr/colorSecondaryContainer</item>
+    </style>
+</resources>

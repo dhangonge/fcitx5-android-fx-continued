@@ -12,18 +12,17 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
+import com.google.android.material.textfield.TextInputEditText as EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsDialogIme
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -39,7 +38,10 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.QrChunkCollector
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.QrScanOptions
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import splitties.dimensions.dp
-import splitties.resources.styledColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
 import splitties.views.backgroundColor
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.matchParent
@@ -50,9 +52,9 @@ import java.io.File
 class PopupEditorActivity : AppCompatActivity() {
 
     private val toolbar by lazy {
-        Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            elevation = dp(4f)
+        MaterialToolbar(this).apply {
+            backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
+            elevation = 0f
         }
     }
 
@@ -64,13 +66,9 @@ class PopupEditorActivity : AppCompatActivity() {
     }
 
     private val addRowButton by lazy {
-        TextView(this).apply {
+        MaterialButton(this).apply {
             text = getString(R.string.popup_editor_add_mapping)
-            textSize = 16f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(styledColor(android.R.attr.textColorPrimary))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setBackgroundColor(styledColor(android.R.attr.colorButtonNormal))
+            isAllCaps = false
         }
     }
 
@@ -78,7 +76,7 @@ class PopupEditorActivity : AppCompatActivity() {
         TextView(this).apply {
             text = getString(R.string.popup_editor_hint)
             textSize = 12f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
             setPadding(0, 0, 0, dp(12))
         }
     }
@@ -138,19 +136,11 @@ class PopupEditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(ui)
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        bindSettingsToolbar(toolbar, mainContainer)
         supportActionBar?.setTitle(R.string.edit_popup_preset)
-
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
 
         loadState()
         setupRecyclerView()
@@ -271,7 +261,7 @@ class PopupEditorActivity : AppCompatActivity() {
         val keyLabel = TextView(this).apply {
             text = getString(R.string.popup_editor_key)
             textSize = 13f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
 
         var currentKeyValue = currentKey
@@ -282,17 +272,17 @@ class PopupEditorActivity : AppCompatActivity() {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             gravity = android.view.Gravity.CENTER
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(styledColor(android.R.attr.colorPrimary))
-                setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                setColor(settingsColor(android.R.attr.colorPrimary))
+                setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                 cornerRadius = dp(4).toFloat()
             }
             setOnClickListener {
                 val edit = EditText(this@PopupEditorActivity).apply {
                     setText(currentKeyValue)
-                    setSelection(text.length)
+                    setSelection(text?.length ?: 0)
                     hint = getString(R.string.popup_editor_key_input_hint)
                 }
-                AlertDialog.Builder(this@PopupEditorActivity)
+                this@PopupEditorActivity.settingsDialogBuilder()
                     .setTitle(R.string.popup_editor_key)
                     .setView(edit)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -314,7 +304,7 @@ class PopupEditorActivity : AppCompatActivity() {
             text = "${getString(R.string.popup_editor_values)} (${getString(R.string.popup_editor_hint_click_edit_long_press_delete)})"
             textSize = 13f
             setPadding(0, dp(10), 0, 0)
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
         container.addView(valueLabel)
 
@@ -336,8 +326,8 @@ class PopupEditorActivity : AppCompatActivity() {
                     setPadding(dp(10), dp(5), dp(10), dp(5))
                     gravity = android.view.Gravity.CENTER
                     background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(styledColor(android.R.attr.colorButtonNormal))
-                        setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                        setColor(settingsColor(android.R.attr.colorButtonNormal))
+                        setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                         cornerRadius = dp(4).toFloat()
                     }
                     // 设置固定高度确保所有候选词高度一致
@@ -353,9 +343,9 @@ class PopupEditorActivity : AppCompatActivity() {
                     setOnClickListener {
                         EditText(this@PopupEditorActivity).apply {
                             setText(value)
-                            setSelection(text.length)
+                            setSelection(text?.length ?: 0)
                         }.let { edit ->
-                            AlertDialog.Builder(this@PopupEditorActivity)
+                            this@PopupEditorActivity.settingsDialogBuilder()
                                 .setTitle(R.string.edit)
                                 .setView(edit)
                                 .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -370,7 +360,7 @@ class PopupEditorActivity : AppCompatActivity() {
                         }
                     }
                     setOnLongClickListener {
-                        AlertDialog.Builder(this@PopupEditorActivity)
+                        this@PopupEditorActivity.settingsDialogBuilder()
                             .setTitle(R.string.delete)
                             .setMessage(getString(R.string.popup_editor_delete_candidate_confirm, value))
                             .setPositiveButton(R.string.delete) { _, _ ->
@@ -392,8 +382,8 @@ class PopupEditorActivity : AppCompatActivity() {
                 setPadding(dp(10), dp(5), dp(10), dp(5))  // 与候选词相同的 padding
                 gravity = android.view.Gravity.CENTER
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(styledColor(android.R.attr.colorPrimary))
-                    setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                    setColor(settingsColor(android.R.attr.colorPrimary))
+                    setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                     cornerRadius = dp(4).toFloat()
                 }
                 // 设置固定高度与候选词一致（dp(40) 能容纳特殊字符）
@@ -407,7 +397,7 @@ class PopupEditorActivity : AppCompatActivity() {
                     EditText(this@PopupEditorActivity).apply {
                         hint = getString(R.string.popup_editor_candidate_input_hint)
                     }.let { edit ->
-                        AlertDialog.Builder(this@PopupEditorActivity)
+                        this@PopupEditorActivity.settingsDialogBuilder()
                             .setTitle(R.string.popup_editor_add_candidate)
                             .setView(edit)
                             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -465,9 +455,9 @@ class PopupEditorActivity : AppCompatActivity() {
             }
         }
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(if (originalKey == null) R.string.add else R.string.edit)
-            .setView(container)
+            .setView(android.widget.ScrollView(this).apply { addView(container) })
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -518,11 +508,12 @@ class PopupEditorActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+        dialog.bindSettingsDialogIme()
     }
 
     private fun confirmDelete(key: String) {
         val position = entries.keys.indexOf(key)
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.delete)
             .setMessage(getString(R.string.popup_editor_delete_confirm, key))
             .setPositiveButton(R.string.delete) { _, _ ->
@@ -681,7 +672,7 @@ class PopupEditorActivity : AppCompatActivity() {
             }
             parsed
         }.onSuccess { parsed ->
-            AlertDialog.Builder(this)
+            settingsDialogBuilder()
                 .setTitle(R.string.text_keyboard_layout_qr_import_confirm_title)
                 .setMessage(getString(R.string.text_keyboard_layout_qr_import_confirm_message, parsed.size))
                 .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -747,7 +738,7 @@ class PopupEditorActivity : AppCompatActivity() {
             // 分隔线
             val divider = View(this@PopupEditorActivity).apply {
                 setBackgroundColor(
-                    runCatching { styledColor(android.R.attr.colorControlNormal) }
+                    runCatching { settingsColor(android.R.attr.colorControlNormal) }
                         .getOrDefault(0x33000000)
                 )
                 alpha = 0.35f
@@ -783,8 +774,8 @@ class PopupEditorActivity : AppCompatActivity() {
                     setPadding(dp(10), dp(5), dp(10), dp(5))
                     gravity = android.view.Gravity.CENTER
                     background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(styledColor(android.R.attr.colorPrimary))
-                        setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                        setColor(settingsColor(android.R.attr.colorPrimary))
+                        setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                         cornerRadius = dp(4).toFloat()
                     }
                 }
@@ -831,8 +822,8 @@ class PopupEditorActivity : AppCompatActivity() {
                         setPadding(dp(10), dp(5), dp(10), dp(5))
                         gravity = android.view.Gravity.CENTER
                         background = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(styledColor(android.R.attr.colorButtonNormal))
-                            setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                            setColor(settingsColor(android.R.attr.colorButtonNormal))
+                            setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                             cornerRadius = dp(4).toFloat()
                         }
                         // 设置固定高度确保所有候选词高度一致（dp(40) 能容纳特殊字符）

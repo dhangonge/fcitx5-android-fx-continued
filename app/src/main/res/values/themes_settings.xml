@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: LGPL-2.1-or-later
+    SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <style name="Theme.FcitxSettings" parent="Theme.Material3Expressive.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/settings_primary</item>
+        <item name="colorOnPrimary">@color/settings_on_primary</item>
+        <item name="colorPrimaryContainer">@color/settings_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/settings_on_primary_container</item>
+        <item name="colorSecondary">@color/settings_secondary</item>
+        <item name="colorOnSecondary">@color/settings_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/settings_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/settings_on_secondary_container</item>
+        <item name="colorTertiary">@color/settings_tertiary</item>
+        <item name="colorOnTertiary">@color/settings_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/settings_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/settings_on_tertiary_container</item>
+        <item name="colorError">@color/settings_error</item>
+        <item name="colorOnError">@color/settings_on_error</item>
+        <item name="colorErrorContainer">@color/settings_error_container</item>
+        <item name="colorOnErrorContainer">@color/settings_on_error_container</item>
+        <item name="colorSurface">@color/settings_surface</item>
+        <item name="colorOnSurface">@color/settings_on_surface</item>
+        <item name="colorSurfaceVariant">@color/settings_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/settings_on_surface_variant</item>
+        <item name="colorOutline">@color/settings_outline</item>
+        <item name="colorOutlineVariant">@color/settings_outline_variant</item>
+        <item name="colorSurfaceDim">@color/settings_surface_dim</item>
+        <item name="colorSurfaceBright">@color/settings_surface_bright</item>
+        <item name="colorSurfaceContainerLowest">@color/settings_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/settings_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/settings_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/settings_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/settings_surface_container_highest</item>
+        <item name="colorSurfaceInverse">@color/settings_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/settings_inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/settings_inverse_primary</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
+        <item name="android:colorBackground">?attr/colorSurface</item>
+        <item name="dynamicColorThemeOverlay">@style/ThemeOverlay.Material3Expressive.DynamicColors.DayNight</item>
+        <item name="appBarLayoutStyle">@style/Widget.FcitxSettings.AppBarLayout</item>
+        <item name="toolbarStyle">@style/Widget.FcitxSettings.Toolbar</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.FcitxSettings.Dialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.FcitxSettings.Dialog</item>
+        <item name="dialogCornerRadius">28dp</item>
+        <item name="tabStyle">@style/Widget.FcitxSettings.TabLayout</item>
+        <item name="colorLogFatal">@color/settings_log_fatal</item>
+        <item name="colorLogError">@color/settings_log_error</item>
+        <item name="colorLogWarning">@color/settings_log_warning</item>
+        <item name="colorLogInfo">@color/settings_log_info</item>
+        <item name="colorLogDebug">@color/settings_log_debug</item>
+        <item name="colorLogVerbose">@color/settings_log_verbose</item>
+    </style>
+
+    <style name="ThemeOverlay.FcitxSettings.LegacyColors" parent="">
+        <item name="android:colorPrimary">?attr/colorSurface</item>
+        <item name="android:colorPrimaryDark">?attr/colorSurface</item>
+        <item name="android:colorAccent">?attr/colorPrimary</item>
+        <item name="android:colorBackground">?attr/colorSurface</item>
+        <item name="android:colorForeground">?attr/colorOnSurface</item>
+        <item name="android:colorForegroundInverse">?attr/colorOnSurfaceInverse</item>
+        <item name="android:colorControlNormal">?attr/colorOnSurfaceVariant</item>
+        <item name="android:colorControlActivated">?attr/colorPrimary</item>
+        <item name="android:colorButtonNormal">?attr/colorSurfaceContainerHigh</item>
+    </style>
+</resources>

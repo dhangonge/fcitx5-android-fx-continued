@@ -1,6 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: LGPL-2.1-or-later
+    SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
 <resources>
-
-    <!-- AppCompatActivity requires an AppCompat theme; plugin-base only ships a platform one. -->
-    <style name="VoiceAsrTheme" parent="Theme.AppCompat.DayNight.DarkActionBar" />
+    <style name="VoiceAsrTheme" parent="Theme.Material3Expressive.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/voice_settings_primary</item>
+        <item name="colorOnPrimary">@color/voice_settings_on_primary</item>
+        <item name="colorPrimaryContainer">@color/voice_settings_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/voice_settings_on_primary_container</item>
+        <item name="colorSecondary">@color/voice_settings_secondary</item>
+        <item name="colorOnSecondary">@color/voice_settings_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/voice_settings_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/voice_settings_on_secondary_container</item>
+        <item name="colorTertiary">@color/voice_settings_tertiary</item>
+        <item name="colorOnTertiary">@color/voice_settings_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/voice_settings_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/voice_settings_on_tertiary_container</item>
+        <item name="colorError">@color/voice_settings_error</item>
+        <item name="colorOnError">@color/voice_settings_on_error</item>
+        <item name="colorErrorContainer">@color/voice_settings_error_container</item>
+        <item name="colorOnErrorContainer">@color/voice_settings_on_error_container</item>
+        <item name="colorSurface">@color/voice_settings_surface</item>
+        <item name="colorOnSurface">@color/voice_settings_on_surface</item>
+        <item name="colorSurfaceVariant">@color/voice_settings_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/voice_settings_on_surface_variant</item>
+        <item name="colorOutline">@color/voice_settings_outline</item>
+        <item name="colorOutlineVariant">@color/voice_settings_outline_variant</item>
+        <item name="colorSurfaceDim">@color/voice_settings_surface_dim</item>
+        <item name="colorSurfaceBright">@color/voice_settings_surface_bright</item>
+        <item name="colorSurfaceContainerLowest">@color/voice_settings_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/voice_settings_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/voice_settings_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/voice_settings_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/voice_settings_surface_container_highest</item>
+        <item name="colorSurfaceInverse">@color/voice_settings_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/voice_settings_inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/voice_settings_inverse_primary</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
+        <item name="android:colorBackground">?attr/colorSurface</item>
+        <item name="dynamicColorThemeOverlay">@style/ThemeOverlay.Material3Expressive.DynamicColors.DayNight</item>
+        <item name="dialogCornerRadius">28dp</item>
+    </style>
 </resources>

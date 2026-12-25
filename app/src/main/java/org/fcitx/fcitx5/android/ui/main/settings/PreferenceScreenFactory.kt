@@ -4,7 +4,7 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings
 
-import android.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -138,7 +138,7 @@ object PreferenceScreenFactory {
 
         fun rimeUserDataDir(title: String): Preference = LongClickPreference(context).apply {
             setOnPreferenceClickListener {
-                AlertDialog.Builder(context)
+                MaterialAlertDialogBuilder(context)
                     .setTitle(title)
                     .setMessage(R.string.open_rime_user_data_dir)
                     .setNegativeButton(android.R.string.cancel, null)
@@ -247,7 +247,7 @@ object PreferenceScreenFactory {
             is ConfigInt -> {
                 val min = descriptor.intMin
                 val max = descriptor.intMax
-                if (min != null && max != null && max - min <= 100) {
+                if (min != null && max != null && max.toLong() - min.toLong() in 0L..100L) {
                     DialogSeekBarPreference(context).apply {
                         summaryProvider = DialogSeekBarPreference.SimpleSummaryProvider
                         descriptor.defaultValue?.let { setDefaultValue(it) }

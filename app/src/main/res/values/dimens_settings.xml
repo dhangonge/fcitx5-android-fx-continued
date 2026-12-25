@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: LGPL-2.1-or-later
+    SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <dimen name="settings_space_xs">4dp</dimen>
+    <dimen name="settings_space_sm">8dp</dimen>
+    <dimen name="settings_space_md">16dp</dimen>
+    <dimen name="settings_space_lg">24dp</dimen>
+    <dimen name="settings_space_xl">32dp</dimen>
+    <dimen name="settings_corner_small">12dp</dimen>
+    <dimen name="settings_corner_large">28dp</dimen>
+    <dimen name="settings_toolbar_height">64dp</dimen>
+    <dimen name="settings_appbar_expanded_height">192dp</dimen>
+</resources>

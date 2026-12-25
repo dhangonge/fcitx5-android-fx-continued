@@ -10,15 +10,11 @@ import android.view.MenuItem
 import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import androidx.activity.enableEdgeToEdge
+import com.google.android.material.appbar.MaterialToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
 import org.fcitx.fcitx5.android.R
-import splitties.dimensions.dp
-import splitties.resources.styledColor
-import splitties.views.backgroundColor
 import java.util.regex.PatternSyntaxException
 
 class UpdateMirrorEditActivity : AppCompatActivity() {
@@ -28,7 +24,7 @@ class UpdateMirrorEditActivity : AppCompatActivity() {
         private const val MENU_SAVE = 2
     }
 
-    private lateinit var toolbar: Toolbar
+    private lateinit var toolbar: MaterialToolbar
     private lateinit var nameInput: EditText
     private lateinit var patternInput: EditText
     private lateinit var replacementInput: EditText
@@ -36,24 +32,17 @@ class UpdateMirrorEditActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyToActivity(this)
+        enableEdgeToEdge()
         setContentView(R.layout.activity_update_mirror_edit)
         toolbar = findViewById(R.id.toolbar)
-        toolbar.backgroundColor = styledColor(android.R.attr.colorPrimary)
-        toolbar.elevation = dp(4f)
         nameInput = findViewById(R.id.mirrorNameInput)
         patternInput = findViewById(R.id.mirrorPatternInput)
         replacementInput = findViewById(R.id.mirrorReplacementInput)
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = getString(R.string.update_mirror_edit_title)
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
+        bindSettingsToolbar(toolbar, findViewById(R.id.settings_content))
 
         editingId = intent.getStringExtra(EXTRA_MIRROR_ID)
         if (editingId != null) {

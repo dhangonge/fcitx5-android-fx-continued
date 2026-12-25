@@ -6,7 +6,6 @@ package org.fcitx.fcitx5.android.ui.main
 
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
-import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.utils.AppUtil
@@ -19,14 +18,23 @@ class MainViewModel : ViewModel() {
 
     val toolbarTitle = MutableLiveData(appLabel)
 
+    // Compatibility for existing pages: controls M3 surface lift, never a toolbar shadow.
     val toolbarShadow = MutableLiveData(true)
+
+    var toolbarDestinationGeneration = 0L
+        private set
 
     val toolbarButton = MutableLiveData(ButtonMode.NONE)
 
     val fcitx: FcitxConnection = FcitxDaemon.connect(javaClass.name)
 
-    fun setToolbarTitle(title: String) {
+    fun beginToolbarDestination(title: String) {
+        toolbarDestinationGeneration++
         toolbarTitle.value = title
+    }
+
+    fun setToolbarTitle(title: String, generation: Long = toolbarDestinationGeneration) {
+        if (generation == toolbarDestinationGeneration) toolbarTitle.value = title
     }
 
     fun enableToolbarShadow() {

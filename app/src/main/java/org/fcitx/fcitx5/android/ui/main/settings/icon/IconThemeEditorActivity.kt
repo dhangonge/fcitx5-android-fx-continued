@@ -4,9 +4,9 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.icon
 
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -17,28 +17,32 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.IconTheme
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
-import splitties.resources.color
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsDialogIme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
 import splitties.dimensions.dp
-import splitties.resources.styledColor
+import splitties.resources.color
 
 class IconThemeEditorActivity : AppCompatActivity() {
     private companion object {
@@ -67,7 +71,8 @@ class IconThemeEditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        enableEdgeToEdge()
 
         val name = intent.getStringExtra("icon_theme_name")
         if (name != null && name != IconTheme.default().name) {
@@ -86,13 +91,8 @@ class IconThemeEditorActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        val toolbar = Toolbar(this).apply {
-            setBackgroundColor(styledColor(android.R.attr.colorPrimary))
-        }
+        val toolbar = MaterialToolbar(this)
         root.addView(toolbar, LinearLayout.LayoutParams(matchParent, wrapContent))
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.title = themeName
 
         val recyclerView = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@IconThemeEditorActivity)
@@ -103,16 +103,13 @@ class IconThemeEditorActivity : AppCompatActivity() {
 
         setContentView(root)
 
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            toolbar.updatePadding(top = statusTop)
-            insets
-        }
+        bindSettingsToolbar(toolbar, recyclerView)
+        supportActionBar?.title = themeName
         refreshSaveButtonState()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        val normalIconTint = ColorStateList.valueOf(styledColor(android.R.attr.colorControlNormal))
+        val normalIconTint = ColorStateList.valueOf(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
         if (isEditingExisting) {
             menu.add(Menu.NONE, MENU_DELETE, Menu.NONE, getString(R.string.delete))
                 .setIcon(R.drawable.ic_baseline_delete_24)
@@ -328,14 +325,23 @@ class IconThemeEditorActivity : AppCompatActivity() {
     }
 
     private fun promptRenameTheme() {
-        val input = EditText(this).apply {
+        val inputLayout = TextInputLayout(this).apply {
+            hint = getString(R.string.theme_name)
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+        }
+        val input = TextInputEditText(inputLayout.context).apply {
             setText(themeName)
-            setSelection(text.length)
+            setSelection(text?.length ?: 0)
             setSingleLine(true)
         }
-        val dialog = AlertDialog.Builder(this)
+        inputLayout.addView(input, LinearLayout.LayoutParams(matchParent, wrapContent))
+        val form = ScrollView(this).apply {
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+            addView(inputLayout)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.theme_name)
-            .setView(input)
+            .setView(form)
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -362,12 +368,13 @@ class IconThemeEditorActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+        dialog.bindSettingsDialogIme()
     }
 
     private fun promptDeleteTheme() {
         val targetName = originalName.ifBlank { themeName }
         if (targetName.isBlank()) return
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.icon_theme_delete_confirm, targetName))
             .setPositiveButton(getString(R.string.delete)) { _, _ ->
                 IconThemeManager.deleteTheme(targetName)
@@ -410,7 +417,7 @@ class IconThemeEditorActivity : AppCompatActivity() {
                         setPadding(dp(16), dp(12), dp(16), dp(4))
                         textSize = 14f
                         setTypeface(null, Typeface.BOLD)
-                        setTextColor(styledColor(android.R.attr.colorAccent))
+                        setTextColor(settingsColor(androidx.appcompat.R.attr.colorPrimary))
                         layoutParams = RecyclerView.LayoutParams(matchParent, wrapContent)
                     }
                     object : RecyclerView.ViewHolder(tv) {}
@@ -452,8 +459,8 @@ class IconThemeEditorActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        val secondaryTextColor = styledColor(android.R.attr.textColorSecondary)
-        val primaryTextColor = styledColor(android.R.attr.textColorPrimary)
+        val secondaryTextColor = settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
+        val primaryTextColor = settingsColor(com.google.android.material.R.attr.colorOnSurface)
 
         val compareRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -521,76 +528,41 @@ class IconThemeEditorActivity : AppCompatActivity() {
         compareRow.addView(customColumn)
         dialogView.addView(compareRow)
 
-        var emojiInput: EditText? = null
+        var emojiInput: TextInputEditText? = null
 
         if (supportsText) {
-            val emojiLabel = TextView(this).apply {
-                text = getString(R.string.icon_theme_emoji_or_text)
-                textSize = 12f
-                setTextColor(secondaryTextColor)
+            val inputLayout = TextInputLayout(this).apply {
+                hint = getString(R.string.icon_theme_emoji_or_text)
+                helperText = getString(R.string.icon_theme_emoji_hint)
+                boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
             }
-            dialogView.addView(emojiLabel)
-
-            val input = EditText(this).apply {
+            val input = TextInputEditText(inputLayout.context).apply {
                 val isXml = SlotRowUi.isSvgContent(currentValue) || SlotRowUi.isDrawableXmlContent(currentValue)
                 setText(if (!isXml) currentValue else "")
-                hint = getString(R.string.icon_theme_emoji_hint)
             }
             emojiInput = input
-            dialogView.addView(input, LinearLayout.LayoutParams(matchParent, wrapContent))
+            inputLayout.addView(input, LinearLayout.LayoutParams(matchParent, wrapContent))
+            dialogView.addView(inputLayout, LinearLayout.LayoutParams(matchParent, wrapContent))
         }
 
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(matchParent, wrapContent).apply { topMargin = dp(12) }
-        }
-
-        var dialogRef: AlertDialog? = null
-
-        val clearAction = TextView(this).apply {
-            text = getString(R.string.icon_theme_clear)
-            textSize = 13f
-            setTextColor(styledColor(android.R.attr.colorAccent))
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener {
-                mutableIcons.remove(slot)
-                notifySlotChanged(slot)
-                dialogRef?.dismiss()
-            }
-        }
-        actionsRow.addView(clearAction, LinearLayout.LayoutParams(0, wrapContent, 1f))
-
-        val selectAction = TextView(this).apply {
+        dialogView.addView(MaterialButton(this).apply {
             text = getString(R.string.icon_theme_select)
-            textSize = 13f
-            setTextColor(styledColor(android.R.attr.colorAccent))
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(8))
             setOnClickListener {
                 pendingSlot = slot
                 iconPickerLauncher.launch(arrayOf("image/png", "image/svg+xml", "text/xml", "application/xml"))
             }
-        }
-        actionsRow.addView(selectAction, LinearLayout.LayoutParams(0, wrapContent, 1f))
+        }, LinearLayout.LayoutParams(matchParent, wrapContent).apply { topMargin = dp(12) })
 
-        val cancelAction = TextView(this).apply {
-            text = getString(R.string.cancel)
-            textSize = 13f
-            setTextColor(styledColor(android.R.attr.colorAccent))
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener { dialogRef?.dismiss() }
-        }
-        actionsRow.addView(cancelAction, LinearLayout.LayoutParams(0, wrapContent, 1f))
-
-        val confirmAction = TextView(this).apply {
-            text = getString(android.R.string.ok)
-            textSize = 13f
-            setTextColor(styledColor(android.R.attr.colorAccent))
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), 0, dp(8))
-            setOnClickListener {
+        val form = ScrollView(this).apply { addView(dialogView) }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(slot.replace("keys.", "Key: ").replace("toolbar.", "Toolbar: ").replace("system.", "System: "))
+            .setView(form)
+            .setNeutralButton(R.string.icon_theme_clear) { _, _ ->
+                mutableIcons.remove(slot)
+                notifySlotChanged(slot)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
                 if (supportsText) {
                     val emojiText = emojiInput?.text?.toString()?.trim()
                     if (!emojiText.isNullOrEmpty()) {
@@ -598,18 +570,10 @@ class IconThemeEditorActivity : AppCompatActivity() {
                         notifySlotChanged(slot)
                     }
                 }
-                dialogRef?.dismiss()
             }
-        }
-        actionsRow.addView(confirmAction, LinearLayout.LayoutParams(0, wrapContent, 1f))
-        dialogView.addView(actionsRow)
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(slot.replace("keys.", "Key: ").replace("toolbar.", "Toolbar: ").replace("system.", "System: "))
-            .setView(dialogView)
             .create()
         dialog.show()
-        dialogRef = dialog
+        dialog.bindSettingsDialogIme()
         currentDialog = dialog
     }
 
@@ -689,7 +653,7 @@ class SlotRowUi(private val ctx: android.content.Context) {
     private val builtinIcon: ImageView = ImageView(ctx).apply {
         layoutParams = LinearLayout.LayoutParams(ctx.dp(28), ctx.dp(28))
         scaleType = ImageView.ScaleType.CENTER_INSIDE
-        imageTintList = android.content.res.ColorStateList.valueOf(ctx.styledColor(android.R.attr.textColorSecondary))
+        imageTintList = android.content.res.ColorStateList.valueOf(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
     }
 
     private val nameLabel: TextView = TextView(ctx).apply {
@@ -732,8 +696,8 @@ class SlotRowUi(private val ctx: android.content.Context) {
         nameLabel.text = SlotRowUi.slotToDisplayName(slot)
         val previewDrawable = SlotRowUi.renderIconPreview(ctx, currentValue, 24)
         val isText = currentValue != null && previewDrawable == null && currentValue.isNotEmpty()
-        val textColor = ctx.styledColor(android.R.attr.textColorPrimary)
-        val dimColor = ctx.styledColor(android.R.attr.textColorTertiary)
+        val textColor = ctx.settingsColor(com.google.android.material.R.attr.colorOnSurface)
+        val dimColor = ctx.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
         when {
             previewDrawable != null -> {
                 customIcon.visibility = View.VISIBLE
@@ -837,7 +801,7 @@ class SlotRowUi(private val ctx: android.content.Context) {
                 drawable.mutate().apply {
                     val size = ctx.dp(previewSizeDp)
                     setBounds(0, 0, size, size)
-                    setTint(ctx.styledColor(android.R.attr.textColorPrimary))
+                    setTint(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurface))
                 }
             } catch (_: Exception) { null }
         }
@@ -849,7 +813,7 @@ class SlotRowUi(private val ctx: android.content.Context) {
                     val size = ctx.dp(previewSizeDp)
                     setBounds(0, 0, size, size)
                     if (ButtonIconFile.shouldTintIcon(value)) {
-                        setTint(ctx.styledColor(android.R.attr.textColorPrimary))
+                        setTint(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurface))
                     } else {
                         setTintList(null)
                     }
@@ -858,7 +822,7 @@ class SlotRowUi(private val ctx: android.content.Context) {
             return when {
                 isSvgContent(value) -> renderSvgPreview(ctx, value, previewSizeDp)?.mutate()?.apply {
                     if (IconThemeManager.shouldTintInlineSvg(value)) {
-                        setTint(ctx.styledColor(android.R.attr.textColorPrimary))
+                        setTint(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurface))
                     } else {
                         setTintList(null)
                     }

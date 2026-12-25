@@ -2,6 +2,7 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <SwitchPreferenceCompat
+        app:widgetLayout="@layout/preference_widget_material_switch"
         app:key="quick_sync"
         app:title="@string/local_quick_sync"
         app:summary="@string/local_quick_sync_summary"
@@ -33,6 +34,7 @@
         app:summary="@string/sync_filter_summary_empty" />
 
     <SwitchPreferenceCompat
+        app:widgetLayout="@layout/preference_widget_material_switch"
         app:key="screenshot_sync"
         app:title="@string/screenshot_sync_title"
         app:summary="@string/screenshot_sync_summary"

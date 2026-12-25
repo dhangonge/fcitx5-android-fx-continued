@@ -20,22 +20,20 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.EditText
+import com.google.android.material.textfield.TextInputEditText as EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
+import com.google.android.material.appbar.MaterialToolbar
 import androidx.activity.result.ActivityResultLauncher
 import androidx.core.text.HtmlCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -79,7 +77,11 @@ import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.serializable
 import splitties.dimensions.dp
-import splitties.resources.styledColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
+import com.google.android.material.button.MaterialButton
 import splitties.views.backgroundColor
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.matchParent
@@ -89,17 +91,17 @@ import java.io.File
 class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
 
     private val toolbar by lazy {
-        Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
+        MaterialToolbar(this).apply {
+            backgroundColor = settingsColor(android.R.attr.colorPrimary)
             elevation = dp(4f)
             setSubtitleTextAppearance(context, android.R.style.TextAppearance_Small)
-            setSubtitleTextColor(styledColor(android.R.attr.textColorSecondary))
+            setSubtitleTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
     }
 
     private val previewKeyboardContainer by lazy {
         FrameLayout(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorButtonNormal)
+            backgroundColor = settingsColor(android.R.attr.colorButtonNormal)
         }
     }
 
@@ -158,8 +160,10 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     }
 
     private val addLayoutButton by lazy {
-        TextView(this).apply {
+        MaterialButton(this).apply {
             text = "+"
+            isAllCaps = false
+            contentDescription = getString(R.string.text_keyboard_layout_add_layout)
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setPadding(dp(12), dp(4), dp(12), dp(4))
@@ -174,8 +178,10 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     }
 
     private val deleteLayoutButton by lazy {
-        TextView(this).apply {
+        MaterialButton(this).apply {
             text = "🗑"
+            isAllCaps = false
+            contentDescription = getString(R.string.delete)
             textSize = 14f
             setPadding(dp(12), dp(4), dp(12), dp(4))
             minWidth = dp(40)
@@ -184,21 +190,19 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         }
     }
 
+    private val editorContent by lazy {
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(previewKeyboardContainer, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(listContainer, LinearLayout.LayoutParams(matchParent, 0).apply { weight = 1f })
+        }
+    }
+
     private val ui by lazy {
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(
-                toolbar,
-                LinearLayout.LayoutParams(matchParent, wrapContent)
-            )
-            addView(
-                previewKeyboardContainer,
-                LinearLayout.LayoutParams(matchParent, wrapContent)
-            )
-            addView(
-                listContainer,
-                LinearLayout.LayoutParams(matchParent, 0).apply { weight = 1f }
-            )
+            addView(toolbar, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(editorContent, LinearLayout.LayoutParams(matchParent, 0).apply { weight = 1f })
         }
     }
 
@@ -462,19 +466,11 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(ui)
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        bindSettingsToolbar(toolbar, editorContent)
         supportActionBar?.setTitle(R.string.edit_text_keyboard_layout)
-
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
 
         // 初始化子模式管理器（必须在 loadState 之前）
         subModeManager = SubModeManager(fcitxConnection, allImesFromJson, dataManager.entries)
@@ -602,7 +598,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             finish()
             return
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_discard_changes_title)
             .setMessage(R.string.text_keyboard_layout_discard_changes_message)
             .setPositiveButton(R.string.text_keyboard_layout_discard_changes_positive) { _, _ ->
@@ -1098,7 +1094,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         }
         
         // Submode layout doesn't exist - show confirmation dialog
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(getString(R.string.text_keyboard_layout_add_submode))
             .setMessage(getString(R.string.text_keyboard_layout_add_submode_confirm, currentSubModeLabel))
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -1139,7 +1135,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             layoutName
         }
 
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.delete)
             .setMessage(getString(R.string.text_keyboard_layout_delete_layout_confirm, displayName))
             .setPositiveButton(R.string.delete) { _, _ ->
@@ -1228,7 +1224,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     private fun confirmDeleteSubModeLayout(layoutName: String, subModeLabel: String) {
         val actualLabel = subModeManager.nameToIdMap[subModeLabel] ?: subModeLabel
         val actualKey = "$layoutName:$actualLabel"
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.delete)
             .setMessage(getString(R.string.text_keyboard_layout_delete_submode_layout_confirm, subModeLabel))
             .setPositiveButton(R.string.delete) { _, _ ->
@@ -1254,7 +1250,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
      * Confirm and delete the base layout.
      */
     private fun confirmDeleteBaseLayout(layoutName: String) {
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.delete)
             .setMessage(getString(R.string.text_keyboard_layout_delete_layout_confirm, layoutName))
             .setPositiveButton(R.string.delete) { _, _ ->
@@ -1358,7 +1354,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             // Add divider between spinner and content
             val divider = View(this).apply {
                 setBackgroundColor(
-                    runCatching { styledColor(android.R.attr.colorControlNormal) }
+                    runCatching { settingsColor(android.R.attr.colorControlNormal) }
                         .getOrDefault(0x33000000)
                 )
                 alpha = 0.35f
@@ -1485,7 +1481,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 ) {
                     super.onSelectedChanged(viewHolder, actionState)
                     if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder is KeyboardLayoutAdapter.RowViewHolder) {
-                        viewHolder.itemView.backgroundColor = this@TextKeyboardLayoutEditorActivity.styledColor(android.R.attr.colorControlHighlight)
+                        viewHolder.itemView.backgroundColor = this@TextKeyboardLayoutEditorActivity.settingsColor(android.R.attr.colorControlHighlight)
                     }
                 }
 
@@ -1588,7 +1584,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteAuxBarKey(keyIndex: Int) {
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(R.string.delete)
             .setMessage(R.string.text_keyboard_layout_aux_bar_keys_delete_confirm)
             .setPositiveButton(R.string.delete) { _, _ ->
@@ -1648,7 +1644,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteRow(rowIndex: Int) {
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(R.string.delete)
             .setMessage(getString(R.string.text_keyboard_layout_delete_row_confirm, rowIndex + 1))
             .setPositiveButton(R.string.delete) { _, _ ->
@@ -1724,7 +1720,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         val nameLabel = TextView(this).apply {
             text = getString(R.string.text_keyboard_layout_layout_name)
             textSize = 13f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
 
         val nameEdit = EditText(this).apply {
@@ -1757,7 +1753,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             val imeLabel = TextView(this).apply {
                 text = getString(R.string.text_keyboard_layout_select_input_method_to_add)
                 textSize = 12f
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
+                setTextColor(settingsColor(android.R.attr.textColorSecondary))
                 setPadding(0, dp(8), 0, dp(4))
             }
 
@@ -1776,7 +1772,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             val noImeHint = TextView(this).apply {
                 text = getString(R.string.text_keyboard_layout_no_additional_input_methods)
                 textSize = 12f
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
+                setTextColor(settingsColor(android.R.attr.textColorSecondary))
                 setPadding(0, dp(8), 0, dp(4))
             }
             container.addView(noImeHint)
@@ -1786,7 +1782,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             text = getString(R.string.text_keyboard_layout_copy_from)
             textSize = 13f
             setPadding(0, dp(10), 0, 0)
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
 
         container.addView(copyFromLabel)
@@ -1841,9 +1837,9 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             }
         }
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(if (originalLayoutName == null) R.string.text_keyboard_layout_add_layout else R.string.edit)
-            .setView(container)
+            .setView(ScrollView(this).apply { addView(container) })
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -1980,7 +1976,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         // 验证数据
         val validationErrors = dataManager.validateEntries()
         if (validationErrors.isNotEmpty()) {
-            AlertDialog.Builder(this)
+            settingsDialogBuilder()
                 .setTitle(R.string.text_keyboard_layout_validation_error)
                 .setMessage(validationErrors.joinToString("\n\n"))
                 .setPositiveButton(android.R.string.ok, null)
@@ -2006,7 +2002,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             return true
         } else {
             // 显示详细错误信息
-            AlertDialog.Builder(this)
+            settingsDialogBuilder()
                 .setTitle(R.string.text_keyboard_layout_validation_error)
                 .setMessage(getString(R.string.text_keyboard_layout_save_failed))
                 .setPositiveButton(android.R.string.ok, null)
@@ -2145,14 +2141,14 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         val helper = TextView(this).apply {
             text = getString(R.string.text_keyboard_layout_layout_height_percent_helper)
             textSize = DIALOG_LABEL_TEXT_SIZE_SP
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
             setPadding(0, dp(10), 0, 0)
         }
         container.addView(helper)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(getString(R.string.text_keyboard_layout_layout_height_override_title, layoutName))
-            .setView(container)
+            .setView(ScrollView(this).apply { addView(container) })
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -2257,7 +2253,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         val keysEmpty = TextView(this).apply {
             text = getString(R.string.text_keyboard_layout_aux_bar_keys_empty)
             textSize = 13f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
         auxBarDialogKeysRv = keysRv
         auxBarDialogKeysEmptyHint = keysEmpty
@@ -2296,7 +2292,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             addView(container, ViewGroup.LayoutParams(matchParent, wrapContent))
         }
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(getString(R.string.text_keyboard_layout_aux_bar_title, layoutName))
             .setView(scrollView)
             .setPositiveButton(android.R.string.ok, null)
@@ -2367,7 +2363,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     }
 
     private fun confirmSwitchLayoutFile() {
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_discard_changes_title)
             .setMessage(R.string.text_keyboard_layout_switch_file_discard_message)
             .setPositiveButton(R.string.text_keyboard_layout_discard_changes_positive) { _, _ ->
@@ -2384,7 +2380,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             .sortedWith(compareBy({ it != UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE }, { it }))
         val labels = sortedProfiles.map { displayProfile(it) }.toTypedArray()
         val selected = sortedProfiles.indexOf(currentLayoutProfile).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_file_switch)
             .setSingleChoiceItems(labels, selected) { dialog, which ->
                 val target = sortedProfiles.getOrNull(which) ?: return@setSingleChoiceItems
@@ -2402,7 +2398,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         val file = layoutFile
         val label = displayProfile(profile)
         if (hasChanges()) {
-            AlertDialog.Builder(this)
+            settingsDialogBuilder()
                 .setTitle(R.string.text_keyboard_layout_discard_changes_title)
                 .setMessage(R.string.text_keyboard_layout_delete_file_discard_message)
                 .setPositiveButton(R.string.text_keyboard_layout_discard_changes_positive) { _, _ ->
@@ -2421,7 +2417,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             showToast(getString(R.string.text_keyboard_layout_file_delete_failed))
             return
         }
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_file_delete)
             .setMessage(getString(R.string.text_keyboard_layout_file_delete_confirm, label))
             .setPositiveButton(R.string.ok) { _, _ ->
@@ -2485,7 +2481,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         val nameLabel = TextView(this).apply {
             text = getString(R.string.text_keyboard_layout_file_name)
             textSize = DIALOG_LABEL_TEXT_SIZE_SP
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
         val nameEdit = EditText(this).apply {
             hint = getString(R.string.text_keyboard_layout_file_name_hint)
@@ -2495,9 +2491,9 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         container.addView(nameLabel)
         container.addView(nameEdit)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_file_rename)
-            .setView(container)
+            .setView(ScrollView(this).apply { addView(container) })
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -2582,7 +2578,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     }
 
     private fun confirmCreateLayoutFile() {
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_discard_changes_title)
             .setMessage(R.string.text_keyboard_layout_create_file_discard_message)
             .setPositiveButton(R.string.text_keyboard_layout_discard_changes_positive) { _, _ ->
@@ -2610,7 +2606,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         val nameLabel = TextView(this).apply {
             text = getString(R.string.text_keyboard_layout_file_name)
             textSize = DIALOG_LABEL_TEXT_SIZE_SP
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
         val nameEdit = EditText(this).apply {
             hint = getString(R.string.text_keyboard_layout_file_name_hint)
@@ -2623,9 +2619,9 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         container.addView(nameEdit)
         container.addView(copySwitch)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_file_create)
-            .setView(container)
+            .setView(ScrollView(this).apply { addView(container) })
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -2785,7 +2781,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             onReady()
             return
         }
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_discard_changes_title)
             .setMessage(R.string.text_keyboard_layout_import_unsaved_changes_message)
             .setPositiveButton(R.string.text_keyboard_layout_import_save_and_continue) { _, _ ->
@@ -2824,7 +2820,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         }
         val message = HtmlCompat.fromHtml(messageRaw, HtmlCompat.FROM_HTML_MODE_LEGACY)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(if (imeEnabled) R.string.select_ime else R.string.enable_ime)
             .setMessage(message)
             .setPositiveButton(if (imeEnabled) R.string.select_ime else R.string.enable_ime) { _, _ ->
@@ -3083,7 +3079,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
             val existingProfiles = UserConfigFiles.listTextKeyboardLayoutProfiles().toSet()
             val willCreateProfile = importedProfile != null && importedProfile !in existingProfiles
 
-            AlertDialog.Builder(this)
+            settingsDialogBuilder()
                 .setTitle(R.string.text_keyboard_layout_qr_import_confirm_title)
                 .setMessage(
                     getString(
@@ -3194,11 +3190,11 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 chip.text = "+"
                 chip.setTypeface(null, android.graphics.Typeface.BOLD)
                 chip.background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(activity.styledColor(android.R.attr.colorPrimary))
-                    setStroke(activity.dp(1), activity.styledColor(android.R.attr.colorControlNormal))
+                    setColor(activity.settingsColor(android.R.attr.colorPrimary))
+                    setStroke(activity.dp(1), activity.settingsColor(android.R.attr.colorControlNormal))
                     cornerRadius = activity.dp(4).toFloat()
                 }
-                chip.setTextColor(activity.styledColor(android.R.attr.textColorPrimary))
+                chip.setTextColor(activity.settingsColor(android.R.attr.textColorPrimary))
                 chip.setOnClickListener { listener.onAddKeyClick() }
                 chip.setOnLongClickListener(null)
             } else {
@@ -3209,17 +3205,17 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 chip.setTypeface(null, android.graphics.Typeface.NORMAL)
                 chip.background = android.graphics.drawable.GradientDrawable().apply {
                     if (isMacroKey) {
-                        setColor(activity.styledColor(android.R.attr.colorAccent))
-                        setStroke(activity.dp(2), activity.styledColor(android.R.attr.colorControlHighlight))
+                        setColor(activity.settingsColor(android.R.attr.colorAccent))
+                        setStroke(activity.dp(2), activity.settingsColor(android.R.attr.colorControlHighlight))
                     } else {
-                        setColor(activity.styledColor(android.R.attr.colorButtonNormal))
-                        setStroke(activity.dp(1), activity.styledColor(android.R.attr.colorControlNormal))
+                        setColor(activity.settingsColor(android.R.attr.colorButtonNormal))
+                        setStroke(activity.dp(1), activity.settingsColor(android.R.attr.colorControlNormal))
                     }
                     cornerRadius = activity.dp(4).toFloat()
                 }
                 chip.setTextColor(
-                    if (isMacroKey) activity.styledColor(android.R.attr.textColorPrimaryInverse)
-                    else activity.styledColor(android.R.attr.textColorPrimary)
+                    if (isMacroKey) activity.settingsColor(android.R.attr.textColorPrimaryInverse)
+                    else activity.settingsColor(android.R.attr.textColorPrimary)
                 )
                 chip.setOnClickListener { listener.onKeyClick(position) }
                 chip.setOnLongClickListener {

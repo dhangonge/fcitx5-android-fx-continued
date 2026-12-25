@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: LGPL-2.1-or-later
+    SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <string name="settings_m3_title">設定</string>
+    <string name="settings_m3_navigate_back">返回</string>
+
+    <string name="settings_entry_input">輸入法與詞庫</string>
+    <string name="settings_summary_input">語言、詞庫與短語</string>
+    <string name="settings_entry_layout">鍵盤配置</string>
+    <string name="settings_summary_layout">尺寸、分離鍵盤與配置編輯</string>
+    <string name="settings_entry_keys">按鍵與手勢</string>
+    <string name="settings_summary_keys">點按、長按、滑動與彈出字元</string>
+    <string name="settings_entry_candidates">候選與聯想</string>
+    <string name="settings_summary_candidates">鍵盤候選列與獨立候選視窗</string>
+    <string name="settings_entry_voice">語音輸入</string>
+    <string name="settings_summary_voice">語音按鈕、慣用服務與模型管理</string>
+    <string name="settings_entry_theme">主題</string>
+    <string name="settings_summary_theme">預覽、配色與鍵盤外觀</string>
+    <string name="settings_entry_icons">圖示與字型</string>
+    <string name="settings_summary_icons">圖示主題與字型設定</string>
+    <string name="settings_entry_feedback">聲音與震動</string>
+    <string name="settings_summary_feedback">按鍵音與觸覺回饋</string>
+    <string name="settings_entry_toolbar">工具列</string>
+    <string name="settings_summary_toolbar">按鈕、自動填入與數字列</string>
+    <string name="settings_entry_clipboard">剪貼簿與同步</string>
+    <string name="settings_summary_clipboard">歷史記錄、提示與遠端同步</string>
+    <string name="settings_entry_symbols">表情和符號</string>
+    <string name="settings_summary_symbols">表情相容性與預設膚色</string>
+    <string name="settings_entry_backup">備份與還原</string>
+    <string name="settings_summary_backup">瀏覽、匯出與匯入使用者資料</string>
+    <string name="settings_entry_addons">輸入引擎與元件</string>
+    <string name="settings_summary_addons">管理拼音、碼表、標點等 Fcitx 內部功能</string>
+    <string name="settings_entry_plugins">擴充外掛</string>
+    <string name="settings_summary_plugins">已安裝的擴充應用程式、載入狀態與相容設定</string>
+    <string name="settings_entry_advanced">進階與相容性</string>
+    <string name="settings_summary_advanced">Fcitx 全域選項與裝置相容</string>
+    <string name="settings_entry_about">關於與說明</string>
+    <string name="settings_summary_about">檢查更新、常見問題、版本與開源資訊</string>
+    <string name="settings_group_input">輸入與語言</string>
+    <string name="settings_group_appearance">外觀與回饋</string>
+    <string name="settings_group_tools">工具與資料</string>
+    <string name="settings_group_system">擴充與系統</string>
+    <string name="settings_check_update">檢查更新</string>
+    <string name="settings_candidates_keyboard">鍵盤候選列</string>
+    <string name="settings_candidates_window">獨立候選視窗</string>
+    <string name="settings_height_calculation">鍵盤高度計算方式</string>
+    <string name="settings_layout_size">尺寸與分離</string>
+    <string name="settings_layout_tools">配置與編輯工具</string>
+    <string name="settings_plugin_compatibility">外掛相容性</string>
+</resources>

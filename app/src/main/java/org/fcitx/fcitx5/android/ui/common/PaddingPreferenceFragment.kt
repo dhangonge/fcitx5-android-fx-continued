@@ -7,11 +7,53 @@ package org.fcitx.fcitx5.android.ui.common
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.view.View
+import androidx.navigation.fragment.findNavController
+import org.fcitx.fcitx5.android.ui.main.MainActivity
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsPreferenceDecoration
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsPreferenceHighlighter
+import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsFocusRequest
 import androidx.annotation.CallSuper
 import org.fcitx.fcitx5.android.ui.main.modified.MyPreferenceFragment
 import org.fcitx.fcitx5.android.utils.applyNavBarInsetsBottomPadding
 
 abstract class PaddingPreferenceFragment : MyPreferenceFragment() {
+    private var decoration: SettingsPreferenceDecoration? = null
+    private var highlighter: SettingsPreferenceHighlighter? = null
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        // Shared Preference fragments also live in legacy editors with isolated themes.
+        if (activity !is MainActivity) return
+        setDivider(null)
+        decoration = SettingsPreferenceDecoration(listView)
+        highlighter = SettingsPreferenceHighlighter(listView, decoration!!)
+        if (this is org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeSettingsFragment) {
+            parentFragmentManager.setFragmentResultListener(SettingsFocusRequest.STATE_KEY, viewLifecycleOwner) { _, bundle ->
+                @Suppress("DEPRECATION")
+                val request = bundle.getParcelable<SettingsFocusRequest>(SettingsFocusRequest.STATE_KEY)
+                request?.let { highlighter?.focus(it) }
+            }
+        } else {
+            findNavController().currentBackStackEntry?.savedStateHandle
+                ?.getLiveData<SettingsFocusRequest>(SettingsFocusRequest.STATE_KEY)
+                ?.observe(viewLifecycleOwner) { request ->
+                    if (request != null) {
+                        findNavController().currentBackStackEntry?.savedStateHandle
+                            ?.remove<SettingsFocusRequest>(SettingsFocusRequest.STATE_KEY)
+                        highlighter?.focus(request)
+                    }
+                }
+        }
+    }
+
+    override fun onDestroyView() {
+        highlighter?.close()
+        highlighter = null
+        decoration?.close()
+        decoration = null
+        super.onDestroyView()
+    }
 
     @CallSuper
     override fun onCreateView(
@@ -19,6 +61,7 @@ abstract class PaddingPreferenceFragment : MyPreferenceFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ) = super.onCreateView(inflater, container, savedInstanceState).apply {
+        listView.isNestedScrollingEnabled = true
         listView.applyNavBarInsetsBottomPadding()
     }
 }

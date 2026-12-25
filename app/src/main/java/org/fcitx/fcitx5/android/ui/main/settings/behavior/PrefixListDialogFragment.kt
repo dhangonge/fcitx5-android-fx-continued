@@ -9,7 +9,8 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.widget.EditText
 import android.widget.LinearLayout
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import splitties.dimensions.dp
 import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.DialogFragment
 import org.fcitx.fcitx5.android.R
@@ -32,7 +33,7 @@ class PrefixListDialogFragment : DialogFragment() {
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 0)
+            setPadding(dp(24), dp(12), dp(24), 0)
             addView(editText)
         }
 
@@ -40,7 +41,7 @@ class PrefixListDialogFragment : DialogFragment() {
             // Validate input
         }
 
-        return AlertDialog.Builder(context)
+        return MaterialAlertDialogBuilder(context)
             .setTitle(R.string.allowed_plugin_prefixes_dialog_title)
             .setMessage(R.string.allowed_plugin_prefixes_dialog_message)
             .setView(container)

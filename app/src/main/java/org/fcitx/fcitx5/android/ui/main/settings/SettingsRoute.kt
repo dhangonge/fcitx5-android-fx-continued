@@ -65,6 +65,12 @@ sealed class SettingsRoute : Parcelable {
     @Serializable
     data class AddonConfig(val name: String, val uniqueName: String) : SettingsRoute()
 
+    @Serializable
+    data class Section(val section: String) : SettingsRoute()
+
+    @Serializable
+    data object Backup : SettingsRoute()
+
     /* ========== Android ========== */
 
     @Serializable
@@ -229,6 +235,10 @@ sealed class SettingsRoute : Parcelable {
 
             /* ========== Android ========== */
 
+            fragment<org.fcitx.fcitx5.android.ui.main.settings.behavior.SettingsSectionFragment, Section>()
+            fragment<org.fcitx.fcitx5.android.ui.main.settings.behavior.BackupSettingsFragment, Backup> {
+                label = ctx.getString(R.string.settings_entry_backup)
+            }
             fragment<ThemeFragment, Theme> {
                 label = ctx.getString(R.string.theme)
             }

@@ -22,14 +22,11 @@ import android.widget.Toast
 import android.text.Editable
 import android.text.TextWatcher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SwitchCompat
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.appbar.MaterialToolbar
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import kotlinx.serialization.json.JsonObject
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.SystemColorResourceId
@@ -41,7 +38,10 @@ import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeColorEditorActivity
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.serializable
 import splitties.dimensions.dp
-import splitties.resources.styledColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
 import splitties.views.backgroundColor
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.wrapContent
@@ -68,11 +68,11 @@ class KeyEditorActivity : AppCompatActivity() {
     )
 
     private val toolbar by lazy {
-        Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
+        MaterialToolbar(this).apply {
+            backgroundColor = settingsColor(android.R.attr.colorPrimary)
             elevation = dp(4f)
             setSubtitleTextAppearance(context, android.R.style.TextAppearance_Small)
-            setSubtitleTextColor(styledColor(android.R.attr.textColorSecondary))
+            setSubtitleTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
     }
 
@@ -255,21 +255,13 @@ class KeyEditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(rootView)
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        bindSettingsToolbar(toolbar, scrollView)
 
         readIntentExtras()
         baselineKeySnapshot = snapshotOf(keyData)
-
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
 
         buildForm()
     }
@@ -841,8 +833,8 @@ class KeyEditorActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(styledColor(android.R.attr.colorButtonNormal))
-                setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                setColor(settingsColor(android.R.attr.colorButtonNormal))
+                setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                 cornerRadius = dp(4).toFloat()
             }
             setOnClickListener { openComposeOverrideEditor() }
@@ -859,7 +851,7 @@ class KeyEditorActivity : AppCompatActivity() {
         val statusView = TextView(this).apply {
             text = buildComposeOverrideStatusPreview()
             textSize = 12f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
             setPadding(dp(8), dp(2), dp(8), dp(8))
         }
         fieldsContainer.addView(
@@ -888,12 +880,12 @@ class KeyEditorActivity : AppCompatActivity() {
         val label = TextView(this).apply {
             text = getString(R.string.text_keyboard_layout_compose_override_follow_base_key_colors)
             textSize = 13f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 weight = 1f
             }
         }
-        val switchView = SwitchCompat(this).apply {
+        val switchView = MaterialSwitch(this).apply {
             isChecked = independentColor
             setOnCheckedChangeListener { _, isChecked ->
                 persistCurrentDraft()
@@ -974,7 +966,7 @@ class KeyEditorActivity : AppCompatActivity() {
                     TextView(this@KeyEditorActivity).apply {
                         text = title
                         textSize = 13f
-                        setTextColor(styledColor(android.R.attr.textColorSecondary))
+                        setTextColor(settingsColor(android.R.attr.textColorSecondary))
                     },
                     LinearLayout.LayoutParams(dp(96), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                         rightMargin = dp(8)
@@ -990,7 +982,7 @@ class KeyEditorActivity : AppCompatActivity() {
                             TextView(this@KeyEditorActivity).apply {
                                 text = modeText
                                 textSize = 13f
-                                setTextColor(styledColor(android.R.attr.textColorPrimary))
+                                setTextColor(settingsColor(android.R.attr.textColorPrimary))
                             },
                             LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1051,7 +1043,7 @@ class KeyEditorActivity : AppCompatActivity() {
             options += getString(R.string.text_keyboard_layout_key_color_mode_monet_pick)
             actions += { openMonetColorPicker(field) }
         }
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(field.labelRes)
             .setItems(options.toTypedArray()) { _, which ->
                 actions.getOrNull(which)?.invoke()
@@ -1069,7 +1061,7 @@ class KeyEditorActivity : AppCompatActivity() {
             ?.removePrefix(THEME_COLOR_REF_PREFIX)
         val checkedIndex = availableTokens.indexOfFirst { it.token == currentToken }
 
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.text_keyboard_layout_key_color_mode_theme_key_pick)
             .setSingleChoiceItems(
                 ThemeColorTokenPreviewAdapter(this, availableTokens, theme),
@@ -1196,7 +1188,7 @@ class KeyEditorActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(context.dp(20), context.dp(20))
                 }
                 val nameText = TextView(context).apply {
-                    setTextColor(context.styledColor(android.R.attr.textColorPrimary))
+                    setTextColor(context.settingsColor(android.R.attr.textColorPrimary))
                     textSize = 14f
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1461,18 +1453,11 @@ class KeyEditorActivity : AppCompatActivity() {
         previewText: String,
         onClick: () -> Unit
     ): List<android.view.View> {
-        val button = TextView(this).apply {
+        val button = MaterialButton(this).apply {
             text = title
+            isAllCaps = false
             textSize = 14f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER
             minWidth = dp(120)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(styledColor(android.R.attr.colorButtonNormal))
-                setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
-                cornerRadius = dp(4).toFloat()
-            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1486,7 +1471,7 @@ class KeyEditorActivity : AppCompatActivity() {
         val preview = TextView(this).apply {
             text = previewText
             textSize = 12f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
             setPadding(dp(8), dp(8), dp(8), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1621,7 +1606,7 @@ class KeyEditorActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete() {
-        AlertDialog.Builder(this)
+        settingsDialogBuilder()
             .setTitle(R.string.delete)
             .setMessage(R.string.text_keyboard_layout_delete_key_confirm)
             .setPositiveButton(R.string.delete) { _, _ ->

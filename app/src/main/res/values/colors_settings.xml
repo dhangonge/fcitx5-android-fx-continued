@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: LGPL-2.1-or-later
+    SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <color name="settings_primary">#465D91</color>
+    <color name="settings_on_primary">#FFFFFF</color>
+    <color name="settings_primary_container">#D9E2FF</color>
+    <color name="settings_on_primary_container">#001A43</color>
+    <color name="settings_secondary">#575E71</color>
+    <color name="settings_on_secondary">#FFFFFF</color>
+    <color name="settings_secondary_container">#DBE2F9</color>
+    <color name="settings_on_secondary_container">#141B2C</color>
+    <color name="settings_tertiary">#715573</color>
+    <color name="settings_on_tertiary">#FFFFFF</color>
+    <color name="settings_tertiary_container">#FBD7FC</color>
+    <color name="settings_on_tertiary_container">#29132D</color>
+    <color name="settings_error">#BA1A1A</color>
+    <color name="settings_on_error">#FFFFFF</color>
+    <color name="settings_error_container">#FFDAD6</color>
+    <color name="settings_on_error_container">#410002</color>
+    <color name="settings_surface">#FAF8FF</color>
+    <color name="settings_on_surface">#1A1B20</color>
+    <color name="settings_surface_variant">#E1E2EC</color>
+    <color name="settings_on_surface_variant">#44464F</color>
+    <color name="settings_outline">#747780</color>
+    <color name="settings_outline_variant">#C5C6D0</color>
+    <color name="settings_surface_dim">#DAD9E0</color>
+    <color name="settings_surface_bright">#FAF8FF</color>
+    <color name="settings_surface_container_lowest">#FFFFFF</color>
+    <color name="settings_surface_container_low">#F4F3FA</color>
+    <color name="settings_surface_container">#EEEDF4</color>
+    <color name="settings_surface_container_high">#E8E7EE</color>
+    <color name="settings_surface_container_highest">#E2E2E9</color>
+    <color name="settings_inverse_surface">#2F3036</color>
+    <color name="settings_inverse_on_surface">#F1F0F7</color>
+    <color name="settings_inverse_primary">#AFC6FF</color>
+    <color name="settings_log_fatal">#B00020</color>
+    <color name="settings_log_error">#BA1A1A</color>
+    <color name="settings_log_warning">#805600</color>
+    <color name="settings_log_info">#175A99</color>
+    <color name="settings_log_debug">#595B64</color>
+    <color name="settings_log_verbose">#595B64</color>
+</resources>

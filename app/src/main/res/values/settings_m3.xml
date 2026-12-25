@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: LGPL-2.1-or-later
+    SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <string name="settings_m3_title">Settings</string>
+    <string name="settings_m3_navigate_back">Navigate back</string>
+
+    <string name="settings_entry_input">Input methods and dictionaries</string>
+    <string name="settings_summary_input">Languages, dictionaries and phrases</string>
+    <string name="settings_entry_layout">Keyboard layout</string>
+    <string name="settings_summary_layout">Size, split keyboard and layout editors</string>
+    <string name="settings_entry_keys">Keys and gestures</string>
+    <string name="settings_summary_keys">Press, hold, swipe and popup characters</string>
+    <string name="settings_entry_candidates">Candidates and suggestions</string>
+    <string name="settings_summary_candidates">Keyboard candidates and independent window</string>
+    <string name="settings_entry_voice">Voice input</string>
+    <string name="settings_summary_voice">Voice button, preferred service and models</string>
+    <string name="settings_entry_theme">Theme</string>
+    <string name="settings_summary_theme">Preview, colors and keyboard appearance</string>
+    <string name="settings_entry_icons">Icons and fonts</string>
+    <string name="settings_summary_icons">Icon themes and font customization</string>
+    <string name="settings_entry_feedback">Sound and vibration</string>
+    <string name="settings_summary_feedback">Key sounds and haptic feedback</string>
+    <string name="settings_entry_toolbar">Toolbar</string>
+    <string name="settings_summary_toolbar">Buttons, autofill and number row</string>
+    <string name="settings_entry_clipboard">Clipboard and sync</string>
+    <string name="settings_summary_clipboard">History, suggestions and remote sync</string>
+    <string name="settings_entry_symbols">Emoji and symbols</string>
+    <string name="settings_summary_symbols">Emoji compatibility and skin tone</string>
+    <string name="settings_entry_backup">Backup and restore</string>
+    <string name="settings_summary_backup">Browse, export and import user data</string>
+    <string name="settings_entry_addons">Input engines and components</string>
+    <string name="settings_summary_addons">Manage Fcitx features such as Pinyin, tables and punctuation</string>
+    <string name="settings_entry_plugins">Extension plugins</string>
+    <string name="settings_summary_plugins">Installed extension apps, load status and compatibility</string>
+    <string name="settings_entry_advanced">Advanced and compatibility</string>
+    <string name="settings_summary_advanced">Fcitx global options and device workarounds</string>
+    <string name="settings_entry_about">About and help</string>
+    <string name="settings_summary_about">Updates, FAQ, version and open source</string>
+    <string name="settings_group_input">Input and language</string>
+    <string name="settings_group_appearance">Appearance and feedback</string>
+    <string name="settings_group_tools">Tools and data</string>
+    <string name="settings_group_system">Extensions and system</string>
+    <string name="settings_check_update">Check for updates</string>
+    <string name="settings_candidates_keyboard">Keyboard candidate bar</string>
+    <string name="settings_candidates_window">Independent candidate window</string>
+    <string name="settings_height_calculation">Keyboard height calculation</string>
+    <string name="settings_layout_size">Size and split keyboard</string>
+    <string name="settings_layout_tools">Layout and editing tools</string>
+    <string name="settings_plugin_compatibility">Plugin compatibility</string>
+</resources>

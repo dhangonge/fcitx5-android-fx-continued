@@ -5,7 +5,10 @@
 package org.fcitx.fcitx5.android.ui.common
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
+import android.content.res.ColorStateList
+import android.view.Gravity
+import org.fcitx.fcitx5.android.ui.main.settings.design.isMainSettingsHost
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +23,7 @@ import androidx.core.view.doOnAttach
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.widget.addTextChangedListener
+import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.ItemTouchHelper
 import arrow.core.identity
 import com.google.android.material.behavior.HideViewOnScrollBehavior
@@ -47,6 +51,7 @@ import splitties.views.dsl.core.editText
 import splitties.views.dsl.core.margin
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.view
+import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.wrapContent
 import splitties.views.dsl.recyclerview.recyclerView
 import splitties.views.gravityEndBottom
@@ -71,11 +76,18 @@ abstract class BaseDynamicListUi<T>(
         initSettingsButton
     ) {
 
+    private val materialSettings = ctx.isMainSettingsHost()
+
     protected var shouldShowFab = false
 
     protected val fab = view(::FloatingActionButton) {
+        if (materialSettings) {
+            backgroundTintList = ColorStateList.valueOf(styledColor(com.google.android.material.R.attr.colorPrimaryContainer))
+            imageTintList = ColorStateList.valueOf(styledColor(com.google.android.material.R.attr.colorOnPrimaryContainer))
+            contentDescription = ctx.getString(R.string.add)
+        }
         imageDrawable = drawable(R.drawable.ic_baseline_plus_24)!!.apply {
-            setTint(styledColor(android.R.attr.colorForegroundInverse))
+            setTint(styledColor(if (materialSettings) com.google.android.material.R.attr.colorOnPrimaryContainer else android.R.attr.colorForegroundInverse))
         }
     }
 
@@ -176,10 +188,30 @@ abstract class BaseDynamicListUi<T>(
                 suspendUndo = false
             }
         }
+        if (materialSettings) {
+            snackbar.setBackgroundTint(ctx.styledColor(com.google.android.material.R.attr.colorSurfaceInverse))
+            snackbar.setTextColor(ctx.styledColor(com.google.android.material.R.attr.colorOnSurfaceInverse))
+            snackbar.setActionTextColor(ctx.styledColor(com.google.android.material.R.attr.colorPrimaryInverse))
+        }
         snackbar.show()
     }
 
+    private val emptyView by lazy {
+        textView {
+            setText(R.string.none)
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(32), dp(24), dp(32))
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
+            setTextColor(styledColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+        }
+    }
+
+    private fun updateEmptyState() {
+        if (materialSettings) emptyView.isVisible = entries.isEmpty()
+    }
+
     open fun updateFAB() {
+        updateEmptyState()
         when (mode) {
             is Mode.ChooseOne -> {
                 val candidatesSource = mode.candidatesSource(this)
@@ -191,7 +223,7 @@ abstract class BaseDynamicListUi<T>(
                     fab.show()
                     fab.setOnClickListener {
                         val items = candidatesSource.map { showEntry(it) }.toTypedArray()
-                        AlertDialog.Builder(ctx)
+                        ctx.settingsDialogBuilder()
                             .setTitle(R.string.add)
                             .setItems(items) { _, which -> addItem(item = candidatesSource[which]) }
                             .show()
@@ -251,7 +283,7 @@ abstract class BaseDynamicListUi<T>(
                 rightOfParent(dp(20))
             })
         }
-        AlertDialog.Builder(ctx)
+        ctx.settingsDialogBuilder()
             .setTitle(title)
             .setView(layout)
             .setPositiveButton(android.R.string.ok, null)
@@ -291,15 +323,27 @@ abstract class BaseDynamicListUi<T>(
         fab.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             bottomMargin = navBars.bottom + ctx.dp(16)
         }
-        recyclerView.bottomPadding = navBars.bottom
+        recyclerView.bottomPadding = navBars.bottom + if (materialSettings) ctx.dp(96) else 0
     }
 
     override val root = coordinatorLayout {
-        backgroundColor = styledColor(android.R.attr.colorBackground)
+        backgroundColor = styledColor(if (materialSettings) com.google.android.material.R.attr.colorSurface else android.R.attr.colorBackground)
         add(recyclerView, defaultLParams {
             height = matchParent
             width = matchParent
         })
+        if (materialSettings) {
+            updateEmptyState()
+            registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+                override fun onChanged() = updateEmptyState()
+                override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = updateEmptyState()
+                override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) = updateEmptyState()
+            })
+            recyclerView.setPadding(dp(16), dp(8), dp(16), dp(96))
+            add(emptyView, defaultLParams(matchParent, wrapContent) {
+                gravity = Gravity.CENTER
+            })
+        }
         add(fab, defaultLParams {
             gravity = gravityEndBottom
             margin = dp(16)

@@ -12,18 +12,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.EditText
+import com.google.android.material.textfield.TextInputEditText as EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
+import com.google.android.material.appbar.MaterialToolbar
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.R
@@ -34,7 +31,11 @@ import org.fcitx.fcitx5.android.utils.serializable
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.FlowLayout
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.adapter.SimpleDividerItemDecoration
 import splitties.dimensions.dp
-import splitties.resources.styledColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
+import com.google.android.material.button.MaterialButton
 import splitties.views.backgroundColor
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.wrapContent
@@ -58,8 +59,8 @@ class MacroEditorActivity : AppCompatActivity() {
     )
 
     private val toolbar by lazy {
-        Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
+        MaterialToolbar(this).apply {
+            backgroundColor = settingsColor(android.R.attr.colorPrimary)
             elevation = dp(4f)
         }
     }
@@ -73,13 +74,18 @@ class MacroEditorActivity : AppCompatActivity() {
     }
 
     private val addStepButton by lazy {
-        TextView(this).apply {
+        MaterialButton(this).apply {
             text = getString(R.string.macro_editor_add_step)
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            backgroundColor = styledColor(android.R.attr.colorButtonNormal)
+            isAllCaps = false
             setOnClickListener { addNewStep() }
+        }
+    }
+
+    private val contentContainer by lazy {
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(stepsRecyclerView)
+            addView(addStepButton)
         }
     }
 
@@ -631,16 +637,17 @@ class MacroEditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         
         container.addView(toolbar)
-        container.addView(stepsRecyclerView)
-        container.addView(addStepButton)
+        container.addView(contentContainer, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0
+        ).apply { weight = 1f })
         
         setContentView(container)
         
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        bindSettingsToolbar(toolbar, contentContainer)
         // Set title based on event type
         val eventType = intent.getStringExtra(EXTRA_EVENT_TYPE) ?: "Tap Event"
         supportActionBar?.title = getString(R.string.macro_editor_title, eventType)
@@ -678,13 +685,6 @@ class MacroEditorActivity : AppCompatActivity() {
         stepsRecyclerView.setPadding(0, 0, 0, dp(16))
         stepsRecyclerView.clipToPadding = false
 
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
     }
 
     /**
@@ -700,13 +700,13 @@ class MacroEditorActivity : AppCompatActivity() {
         val chipsContainer = FlowLayout(this).apply {
             setPadding(dp(12), dp(8), dp(12), dp(8))
         }
-        val primaryColor = styledColor(android.R.attr.colorPrimary)
-        val buttonColor = styledColor(android.R.attr.colorButtonNormal)
-        val borderColor = styledColor(android.R.attr.colorControlNormal)
+        val primaryColor = settingsColor(android.R.attr.colorPrimary)
+        val buttonColor = settingsColor(android.R.attr.colorButtonNormal)
+        val borderColor = settingsColor(android.R.attr.colorControlNormal)
         val scrollView = android.widget.ScrollView(this).apply {
             addView(chipsContainer)
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = settingsDialogBuilder()
             .setTitle(title)
             .setView(scrollView)
             .setNegativeButton(R.string.macro_editor_picker_cancel, null)
@@ -1208,7 +1208,7 @@ class MacroEditorActivity : AppCompatActivity() {
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 minWidth = dp(36)
                 setOnClickListener {
-                    AlertDialog.Builder(this@MacroEditorActivity)
+                    this@MacroEditorActivity.settingsDialogBuilder()
                         .setTitle(R.string.macro_editor_delete_step_title)
                         .setMessage(R.string.macro_editor_delete_step_message)
                         .setPositiveButton(R.string.macro_editor_delete) { _, _ ->
@@ -1257,7 +1257,7 @@ class MacroEditorActivity : AppCompatActivity() {
                     
                     if (willClearData) {
                         // Show confirmation dialog before clearing data
-                        AlertDialog.Builder(this@MacroEditorActivity)
+                        this@MacroEditorActivity.settingsDialogBuilder()
                             .setTitle(R.string.macro_editor_type_change_title)
                             .setMessage(R.string.macro_editor_type_change_message)
                             .setPositiveButton(R.string.macro_editor_confirm) { _, _ ->
@@ -1361,10 +1361,10 @@ class MacroEditorActivity : AppCompatActivity() {
 
                 // Chip color: shortcut modifier keys use gray, target key uses primary; edit uses button normal
                 val chipColor = when {
-                    isShortcutType && isModifier -> styledColor(android.R.attr.colorButtonNormal)
-                    isShortcutType && !isModifier -> styledColor(android.R.attr.colorPrimary)
-                    isEditType -> styledColor(android.R.attr.colorButtonNormal)
-                    else -> styledColor(android.R.attr.colorButtonNormal)
+                    isShortcutType && isModifier -> settingsColor(android.R.attr.colorButtonNormal)
+                    isShortcutType && !isModifier -> settingsColor(android.R.attr.colorPrimary)
+                    isEditType -> settingsColor(android.R.attr.colorButtonNormal)
+                    else -> settingsColor(android.R.attr.colorButtonNormal)
                 }
 
                 val keyChip = TextView(this@MacroEditorActivity).apply {
@@ -1379,7 +1379,7 @@ class MacroEditorActivity : AppCompatActivity() {
                     gravity = Gravity.CENTER
                     background = android.graphics.drawable.GradientDrawable().apply {
                         setColor(chipColor)
-                        setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                        setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                         cornerRadius = dp(4).toFloat()
                     }
                     layoutParams = ViewGroup.MarginLayoutParams(wrapContent, wrapContent).apply {
@@ -1435,8 +1435,8 @@ class MacroEditorActivity : AppCompatActivity() {
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                     gravity = Gravity.CENTER
                     background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(styledColor(android.R.attr.colorPrimary))
-                        setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                        setColor(settingsColor(android.R.attr.colorPrimary))
+                        setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                         cornerRadius = dp(4).toFloat()
                     }
                     layoutParams = ViewGroup.MarginLayoutParams(wrapContent, wrapContent).apply {
@@ -1471,8 +1471,8 @@ class MacroEditorActivity : AppCompatActivity() {
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                     gravity = Gravity.CENTER
                     background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(styledColor(android.R.attr.colorPrimary))
-                        setStroke(dp(1), styledColor(android.R.attr.colorControlNormal))
+                        setColor(settingsColor(android.R.attr.colorPrimary))
+                        setStroke(dp(1), settingsColor(android.R.attr.colorControlNormal))
                         cornerRadius = dp(4).toFloat()
                     }
                     layoutParams = ViewGroup.MarginLayoutParams(wrapContent, wrapContent).apply {
@@ -1527,7 +1527,7 @@ class MacroEditorActivity : AppCompatActivity() {
                 getString(R.string.macro_editor_action_undo),
                 getString(R.string.macro_editor_action_redo)
             )
-            AlertDialog.Builder(this@MacroEditorActivity)
+            this@MacroEditorActivity.settingsDialogBuilder()
                 .setTitle(R.string.macro_editor_picker_title)
                 .setItems(actionLabels) { _, which ->
                     onSelect(actions[which])
@@ -1611,7 +1611,7 @@ class MacroEditorActivity : AppCompatActivity() {
                 getString(R.string.split_keyboard_calibration_title),
                 getString(R.string.web_editor_bridge_title)
             )
-            AlertDialog.Builder(this@MacroEditorActivity)
+            this@MacroEditorActivity.settingsDialogBuilder()
                 .setTitle(R.string.macro_editor_app_picker_title)
                 .setItems(actionLabels) { _, which ->
                     onSelect(actionIds[which])
@@ -1703,9 +1703,9 @@ class MacroEditorActivity : AppCompatActivity() {
             } else {
                 keysList.map { ANDROID_KEY_NAMES[it] ?: it }
             }
-            val primaryColor = styledColor(android.R.attr.colorPrimary)
-            val buttonColor = styledColor(android.R.attr.colorButtonNormal)
-            val borderColor = styledColor(android.R.attr.colorControlNormal)
+            val primaryColor = settingsColor(android.R.attr.colorPrimary)
+            val buttonColor = settingsColor(android.R.attr.colorButtonNormal)
+            val borderColor = settingsColor(android.R.attr.colorControlNormal)
 
             var highlightIndex = keysList.indexOfFirst { it.equals(key.code, ignoreCase = true) }
                 .takeIf { it >= 0 } ?: -1
@@ -1748,7 +1748,7 @@ class MacroEditorActivity : AppCompatActivity() {
             }
             dialogView.addView(scrollView)
 
-            val dialog = AlertDialog.Builder(this@MacroEditorActivity)
+            val dialog = this@MacroEditorActivity.settingsDialogBuilder()
                 .setTitle(R.string.macro_editor_edit_key_title)
                 .setView(dialogView)
                 .setPositiveButton(R.string.macro_editor_confirm) { _, _ ->
@@ -1823,7 +1823,7 @@ class MacroEditorActivity : AppCompatActivity() {
                 Toast.makeText(this@MacroEditorActivity, R.string.macro_editor_layer_target_empty, Toast.LENGTH_SHORT).show()
                 return
             }
-            AlertDialog.Builder(this@MacroEditorActivity)
+            this@MacroEditorActivity.settingsDialogBuilder()
                 .setTitle(R.string.macro_editor_layer_target_picker_title)
                 .setItems(targets.toTypedArray()) { _, which ->
                     onSelect(targets[which])
@@ -1872,7 +1872,7 @@ class MacroEditorActivity : AppCompatActivity() {
                 getString(R.string.macro_editor_step_type_osl),
                 getString(R.string.macro_editor_step_type_back)
             )
-            AlertDialog.Builder(this@MacroEditorActivity)
+            this@MacroEditorActivity.settingsDialogBuilder()
                 .setTitle(R.string.macro_editor_layer_mode_picker_title)
                 .setItems(labels) { _, which ->
                     onSelect(modes[which])

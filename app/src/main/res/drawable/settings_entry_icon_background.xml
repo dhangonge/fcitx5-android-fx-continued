@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later
+     SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="?attr/colorSecondaryContainer" />
+</shape>

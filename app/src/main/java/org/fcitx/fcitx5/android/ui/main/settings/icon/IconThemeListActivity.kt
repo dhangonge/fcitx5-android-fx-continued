@@ -4,7 +4,13 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.icon
 
-import android.app.AlertDialog
+import androidx.activity.enableEdgeToEdge
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.floatingactionbutton.FloatingActionButton
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -28,12 +34,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -53,7 +54,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.QrChunkCollector
 import org.fcitx.fcitx5.android.ui.common.withProgressLoadingDialog
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.QrScanOptions
 import splitties.dimensions.dp
-import splitties.resources.styledColor
 
 class IconThemeListActivity : AppCompatActivity() {
     private companion object {
@@ -105,34 +105,34 @@ class IconThemeListActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyToActivity(this)
+        enableEdgeToEdge()
         IconThemeManager.addOnListChangeListener(onListChangeListener)
         IconThemeManager.addOnChangedListener(onThemeChangeListener)
         ThemeManager.addOnChangedListener(onKeyboardThemeChangeListener)
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        val toolbar = Toolbar(this).apply {
-            title = getString(R.string.icon_theme)
-            setBackgroundColor(styledColor(android.R.attr.colorPrimary))
-        }
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        val toolbar = MaterialToolbar(this).apply { title = getString(R.string.icon_theme) }
         root.addView(toolbar)
-
+        val body = FrameLayout(this)
         val recyclerView = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(this@IconThemeListActivity, 3)
             adapter = this@IconThemeListActivity.adapter
+            setPadding(dp(10), dp(8), dp(10), dp(96))
+            clipToPadding = false
         }
-        root.addView(recyclerView, LinearLayout.LayoutParams(matchParent, 0, 1f))
-
+        body.addView(recyclerView, FrameLayout.LayoutParams(matchParent, matchParent))
+        body.addView(FloatingActionButton(this).apply {
+            setImageResource(android.R.drawable.ic_input_add)
+            contentDescription = getString(R.string.icon_theme_new)
+            setOnClickListener { showCreateThemeMenu() }
+        }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(dp(16), dp(16), dp(16), dp(16))
+        })
+        root.addView(body, LinearLayout.LayoutParams(matchParent, 0, 1f))
         setContentView(root)
-
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            toolbar.updatePadding(top = statusTop)
-            insets
-        }
+        bindSettingsToolbar(toolbar, body)
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -338,7 +338,7 @@ class IconThemeListActivity : AppCompatActivity() {
             getString(R.string.new_icon_theme),
             getString(R.string.icon_theme_duplicate)
         )
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.icon_theme_new))
             .setItems(actions) { _, which ->
                 when (which) {
@@ -356,7 +356,7 @@ class IconThemeListActivity : AppCompatActivity() {
             return
         }
         val names = customThemes.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.icon_theme_duplicate))
             .setItems(names) { _, which ->
                 val source = customThemes[which]
@@ -379,7 +379,7 @@ class IconThemeListActivity : AppCompatActivity() {
             return
         }
         val names = customThemes.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.icon_theme_share_title))
             .setItems(names) { _, which ->
                 val theme = customThemes[which]
@@ -522,13 +522,13 @@ class ThemeThumbnailUi(private val context: android.content.Context, private val
         setTypeface(null, Typeface.BOLD)
         maxLines = 2
         setPadding(context.dp(4), context.dp(4), context.dp(4), 0)
-        setTextColor(styledColor(android.R.attr.textColorPrimary))
+        setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
     }
 
     private val activeIndicator = TextView(context).apply {
         textSize = 10f
         gravity = Gravity.CENTER
-        setTextColor(styledColor(android.R.attr.textColorSecondary))
+        setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
     }
 
     private val editButton = ImageView(context).apply {
@@ -536,7 +536,7 @@ class ThemeThumbnailUi(private val context: android.content.Context, private val
         setPadding(context.dp(10), context.dp(10), context.dp(6), context.dp(6))
         scaleType = ImageView.ScaleType.FIT_CENTER
         setImageResource(R.drawable.ic_baseline_edit_24)
-        imageTintList = ColorStateList.valueOf(context.styledColor(android.R.attr.textColorSecondary))
+        imageTintList = ColorStateList.valueOf(MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurfaceVariant))
         contentDescription = activity.getString(R.string.edit_icon_theme)
     }
 
@@ -557,15 +557,15 @@ class ThemeThumbnailUi(private val context: android.content.Context, private val
     }
 
     private fun applySelectionBackground(isActive: Boolean) {
-        val accent = context.styledColor(android.R.attr.colorAccent)
+        val accent = MaterialColors.getColor(root, androidx.appcompat.R.attr.colorPrimary)
         val background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = context.dp(12f)
-            if (isActive) {
-                setColor((0x22 shl 24) or (accent and 0x00FFFFFF))
+            cornerRadius = context.dp(20f)
+            setColor(MaterialColors.getColor(root, if (isActive) {
+                com.google.android.material.R.attr.colorSecondaryContainer
             } else {
-                setColor(0x00000000)
-            }
+                com.google.android.material.R.attr.colorSurfaceContainerHigh
+            }))
         }
         content.background = background
         checkMark.visibility = if (isActive) android.view.View.VISIBLE else android.view.View.GONE
@@ -573,7 +573,7 @@ class ThemeThumbnailUi(private val context: android.content.Context, private val
     }
 
     fun bindNew() {
-        val accent = context.styledColor(android.R.attr.colorAccent)
+        val accent = MaterialColors.getColor(root, androidx.appcompat.R.attr.colorPrimary)
         previewIcon.setImageResource(android.R.drawable.ic_input_add)
         previewIcon.imageTintList = android.content.res.ColorStateList.valueOf(accent)
         nameText.text = activity.getString(R.string.icon_theme_new)
@@ -584,8 +584,8 @@ class ThemeThumbnailUi(private val context: android.content.Context, private val
     }
 
     fun bind(theme: IconTheme, isActive: Boolean, isDefault: Boolean) {
-        val accent = context.styledColor(android.R.attr.colorAccent)
-        val primary = context.styledColor(android.R.attr.textColorPrimary)
+        val accent = MaterialColors.getColor(root, androidx.appcompat.R.attr.colorPrimary)
+        val primary = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurface)
         val thumbnailSvg = theme.thumbnailSvg
             ?.takeIf { it.isNotBlank() }
             ?: IconThemeManager.buildThemeThumbnailSvg(theme.icons)

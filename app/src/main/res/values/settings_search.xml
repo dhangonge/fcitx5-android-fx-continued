@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_search_alias_input">Input methods|Dictionary|Language</string>
+    <string name="settings_search_alias_layout">Keyboard layout|Height|Split|Remap|Online editor</string>
+    <string name="settings_search_alias_keys">Keys|Gestures|Swipe|Long press|Popup</string>
+    <string name="settings_search_alias_candidates">Candidates|Suggestions|Candidate bar</string>
+    <string name="settings_search_alias_voice">Voice|Microphone|Speech recognition</string>
+    <string name="settings_search_alias_theme">Theme|Appearance|Color|Dark mode</string>
+    <string name="settings_search_alias_icons">Icons|Font|Typeface</string>
+    <string name="settings_search_alias_feedback">Sound|Vibration|Haptic</string>
+    <string name="settings_search_alias_toolbar">Toolbar|Buttons|Number row</string>
+    <string name="settings_search_alias_clipboard">Clipboard|Copy|Paste|Sync</string>
+    <string name="settings_search_alias_symbols">Emoji|Symbols|Skin tone</string>
+    <string name="settings_search_alias_backup">Backup|Restore|Import|Export|User data</string>
+    <string name="settings_search_alias_addons">Addons|Components|Input engine|Pinyin</string>
+    <string name="settings_search_alias_plugins">Plugins|Extensions|Third party</string>
+    <string name="settings_search_alias_advanced">Advanced|Compatibility|Global options</string>
+    <string name="settings_search_alias_about">About|Help|FAQ|Version</string>
+    <string name="settings_search_alias_developer">Developer|Debug|Logs|Restart|Heap dump</string>
+    <string name="settings_search_alias_update">Update|Upgrade</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_empty">No matching settings</string>
+    <string name="settings_search_prompt">Search by setting name or keyword</string>
+    <string name="settings_search_matched">Related setting</string>
+    <string name="settings_search_dangerous">Locate setting · action requires confirmation on its page</string>
+</resources>

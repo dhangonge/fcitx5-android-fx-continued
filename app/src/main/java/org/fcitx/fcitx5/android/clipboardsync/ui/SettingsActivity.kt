@@ -1,7 +1,8 @@
 package org.fcitx.fcitx5.android.clipboardsync.ui
 
 import android.Manifest
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.pm.PackageManager
 import android.content.SharedPreferences
 import android.content.Intent
@@ -66,7 +67,7 @@ class SettingsActivity : AppCompatActivity() {
         return true
     }
 
-    class SettingsFragment : PreferenceFragmentCompat() {
+    class SettingsFragment : SyncSettingsPreferenceFragment() {
 
         companion object {
             private const val SERVER_PROFILE_KEY = "server_profile"
@@ -475,7 +476,7 @@ class SettingsActivity : AppCompatActivity() {
             })
             updateFields(keepAddress = true)
 
-            AlertDialog.Builder(context)
+            MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.server_profile_title)
                 .setView(view)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -552,7 +553,7 @@ class SettingsActivity : AppCompatActivity() {
 
             storagePathEdit.setText(prefs.getString(DOWNLOAD_PATH_KEY, ""))
 
-            val dialog = AlertDialog.Builder(context)
+            val dialog = MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.storage_location_title)
                 .setView(view)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -618,7 +619,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             updatePasswordVisibility()
 
-            AlertDialog.Builder(context)
+            MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.sync_account_dialog_title)
                 .setView(view)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -659,7 +660,7 @@ class SettingsActivity : AppCompatActivity() {
                 updateTestPushSelectedFileSummary()
             }
 
-            val dialog = AlertDialog.Builder(context)
+            val dialog = MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.local_test_push)
                 .setView(view)
                 .setPositiveButton(R.string.local_test_push_send, null)
@@ -711,6 +712,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         private fun submitTestPush(dialog: AlertDialog) {
+            val context = context ?: return
             val prefs = preferenceManager.sharedPreferences ?: return
             val activeProfile = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
                 ?: PROFILE_SYNC_CLIPBOARD
@@ -732,7 +734,7 @@ class SettingsActivity : AppCompatActivity() {
                 return
             }
 
-            val progressDialog = AlertDialog.Builder(context)
+            val progressDialog = MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.local_test_push_running)
                 .setMessage(getString(R.string.connecting_to, address))
                 .setCancelable(false)
@@ -757,7 +759,7 @@ class SettingsActivity : AppCompatActivity() {
                         Toast.makeText(context, R.string.local_test_push_success, Toast.LENGTH_SHORT).show()
                         dialog.dismiss()
                     } else {
-                        AlertDialog.Builder(context)
+                        MaterialAlertDialogBuilder(context)
                             .setTitle(R.string.local_test_push_failed)
                             .setMessage(result.exceptionOrNull()?.message ?: getString(R.string.unknown_error))
                             .setPositiveButton(android.R.string.ok, null)
@@ -887,9 +889,10 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         private fun testConnection() {
+            val context = context ?: return
             val prefs = preferenceManager.sharedPreferences ?: return
             if (!isQuickSyncEnabled(prefs)) {
-                AlertDialog.Builder(requireContext())
+                MaterialAlertDialogBuilder(requireContext())
                     .setTitle(R.string.quick_sync_required_title)
                     .setMessage(R.string.quick_sync_required_message)
                     .setPositiveButton(android.R.string.ok, null)
@@ -908,7 +911,7 @@ class SettingsActivity : AppCompatActivity() {
                 return
             }
 
-            val progressDialog = AlertDialog.Builder(context)
+            val progressDialog = MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.testing_connection)
                 .setMessage(getString(R.string.connecting_to, address))
                 .setCancelable(false)
@@ -923,7 +926,7 @@ class SettingsActivity : AppCompatActivity() {
                     if (result.isSuccess) {
                         Toast.makeText(context, R.string.connection_success, Toast.LENGTH_SHORT).show()
                     } else {
-                        AlertDialog.Builder(context)
+                        MaterialAlertDialogBuilder(context)
                             .setTitle(R.string.connection_failed)
                             .setMessage(result.exceptionOrNull()?.message ?: getString(R.string.unknown_error))
                             .setPositiveButton(android.R.string.ok, null)
@@ -935,7 +938,7 @@ class SettingsActivity : AppCompatActivity() {
 
     }
 
-    class SyncFilterSettingsFragment : PreferenceFragmentCompat() {
+    class SyncFilterSettingsFragment : SyncSettingsPreferenceFragment() {
 
         companion object {
             private const val MAX_FILE_SIZE_ENTRY_KEY = "filter_max_file_size_entry"
@@ -960,15 +963,6 @@ class SettingsActivity : AppCompatActivity() {
             removeIconStartIndent(preferenceScreen)
             val prefs = preferenceManager.sharedPreferences ?: return
             SyncFilterPrefs.ensureDefaults(prefs)
-
-            listOf(
-                SyncFilterPrefs.PREF_FILTER_MIN_TEXT_CHARS,
-                SyncFilterPrefs.PREF_FILTER_MAX_TEXT_CHARS
-            ).forEach { key ->
-                findPreference<EditTextPreference>(key)?.setOnBindEditTextListener { editText ->
-                    editText.inputType = InputType.TYPE_CLASS_NUMBER
-                }
-            }
 
             findPreference<EditTextPreference>(SyncFilterPrefs.PREF_FILTER_BLOCKED_EXTENSIONS)
                 ?.setOnPreferenceChangeListener { _, newValue ->
@@ -1015,6 +1009,14 @@ class SettingsActivity : AppCompatActivity() {
         override fun onPause() {
             preferenceManager.sharedPreferences?.unregisterOnSharedPreferenceChangeListener(previewListener)
             super.onPause()
+        }
+
+        override fun bindDialogEditText(preference: EditTextPreference, editText: EditText) {
+            if (preference.key == SyncFilterPrefs.PREF_FILTER_MIN_TEXT_CHARS ||
+                preference.key == SyncFilterPrefs.PREF_FILTER_MAX_TEXT_CHARS
+            ) {
+                editText.inputType = InputType.TYPE_CLASS_NUMBER
+            }
         }
 
         private fun persistNormalizedNumericValue(changedKey: String, peerKey: String, newValue: String?) {
@@ -1107,7 +1109,7 @@ class SettingsActivity : AppCompatActivity() {
             container.addView(valueInput)
             container.addView(unitSpinner)
 
-            AlertDialog.Builder(context)
+            MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.filter_max_file_size_title)
                 .setView(container)
                 .setNegativeButton(android.R.string.cancel, null)

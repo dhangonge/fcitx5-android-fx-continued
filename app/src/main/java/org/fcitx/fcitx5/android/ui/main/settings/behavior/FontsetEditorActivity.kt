@@ -4,7 +4,6 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
-import android.app.AlertDialog
 import android.graphics.Typeface
 import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
@@ -17,28 +16,27 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
+import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.checkbox.MaterialCheckBox
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.input.AutoScaleTextView
+import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.input.font.FontProviders
+import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
+import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
+import org.fcitx.fcitx5.android.utils.toast
 import splitties.dimensions.dp
-import splitties.resources.styledColor
-import splitties.views.backgroundColor
-import splitties.views.dsl.core.add
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.wrapContent
-import org.fcitx.fcitx5.android.utils.toast
 import java.io.File
-import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 
 class FontsetEditorActivity : AppCompatActivity() {
 
@@ -54,12 +52,7 @@ class FontsetEditorActivity : AppCompatActivity() {
         val value: TextView
     )
 
-    private val toolbar by lazy {
-        Toolbar(this).apply {
-            backgroundColor = styledColor(android.R.attr.colorPrimary)
-            elevation = dp(4f)
-        }
-    }
+    private val toolbar by lazy { MaterialToolbar(this) }
 
     private val fontsetFile by lazy {
         org.fcitx.fcitx5.android.input.config.ConfigProviders.provider.fontsetFile()
@@ -130,19 +123,11 @@ class FontsetEditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        SettingsTheme.applyDynamicColors(this)
+        enableEdgeToEdge()
         setContentView(ui)
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        bindSettingsToolbar(toolbar, scrollView)
         supportActionBar?.setTitle(R.string.edit_fontset)
-
-        val toolbarBaseTopPadding = toolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
-            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            view.updatePadding(top = toolbarBaseTopPadding + statusTop)
-            insets
-        }
-        ViewCompat.requestApplyInsets(toolbar)
 
         loadState()
         buildRows()
@@ -217,12 +202,26 @@ class FontsetEditorActivity : AppCompatActivity() {
         val hint = TextView(this).apply {
             text = getString(R.string.fontset_editor_hint)
             textSize = 12f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
             setPadding(0, 0, 0, dp(8))
         }
         listContainer.addView(hint)
 
-        entries.forEachIndexed { index, entry ->
+        entries.forEach { entry ->
+            val card = MaterialCardView(this).apply {
+                radius = dp(24f)
+                cardElevation = 0f
+                strokeWidth = 0
+                setCardBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
+            }
+            val cardContent = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(4), dp(16), dp(16))
+            }
+            card.addView(cardContent)
+            listContainer.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            })
             val openPicker = { openFontPicker(entry) }
             val openFontSizeEditor = { openFontSizeEditor(entry) }
 
@@ -235,7 +234,7 @@ class FontsetEditorActivity : AppCompatActivity() {
 
             val title = TextView(this).apply {
                 text = getString(entry.titleRes)
-                setTextColor(styledColor(android.R.attr.textColorPrimary))
+                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
                 textSize = 15f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     weight = 1f
@@ -245,7 +244,7 @@ class FontsetEditorActivity : AppCompatActivity() {
 
             val fontSizeValue = TextView(this).apply {
                 textSize = 13f
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
+                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
                 setPadding(dp(8), 0, dp(4), 0)
                 gravity = android.view.Gravity.END
                 setOnClickListener { openFontSizeEditor(entry) }
@@ -261,7 +260,7 @@ class FontsetEditorActivity : AppCompatActivity() {
             }
             titleRow.addView(fontSizeGear)
 
-            listContainer.addView(titleRow)
+            cardContent.addView(titleRow)
 
             val preview = TextView(this).apply {
                 text = entry.sample
@@ -269,30 +268,15 @@ class FontsetEditorActivity : AppCompatActivity() {
                 setPadding(0, dp(4), 0, 0)
                 setOnClickListener { openPicker() }
             }
-            listContainer.addView(preview)
+            cardContent.addView(preview)
 
             val value = TextView(this).apply {
                 textSize = 13f
-                setTextColor(styledColor(android.R.attr.textColorSecondary))
+                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
                 setPadding(0, dp(4), 0, 0)
                 setOnClickListener { openPicker() }
             }
-            listContainer.addView(value)
-
-            val divider = View(this).apply {
-                setBackgroundColor(
-                    runCatching { styledColor(android.R.attr.colorControlNormal) }
-                        .getOrDefault(0x33000000)
-                )
-                alpha = 0.35f
-            }
-            listContainer.addView(
-                divider,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(1)
-                )
-            )
+            cardContent.addView(value)
 
             rowViews[entry.key] = FontRowViews(preview, value)
             fontSizeViews[entry.key] = fontSizeValue
@@ -347,7 +331,7 @@ class FontsetEditorActivity : AppCompatActivity() {
                 val orderLabel = TextView(this@FontsetEditorActivity).apply {
                     width = dp(24)
                 }
-                val checkBox = CheckBox(this@FontsetEditorActivity)
+                val checkBox = MaterialCheckBox(this@FontsetEditorActivity)
                 row.addView(orderLabel)
                 row.addView(
                     checkBox,
@@ -447,7 +431,7 @@ class FontsetEditorActivity : AppCompatActivity() {
                     viewHolder.itemView.translationZ = 10f
                     // 添加背景色增强反馈
                     viewHolder.itemView.setBackgroundColor(
-                        this@FontsetEditorActivity.styledColor(android.R.attr.colorControlHighlight)
+                        this@FontsetEditorActivity.settingsColor(com.google.android.material.R.attr.colorSecondaryContainer)
                     )
                 }
             }
@@ -465,7 +449,7 @@ class FontsetEditorActivity : AppCompatActivity() {
         })
         itemTouchHelper.attachToRecyclerView(recycler)
 
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(entry.titleRes)
             .setView(recycler)
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -511,7 +495,7 @@ class FontsetEditorActivity : AppCompatActivity() {
         val hint = TextView(this).apply {
             text = getString(R.string.font_size_editor_hint, minSize.toInt(), maxSize.toInt())
             textSize = 12f
-            setTextColor(styledColor(android.R.attr.textColorSecondary))
+            setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
             gravity = android.view.Gravity.CENTER
             setPadding(0, dp(8), 0, 0)
         }
@@ -532,9 +516,9 @@ class FontsetEditorActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
         })
         
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.font_size_editor_title, getString(entry.titleRes)))
-            .setView(container)
+            .setView(ScrollView(this).apply { addView(container) })
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val newSize = minSize + seekBar.progress
                 selectedFontSizes[entry.key] = newSize.coerceIn(minSize, maxSize)

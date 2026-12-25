@@ -11,18 +11,16 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
-import androidx.preference.PreferenceCategory
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
-import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
+import androidx.navigation.fragment.findNavController
+import org.fcitx.fcitx5.android.ui.main.settings.catalog.SettingsCatalog
+import org.fcitx.fcitx5.android.ui.main.settings.catalog.SettingsNavigator
 import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.addCategory
-import org.fcitx.fcitx5.android.utils.addPreference
 import org.fcitx.fcitx5.android.utils.item
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 
@@ -35,7 +33,7 @@ class MainFragment : PaddingPreferenceFragment() {
         // AboutMenuProvider is tied to viewLifecycleOwner, so the about menu items
         // are automatically shown when this Fragment is visible and removed when it's not
         requireActivity().addMenuProvider(
-            AboutMenuProvider(), viewLifecycleOwner, Lifecycle.State.STARTED
+            AboutMenuProvider(), viewLifecycleOwner, Lifecycle.State.RESUMED
         )
     }
 
@@ -55,74 +53,27 @@ class MainFragment : PaddingPreferenceFragment() {
         override fun onMenuItemSelected(menuItem: MenuItem): Boolean = false
     }
 
-    private fun PreferenceCategory.addDestinationPreference(
-        @StringRes title: Int,
-        @DrawableRes icon: Int,
-        route: SettingsRoute
-    ) {
-        addPreference(title, icon = icon) {
-            navigateWithAnim(route)
-        }
-    }
-
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            addCategory("Fcitx") {
-                addDestinationPreference(
-                    R.string.global_options,
-                    R.drawable.ic_baseline_tune_24,
-                    SettingsRoute.GlobalConfig
-                )
-                addDestinationPreference(
-                    R.string.input_methods,
-                    R.drawable.ic_baseline_language_24,
-                    SettingsRoute.InputMethodList
-                )
-                addDestinationPreference(
-                    R.string.addons,
-                    R.drawable.ic_baseline_extension_24,
-                    SettingsRoute.AddonList
-                )
-            }
-            addCategory("Android") {
-                addDestinationPreference(
-                    R.string.theme,
-                    R.drawable.ic_baseline_palette_24,
-                    SettingsRoute.Theme
-                )
-                addPreference(R.string.icon_theme, icon = R.drawable.ic_icon_theme_24) {
-                    startActivity(Intent(requireContext(), IconThemeListActivity::class.java))
+            SettingsCatalog.groupTitles.forEach { (group, title) ->
+                addCategory(title) {
+                    isIconSpaceReserved = false
+                    SettingsCatalog.home.filter { it.group == group }.forEach { entry ->
+                        addPreference(androidx.preference.Preference(context).apply {
+                            key = "home_${entry.id}"
+                            isPersistent = false
+                            layoutResource = R.layout.preference_settings_entry
+                            setTitle(entry.title)
+                            setSummary(entry.summary)
+                            setIcon(entry.icon)
+                            isSingleLineTitle = false
+                            setOnPreferenceClickListener {
+                                SettingsNavigator.open(requireActivity() as androidx.appcompat.app.AppCompatActivity, findNavController(), entry.target)
+                                true
+                            }
+                        })
+                    }
                 }
-                addDestinationPreference(
-                    R.string.virtual_keyboard,
-                    R.drawable.ic_baseline_keyboard_24,
-                    SettingsRoute.VirtualKeyboard
-                )
-                addDestinationPreference(
-                    R.string.candidates_window,
-                    R.drawable.ic_baseline_list_alt_24,
-                    SettingsRoute.CandidatesWindow
-                )
-                addDestinationPreference(
-                    R.string.clipboard,
-                    R.drawable.ic_clipboard,
-                    SettingsRoute.Clipboard
-                )
-                addDestinationPreference(
-                    R.string.emoji_and_symbols,
-                    R.drawable.ic_baseline_emoji_symbols_24,
-                    SettingsRoute.Symbol
-                )
-                addDestinationPreference(
-                    R.string.plugins,
-                    R.drawable.ic_baseline_android_24,
-                    SettingsRoute.Plugin
-                )
-                addDestinationPreference(
-                    R.string.advanced,
-                    R.drawable.ic_baseline_more_horiz_24,
-                    SettingsRoute.Advanced
-                )
             }
         }
     }

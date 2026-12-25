@@ -6,7 +6,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import android.content.Intent
 import android.net.Uri
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.fragment.app.activityViewModels
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
@@ -26,9 +26,17 @@ import org.fcitx.fcitx5.android.voice.VoiceAsrSettingsActivity
  * Extends [ManagedPreferenceFragment] to inherit consistent lifecycle, visibility
  * evaluation and styling, then filters out items not belonging to the requested group.
  */
-class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().keyboard) {
+open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().keyboard) {
 
     private val group: Int get() = arguments?.getInt("group", -1) ?: -1
+    protected open val selectedKeys: Set<String> get() = KEYS_BY_GROUP[group] ?: emptySet()
+    protected open val selectedTools: Set<String> get() = when (group) {
+        GROUP_LAYOUT -> setOf(CALIBRATION_PREF_KEY)
+        GROUP_EDITORS -> setOf("tool_fontset_editor", "tool_popup_editor", "tool_text_layout_editor", TEXT_LAYOUT_FILE_SELECT_PREF_KEY, "tool_numeric_layout_override", "tool_web_editor_bridge")
+        GROUP_TOOLBAR -> setOf("tool_edit_buttons", "tool_voice_models")
+        else -> emptySet()
+    }
+    protected open val pageTitle: Int get() = groupTitleRes(group)
     private val viewModel: MainViewModel by activityViewModels()
 
     private var calibrationPreference: Preference? = null
@@ -53,7 +61,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
     }
 
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
-        val groupKeys = KEYS_BY_GROUP[group] ?: emptySet()
+        val groupKeys = selectedKeys
 
         // Remove managed preferences not belonging to this group
         val toRemove = mutableListOf<Preference>()
@@ -66,7 +74,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         toRemove.forEach { screen.removePreference(it) }
 
         // Group 0 extras: split calibration
-        if (group == GROUP_LAYOUT) {
+        if (CALIBRATION_PREF_KEY in selectedTools) {
             calibrationPreference = addTool(screen, CALIBRATION_PREF_KEY,
                 R.string.split_keyboard_calibration_title,
                 ""
@@ -82,8 +90,8 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             AppPrefs.getInstance().keyboard.registerOnChangeListener(onSplitEnabledChangeListener)
         }
 
-        // Group 5 extras: customization tool entries
-        if (group == GROUP_EDITORS) {
+        // Tools retain their original dialogs and preference keys.
+        if (selectedTools.isNotEmpty()) {
             addTool(screen, "tool_fontset_editor",
                 R.string.edit_fontset, ""
             ) { startActivity(Intent(requireContext(), FontsetEditorActivity::class.java)) }
@@ -112,7 +120,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         }
 
         // Group 3 extras: edit buttons (toolbar customization)
-        if (group == GROUP_TOOLBAR) {
+        if (selectedTools.any { it == "tool_edit_buttons" || it == "tool_voice_models" }) {
             addTool(screen, "tool_edit_buttons",
                 R.string.edit_buttons, R.string.edit_buttons_summary
             ) { startActivity(Intent(requireContext(), ButtonsCustomizerActivity::class.java)) }
@@ -131,8 +139,8 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
 
     override fun onResume() {
         super.onResume()
-        viewModel.setToolbarTitle(getString(groupTitleRes(group)))
-        if (group == GROUP_EDITORS) {
+        viewModel.setToolbarTitle(getString(pageTitle))
+        if (selectedTools.any { it in setOf("tool_text_layout_editor", TEXT_LAYOUT_FILE_SELECT_PREF_KEY, "tool_numeric_layout_override", "tool_web_editor_bridge") }) {
             textLayoutFileSelectPreference?.summary = buildCurrentTextLayoutFileSummary()
             numericLayoutOverridePreference?.summary = buildNumericLayoutOverrideSummary()
             updateWebEditorBridgeStatus()
@@ -140,7 +148,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
     }
 
     override fun onDestroy() {
-        if (group == GROUP_LAYOUT) {
+        if (CALIBRATION_PREF_KEY in selectedTools) {
             AppPrefs.getInstance().keyboard
                 .unregisterOnChangeListener(onSplitEnabledChangeListener)
         }
@@ -152,19 +160,23 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
     private fun addTool(
         screen: PreferenceScreen, key: String, titleRes: Int, summary: CharSequence,
         onClick: () -> Unit
-    ): Preference = Preference(requireContext()).apply {
-        this.key = key
-        setTitle(titleRes)
-        setSummary(summary)
-        isSingleLineTitle = false
-        isIconSpaceReserved = false
-        setOnPreferenceClickListener { onClick(); true }
-    }.also { screen.addPreference(it) }
+    ): Preference? {
+        if (key !in selectedTools) return null
+        return Preference(requireContext()).apply {
+            this.key = key
+            isPersistent = false
+            setTitle(titleRes)
+            setSummary(summary)
+            isSingleLineTitle = false
+            isIconSpaceReserved = false
+            setOnPreferenceClickListener { onClick(); true }
+        }.also { screen.addPreference(it) }
+    }
 
     private fun addTool(
         screen: PreferenceScreen, key: String, titleRes: Int, summaryRes: Int,
         onClick: () -> Unit
-    ): Preference = addTool(screen, key, titleRes, getString(summaryRes), onClick)
+    ): Preference? = addTool(screen, key, titleRes, getString(summaryRes), onClick)
 
     private fun buildCurrentTextLayoutFileSummary() = getString(
         R.string.text_keyboard_layout_file_select_summary,
@@ -217,7 +229,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         val items = listOf(builtin) + layers
         val current = AppPrefs.getInstance().keyboard.numericLayoutOverride.getValue().trim()
         val checked = if (current.isEmpty()) 0 else items.indexOf(current).coerceAtLeast(0)
-        AlertDialog.Builder(requireContext())
+        MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.numeric_layout_override_title)
             .setSingleChoiceItems(items.toTypedArray(), checked) { dialog, which ->
                 AppPrefs.getInstance().keyboard.numericLayoutOverride
@@ -240,7 +252,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             ))
         val labels = sortedProfiles.map { displayProfile(it) }.toTypedArray()
         val initial = sortedProfiles.indexOf(current).coerceAtLeast(0)
-        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+        MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.text_keyboard_layout_file_select_title)
             .setSingleChoiceItems(labels, initial) { dialog, which ->
                 val sel = sortedProfiles.getOrNull(which) ?: return@setSingleChoiceItems
@@ -282,7 +294,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
     private fun showWebEditorBridgeDialog(session: ImeWebEditorBridgeServer.Session) {
         val msg = getString(
             R.string.web_editor_bridge_running_message, session.editorUrl, session.apiBaseUrl)
-        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+        MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.web_editor_bridge_title)
             .setMessage(msg)
             .setPositiveButton(R.string.web_editor_bridge_open) { _, _ ->
