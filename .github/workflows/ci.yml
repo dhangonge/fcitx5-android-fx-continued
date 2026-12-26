@@ -89,11 +89,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Run backend JVM tests
+      - name: Run JVM regression tests
         if: matrix.build_type == 'standard'
         run: |
           ./gradlew :lib:voice-asr:testDebugUnitTest :app:testFxDebugUnitTest \
             --tests 'org.fcitx.fcitx5.android.input.voice.*' \
+            --tests 'org.fcitx.fcitx5.android.voice.*' \
+            --tests 'org.fcitx.fcitx5.android.ui.main.settings.behavior.VoiceCloudFormTest' \
             --tests 'org.fcitx.fcitx5.android.data.UserDataRestoreTransactionTest' \
             --tests 'org.fcitx.fcitx5.android.input.keyboard.MacroRunnerTest' \
             --tests 'org.fcitx.fcitx5.android.ui.main.settings.PreferenceShapeResolverTest' \

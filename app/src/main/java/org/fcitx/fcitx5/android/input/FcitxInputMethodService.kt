@@ -304,14 +304,14 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             when (intent?.action) {
                 BuildConfig.APPLICATION_ID + VoiceInputIpc.PARTIAL_ACTION_SUFFIX -> {
                     val text = intent.getStringExtra(VoiceInputIpc.EXTRA_PARTIAL_TEXT).orEmpty()
-                    android.util.Log.i("FcitxVoiceInput", "floating partial received len=${text.length}: $text")
+                    android.util.Log.i("FcitxVoiceInput", "floating partial received len=${text.length}")
                     if (text.isNotBlank()) {
                         lifecycleScope.launch { setVoiceComposingText(text) }
                     }
                 }
                 BuildConfig.APPLICATION_ID + VoiceInputIpc.COMMIT_ACTION_SUFFIX -> {
                     val text = intent.getStringExtra(VoiceInputIpc.EXTRA_COMMIT_TEXT).orEmpty()
-                    android.util.Log.i("FcitxVoiceInput", "floating commit received len=${text.length}: $text")
+                    android.util.Log.i("FcitxVoiceInput", "floating commit received len=${text.length}")
                     if (text.isNotBlank()) {
                         lifecycleScope.launch { commitVoiceText(text) }
                         VoiceInputProviderManager.floatingCommitListener?.invoke(text)
@@ -806,6 +806,21 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 setSelection(target, target)
             }
         }
+    }
+
+    fun isVoiceCloudAllowed(): Boolean {
+        val info = currentInputEditorInfo ?: return false
+        val type = info.inputType
+        val cls = type and android.text.InputType.TYPE_MASK_CLASS
+        val variation = type and android.text.InputType.TYPE_MASK_VARIATION
+        if (type == android.text.InputType.TYPE_NULL) return false
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return false
+        return !((cls == android.text.InputType.TYPE_CLASS_TEXT && variation in setOf(
+            android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+        )) || (cls == android.text.InputType.TYPE_CLASS_NUMBER &&
+            variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD))
     }
 
     fun setVoiceComposingText(text: String) {
@@ -1493,7 +1508,17 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
+    private var lastStartedEditorInfo: EditorInfo? = null
+
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        val previous = lastStartedEditorInfo
+        val sameEditor = restarting && previous != null &&
+            previous.packageName == attribute.packageName && previous.fieldId == attribute.fieldId &&
+            previous.fieldName == attribute.fieldName && previous.inputType == attribute.inputType &&
+            previous.imeOptions == attribute.imeOptions
+        if (VoiceInputProviderManager.isActive() &&
+            (!sameEditor || VoiceInputProviderManager.requiresCloudEditorGuard())) VoiceInputProviderManager.stop(this)
+        lastStartedEditorInfo = attribute
         android.util.Log.i("FcitxColdStart", "service.onStartInput restarting=$restarting")
         isInInputLifecycleCriticalPhase = true
         try {
@@ -1857,6 +1882,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         return inputView?.handleInlineSuggestions(response) == true
     }
 
+    override fun onWindowHidden() {
+        if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
+        super.onWindowHidden()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
         MainService.stopSyncService(this)
@@ -1879,6 +1909,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
+        lastStartedEditorInfo = null
+        if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
         Timber.d("onFinishInput")
         MainService.stopSyncService(this)
         val inputSessionGeneration = this.inputSessionGeneration
@@ -1903,6 +1935,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onDestroy() {
+        if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
         MainService.stopSyncService(this)
         recreateInputViewPrefs.forEach {
             it.unregisterOnChangeListener(recreateInputViewListener)

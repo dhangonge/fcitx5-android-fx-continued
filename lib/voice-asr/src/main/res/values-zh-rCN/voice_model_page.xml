@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later
+     SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors -->
+<resources>
+    <string name="voice_settings_title">语音输入</string>
+    <string name="voice_local_models">本地模型</string>
+    <string name="voice_online_services">在线服务</string>
+    <string name="voice_online_unavailable">在线服务设置不可用，请更新主应用</string>
+    <string name="voice_my_models">我的模型</string>
+    <string name="voice_filter_all">全部类型</string>
+    <string name="voice_source_mirror">国内镜像</string>
+    <string name="voice_source_github">GitHub</string>
+    <string name="voice_source_size">%1$s · %2$s</string>
+    <string name="voice_change_source">选择下载来源</string>
+    <string name="voice_download_model">下载模型</string>
+    <string name="voice_no_models">尚未安装此类模型，可导入或从下方下载</string>
+    <string name="voice_filter_title">模型类型</string>
+    <string name="voice_filter_label">类型：%1$s</string>
+    <string name="voice_retry_download">重试下载</string>
+    <string name="voice_download_retry_hint">下载或安装失败，可切换来源后重试</string>
+    <string name="voice_delete_model_label">删除模型：%1$s</string>
+</resources>

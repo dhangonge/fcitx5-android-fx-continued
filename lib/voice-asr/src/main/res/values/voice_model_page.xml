@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later
+     SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors -->
+<resources>
+    <string name="voice_settings_title">Voice input</string>
+    <string name="voice_local_models">Local models</string>
+    <string name="voice_online_services">Online services</string>
+    <string name="voice_online_unavailable">Online service settings are unavailable. Please update the main app.</string>
+    <string name="voice_my_models">My models</string>
+    <string name="voice_filter_all">All types</string>
+    <string name="voice_source_mirror">China mirror</string>
+    <string name="voice_source_github">GitHub</string>
+    <string name="voice_source_size">%1$s · %2$s</string>
+    <string name="voice_change_source">Choose download source</string>
+    <string name="voice_download_model">Download</string>
+    <string name="voice_no_models">No models of this type installed yet. Import one or download below.</string>
+    <string name="voice_filter_title">Model type</string>
+    <string name="voice_filter_label">Type: %1$s</string>
+    <string name="voice_retry_download">Retry download</string>
+    <string name="voice_download_retry_hint">Download or installation failed. You can switch the source and retry.</string>
+    <string name="voice_delete_model_label">Delete model: %1$s</string>
+</resources>
