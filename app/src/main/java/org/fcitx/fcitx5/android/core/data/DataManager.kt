@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.os.Build
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.BuildConfig
@@ -20,6 +22,7 @@ import org.fcitx.fcitx5.android.utils.isJavaIdentifier
 import org.xmlpull.v1.XmlPullParser
 import timber.log.Timber
 import java.io.File
+import java.io.FileNotFoundException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -30,10 +33,21 @@ import kotlin.concurrent.withLock
  */
 object DataManager {
 
+    data class PluginPackage(
+        val packageName: String,
+        val versionName: String,
+        val lastUpdateTime: Long,
+        val nativeLibraryDir: String
+    )
+
     data class PluginSet(
+        private val installed: Set<PluginPackage>,
         val loaded: Set<PluginDescriptor>,
         val failed: Map<String, PluginLoadFailed>
-    )
+    ) {
+        // A plugin can stay installed but fail to merge its data on every sync.
+        fun needsReload(detected: Set<PluginPackage>) = installed != detected
+    }
 
     const val PLUGIN_INTENT = "${BuildConfig.APPLICATION_ID}.plugin.MANIFEST"
     private const val BUILTIN_ALLOWED_PLUGIN_PREFIX = "org.fcitx.fcitx5.android"
@@ -42,8 +56,8 @@ object DataManager {
 
     private val json by lazy { Json { prettyPrint = true } }
 
-    var synced = false
-        private set
+    private val syncedPlugins = MutableStateFlow<PluginSet?>(null)
+    val pluginState = syncedPlugins.asStateFlow()
 
     // should be consistent with the deserialization in DataDescriptorPlugin (:build-logic)
     private fun deserializeDataDescriptor(raw: String): DataDescriptor {
@@ -70,26 +84,9 @@ object DataManager {
             .let { deserializeDataDescriptor(it) }
     }
 
-    private val loadedPlugins = mutableSetOf<PluginDescriptor>()
-    private val failedPlugins = mutableMapOf<String, PluginLoadFailed>()
+    fun getLoadedPlugins(): Set<PluginDescriptor> = pluginState.value?.loaded.orEmpty()
 
-    fun getLoadedPlugins(): Set<PluginDescriptor> = loadedPlugins
-    fun getFailedPlugins(): Map<String, PluginLoadFailed> = failedPlugins
-
-    fun getSyncedPluginSet() = PluginSet(loadedPlugins.toSet(), failedPlugins.toMap())
-
-    /**
-     * Will be cleared after each sync
-     */
-    private val callbacks = mutableListOf<() -> Unit>()
-
-    fun addOnNextSyncedCallback(block: () -> Unit) =
-        callbacks.add(block)
-
-    fun detectPlugins(): PluginSet {
-        val toLoad = mutableSetOf<PluginDescriptor>()
-        val preloadFailed = mutableMapOf<String, PluginLoadFailed>()
-
+    fun detectPlugins(): Set<PluginPackage> {
         val pm = appContext.packageManager
 
         // Query both current app's plugins and original Fcitx5 Android plugins
@@ -148,9 +145,37 @@ object DataManager {
         }
         Timber.d("Detected plugin packages: ${filteredPluginPackages.joinToString()}")
 
-        // Parse plugin.xml
-        for (packageName in filteredPluginPackages) {
-            val res = pm.getResourcesForApplication(packageName)
+        return filteredPluginPackages.mapNotNullTo(linkedSetOf()) { packageName ->
+            try {
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+                } else {
+                    pm.getPackageInfo(packageName, 0)
+                }
+                PluginPackage(
+                    packageName, info.versionName.orEmpty(), info.lastUpdateTime,
+                    info.applicationInfo?.nativeLibraryDir.orEmpty()
+                )
+            } catch (_: PackageManager.NameNotFoundException) {
+                // Removed between queryIntentActivities and getPackageInfo.
+                null
+            }
+        }
+    }
+
+    private fun parsePluginDescriptors(
+        installed: Set<PluginPackage>,
+        failedPlugins: MutableMap<String, PluginLoadFailed>
+    ): Set<PluginDescriptor> {
+        val toLoad = mutableSetOf<PluginDescriptor>()
+        for (pkg in installed) {
+            val packageName = pkg.packageName
+            val res = try {
+                appContext.packageManager.getResourcesForApplication(packageName)
+            } catch (_: PackageManager.NameNotFoundException) {
+                failedPlugins[packageName] = PluginLoadFailed.MissingPluginDescriptor
+                continue
+            }
 
             @SuppressLint("DiscouragedApi")
             val resId = res.getIdentifier("plugin", "xml", packageName)
@@ -192,14 +217,6 @@ object DataManager {
 
             if (apiVersion != null && description != null) {
                 if (PluginDescriptor.pluginAPI == apiVersion) {
-                    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        pm.getPackageInfo(
-                            packageName,
-                            PackageManager.PackageInfoFlags.of(PackageManager.GET_META_DATA.toLong())
-                        )
-                    } else {
-                        pm.getPackageInfo(packageName, PackageManager.GET_META_DATA)
-                    }
                     toLoad.add(
                         PluginDescriptor(
                             packageName,
@@ -207,20 +224,20 @@ object DataManager {
                             domain,
                             description,
                             hasService,
-                            info.versionName ?: "",
-                            info.applicationInfo?.nativeLibraryDir ?: ""
+                            pkg.versionName,
+                            pkg.nativeLibraryDir
                         )
                     )
                 } else {
                     Timber.w("$packageName's api version [$apiVersion] doesn't match with the current [${PluginDescriptor.pluginAPI}]")
-                    preloadFailed[packageName] = PluginLoadFailed.PluginAPIIncompatible(apiVersion)
+                    failedPlugins[packageName] = PluginLoadFailed.PluginAPIIncompatible(apiVersion)
                 }
             } else {
                 Timber.w("Failed to parse plugin descriptor of $packageName")
-                preloadFailed[packageName] = PluginLoadFailed.PluginDescriptorParseError
+                failedPlugins[packageName] = PluginLoadFailed.PluginDescriptorParseError
             }
         }
-        return PluginSet(toLoad, preloadFailed)
+        return toLoad
     }
 
     private fun packageMatchesPrefix(packageName: String, prefix: String): Boolean {
@@ -248,9 +265,8 @@ object DataManager {
     }
 
     fun sync() = lock.withLock {
-        synced = false
-        loadedPlugins.clear()
-        failedPlugins.clear()
+        val loadedPlugins = mutableSetOf<PluginDescriptor>()
+        val failedPlugins = mutableMapOf<String, PluginLoadFailed>()
 
         val destDescriptorFile = File(dataDir, BuildConfig.DATA_DESCRIPTOR_NAME)
 
@@ -262,8 +278,8 @@ object DataManager {
         // load app's data descriptor
         val mainDescriptor = appContext.assets.getDataDescriptor()
 
-        val (parsedDescriptors, failed) = detectPlugins()
-        failedPlugins.putAll(failed)
+        val installed = detectPlugins()
+        val parsedDescriptors = parsePluginDescriptors(installed, failedPlugins)
 
         Timber.d("Plugins to load: $parsedDescriptors")
 
@@ -276,9 +292,18 @@ object DataManager {
 
         // Add plugin's one by one
         for (plugin in parsedDescriptors) {
-            val pluginContext = appContext.createPackageContext(plugin.packageName, 0)
-            val assets = pluginContext.assets
+            val assets = try {
+                appContext.createPackageContext(plugin.packageName, 0).assets
+            } catch (_: PackageManager.NameNotFoundException) {
+                failedPlugins[plugin.packageName] = PluginLoadFailed.MissingDataDescriptor(plugin)
+                continue
+            }
             val descriptor = runCatching { assets.getDataDescriptor() }.onFailure {
+                failedPlugins[plugin.packageName] = if (it is FileNotFoundException) {
+                    PluginLoadFailed.MissingDataDescriptor(plugin)
+                } else {
+                    PluginLoadFailed.DataDescriptorParseError(plugin)
+                }
                 Timber.w("Failed to get or decode data descriptor of '${plugin.name}'")
                 Timber.w(it)
             }.getOrNull() ?: continue
@@ -335,8 +360,6 @@ object DataManager {
         destDescriptorFile.bufferedWriter().use {
             it.write(serializeDataDescriptor(newHierarchy.downToDataDescriptor()))
         }
-        callbacks.forEach { it() }
-        callbacks.clear()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             // remove old assets from credential encrypted storage
             val oldDataDir = appContext.dataDir
@@ -347,7 +370,7 @@ object DataManager {
                 oldDataDir.resolve("usr").deleteRecursively()
             }
         }
-        synced = true
+        syncedPlugins.value = PluginSet(installed, loadedPlugins, failedPlugins)
         Timber.d("Synced")
     }
 

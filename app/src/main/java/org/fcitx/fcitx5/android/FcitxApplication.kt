@@ -17,9 +17,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.UserDataManager
@@ -43,8 +46,7 @@ import kotlin.system.exitProcess
 class FcitxApplication : Application() {
 
     val coroutineScope = MainScope() + CoroutineName("FcitxApplication")
-    @Volatile
-    private var pluginRefreshPending = false
+    private var pluginRefresh: Job? = null
 
     private val shutdownReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -84,20 +86,19 @@ class FcitxApplication : Application() {
     private val pluginPackageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.data?.schemeSpecificPart == packageName) return
-            if (pluginRefreshPending) return
-            pluginRefreshPending = true
-            coroutineScope.launch {
-                try {
-                    val synced = DataManager.getSyncedPluginSet()
-                    val detected = DataManager.detectPlugins()
-                    if (synced != detected) {
-                        Timber.i("Plugin package state changed, restart fcitx to refresh plugin data")
-                        FcitxDaemon.getFirstConnectionOrNull()?.also {
-                            FcitxDaemon.restartFcitx()
-                        }
-                    }
-                } finally {
-                    pluginRefreshPending = false
+            if (intent.action == Intent.ACTION_PACKAGE_REMOVED &&
+                intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+            ) return
+            pluginRefresh?.cancel()
+            val connection = FcitxDaemon.getFirstConnectionOrNull() ?: return
+            pluginRefresh = coroutineScope.launch {
+                val detected = withContext(Dispatchers.IO) { DataManager.detectPlugins() }
+                connection.runOnReady {
+                    if (FcitxDaemon.getFirstConnectionOrNull() == null ||
+                        DataManager.pluginState.value?.needsReload(detected) != true
+                    ) return@runOnReady
+                    Timber.i("Plugin package state changed, restart fcitx to refresh plugin data")
+                    FcitxDaemon.restartFcitx()
                 }
             }
         }

@@ -28,6 +28,7 @@ class DataHierarchy {
      */
     fun install(descriptor: DataDescriptor, src: FileSource) {
         val newFiles = descriptor.files.mapValues { (path, sha256) ->
+            symlinks[path]?.let { throw PathConflict(path, it.second) }
             files[path]?.also { old ->
                 // path conflict when at least one of them is not a directory (empty sha256)
                 if (old.first.isNotEmpty() || sha256.isNotEmpty()) {
@@ -36,11 +37,9 @@ class DataHierarchy {
             }
             Pair(sha256, src)
         }
-        // merge new files only when there is no conflict with existing files
-        files.putAll(newFiles)
         val newSymlinks = descriptor.symlinks.mapValues { (path, source) ->
             // path we try to create is already a file or directory in our hierarchy
-            files[path]?.let { (_, src) ->
+            (newFiles[path] ?: files[path])?.let { (_, src) ->
                 throw SymlinkConflict(path, src)
             }
             // path we try to create is already a symlink in our hierarchy
@@ -51,6 +50,8 @@ class DataHierarchy {
             }
             Pair(source, src)
         }
+        // A rejected plugin must not leave files referencing its unavailable AssetManager.
+        files.putAll(newFiles)
         symlinks.putAll(newSymlinks)
         descriptorSHA256.add(descriptor.sha256)
     }

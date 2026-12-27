@@ -15,26 +15,44 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.PreferenceScreen
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.Preference
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceVisibilityEvaluator
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.PrefixListDialogFragment
+import androidx.preference.PreferenceScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.core.data.FileSource
 import org.fcitx.fcitx5.android.core.data.PluginLoadFailed
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceVisibilityEvaluator
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.PrefixListDialogFragment
 import org.fcitx.fcitx5.android.utils.addCategory
 import org.fcitx.fcitx5.android.utils.addPreference
 
 class PluginFragment : PaddingPreferenceFragment() {
 
-    private var firstRun = true
+    private val refreshRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val policyListener = ManagedPreferenceProvider.OnChangeListener { key ->
+        val advanced = AppPrefs.getInstance().advanced
+        if (key == advanced.allowOriginalPlugins.key || key == advanced.allowedPluginPrefixes.key) {
+            refreshRequests.tryEmit(Unit)
+        }
+    }
+    private var displayed: DataManager.PluginSet? = null
+    private lateinit var reloadPreference: Preference
     private var evaluator: ManagedPreferenceVisibilityEvaluator? = null
 
     private fun pluginPrefixesSummary() = AppPrefs.getInstance().advanced.allowedPluginPrefixes.getValue().joinToString(", ")
@@ -58,76 +76,57 @@ class PluginFragment : PaddingPreferenceFragment() {
         super.onDestroy()
     }
 
-    private lateinit var synced: DataManager.PluginSet
-    private lateinit var detected: DataManager.PluginSet
-
     private val packageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            refreshPreferencesWhenNeeded()
-        }
-    }
-
-    private fun DataManager.whenSynced(block: () -> Unit) {
-        lifecycleScope.launch {
-            if (!synced) {
-                suspendCancellableCoroutine {
-                    if (synced) {
-                        it.resumeWith(Result.success(Unit))
-                    } else {
-                        addOnNextSyncedCallback {
-                            it.resumeWith(Result.success(Unit))
-                        }
-                    }
-                }
-            }
-            block.invoke()
+            refreshRequests.tryEmit(Unit)
         }
     }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        DataManager.whenSynced {
-            synced = DataManager.getSyncedPluginSet()
-            detected = DataManager.detectPlugins()
-            preferenceScreen = createPreferenceScreen()
-        }
+        DataManager.pluginState.value?.let(::showPlugins)
     }
 
-    private fun refreshPreferencesWhenNeeded() {
-        DataManager.whenSynced {
-            val newDetected = DataManager.detectPlugins()
-            if (detected != newDetected) {
-                detected = newDetected
-                preferenceScreen = createPreferenceScreen()
+    private fun showPlugins(plugins: DataManager.PluginSet) {
+        if (displayed == plugins) return
+        displayed = plugins
+        preferenceScreen = createPreferenceScreen(plugins)
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                combine(
+                    DataManager.pluginState.filterNotNull(),
+                    refreshRequests.onStart { emit(Unit) }
+                ) { plugins, _ -> plugins }.collectLatest { plugins ->
+                    showPlugins(plugins)
+                    val detected = withContext(Dispatchers.IO) { DataManager.detectPlugins() }
+                    reloadPreference.isVisible = plugins.needsReload(detected)
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        AppPrefs.getInstance().advanced.registerOnChangeListener(policyListener)
         requireContext().registerReceiver(packageChangeReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_REPLACED)
             addDataScheme("package")
         })
-        /**
-         * [onResume] got called after [onCreatePreferences] when the fragment is created and
-         * shown for the first time
-         */
-        if (firstRun) {
-            firstRun = false
-            return
-        }
-        // try refresh plugin list when the user navigate back from other apps
-        refreshPreferencesWhenNeeded()
     }
 
     override fun onPause() {
-        super.onPause()
+        AppPrefs.getInstance().advanced.unregisterOnChangeListener(policyListener)
         requireContext().unregisterReceiver(packageChangeReceiver)
+        super.onPause()
     }
 
-    private fun createPreferenceScreen(): PreferenceScreen =
+    private fun createPreferenceScreen(plugins: DataManager.PluginSet): PreferenceScreen =
         preferenceManager.createPreferenceScreen(requireContext()).apply {
             addCategory(R.string.settings_plugin_compatibility) {
                 val advanced = AppPrefs.getInstance().advanced
@@ -146,18 +145,13 @@ class PluginFragment : PaddingPreferenceFragment() {
                     })
                 }
             }
-            if (synced != detected) {
-                addPreference(R.string.plugin_needs_reload, icon = R.drawable.ic_baseline_info_24) {
-                    DataManager.addOnNextSyncedCallback {
-                        synced = DataManager.getSyncedPluginSet()
-                        detected = DataManager.detectPlugins()
-                        preferenceScreen = createPreferenceScreen()
-                    }
-                    // DataManager.sync and and restart fcitx
-                    FcitxDaemon.restartFcitx()
-                }
-            }
-            val (loaded, failed) = synced
+            reloadPreference = addPreference(
+                R.string.plugin_needs_reload,
+                icon = R.drawable.ic_baseline_info_24,
+                onClick = { FcitxDaemon.restartFcitx() }
+            ).apply { isVisible = false }
+            val loaded = plugins.loaded
+            val failed = plugins.failed
             if (loaded.isEmpty() && failed.isEmpty()) {
                 // use PreferenceCategory to show a divider below the "reload" preference
                 addCategory(R.string.no_plugins) {

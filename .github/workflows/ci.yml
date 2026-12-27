@@ -97,6 +97,7 @@ jobs:
             --tests 'org.fcitx.fcitx5.android.voice.*' \
             --tests 'org.fcitx.fcitx5.android.ui.main.settings.behavior.VoiceCloudFormTest' \
             --tests 'org.fcitx.fcitx5.android.data.UserDataRestoreTransactionTest' \
+            --tests 'org.fcitx.fcitx5.android.core.data.PluginSetTest' \
             --tests 'org.fcitx.fcitx5.android.input.keyboard.MacroRunnerTest' \
             --tests 'org.fcitx.fcitx5.android.ui.main.settings.PreferenceShapeResolverTest' \
             --tests 'org.fcitx.fcitx5.android.ui.main.settings.SettingsCatalogTest' \
