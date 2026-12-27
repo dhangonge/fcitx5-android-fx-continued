@@ -6,16 +6,15 @@ package org.fcitx.fcitx5.android.ui.main.settings.theme
 
 import android.os.Build
 import android.os.Bundle
-import androidx.core.os.bundleOf
-import androidx.navigation.fragment.findNavController
-import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsFocusRequest
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import androidx.annotation.Keep
+import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.fragment.findNavController
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
@@ -23,6 +22,8 @@ import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsPage
+import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsFocusRequest
 import splitties.dimensions.dp
 import splitties.resources.styledColor
 import splitties.views.backgroundColor
@@ -102,7 +103,7 @@ class ThemeFragment : Fragment() {
             elevation = 0f
         }
 
-        constraintLayout {
+        val content = constraintLayout {
             add(previewWrapper, lParams(height = wrapContent) {
                 topOfParent()
                 startOfParent()
@@ -115,6 +116,7 @@ class ThemeFragment : Fragment() {
                 bottomOfParent()
             })
         }
+        settingsPage(content, liftOnScroll = false)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

@@ -14,8 +14,6 @@ import org.fcitx.fcitx5.android.utils.lazyRoute
 class AddonConfigFragment : FcitxPreferenceFragment() {
     private val args by lazyRoute<SettingsRoute.AddonConfig>()
 
-    override fun getPageTitle(): String = args.name
-
     override suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig {
         val addon = args.uniqueName
         val raw = fcitx.getAddonConfig(addon)

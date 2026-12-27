@@ -6,11 +6,10 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import android.content.Intent
 import android.net.Uri
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
@@ -19,7 +18,6 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
-import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.webeditor.ImeWebEditorBridgeServer
 import org.fcitx.fcitx5.android.voice.VoiceAsrSettingsActivity
@@ -39,8 +37,7 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
         GROUP_TOOLBAR -> setOf("tool_edit_buttons", "tool_voice_models")
         else -> emptySet()
     }
-    protected open val pageTitle: Int get() = groupTitleRes(group)
-    private val viewModel: MainViewModel by activityViewModels()
+    override fun getPageTitle() = getString(groupTitleRes(group))
 
     private var calibrationPreference: Preference? = null
     private var textLayoutFileSelectPreference: Preference? = null
@@ -142,7 +139,6 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
 
     override fun onResume() {
         super.onResume()
-        viewModel.setToolbarTitle(getString(pageTitle))
         if (selectedTools.any { it in setOf("tool_text_layout_editor", TEXT_LAYOUT_FILE_SELECT_PREF_KEY, "tool_numeric_layout_override", "tool_web_editor_bridge") }) {
             textLayoutFileSelectPreference?.summary = buildCurrentTextLayoutFileSummary()
             numericLayoutOverridePreference?.summary = buildNumericLayoutOverrideSummary()

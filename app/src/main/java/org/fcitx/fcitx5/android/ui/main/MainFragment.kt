@@ -12,13 +12,14 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import androidx.core.view.MenuProvider
-import androidx.lifecycle.Lifecycle
+import androidx.navigation.fragment.findNavController
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.databinding.FragmentSettingsHomeBinding
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
-import androidx.navigation.fragment.findNavController
 import org.fcitx.fcitx5.android.ui.main.settings.catalog.SettingsCatalog
 import org.fcitx.fcitx5.android.ui.main.settings.catalog.SettingsNavigator
+import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchController
 import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.addCategory
 import org.fcitx.fcitx5.android.utils.item
@@ -30,11 +31,11 @@ class MainFragment : PaddingPreferenceFragment() {
         view: View, savedInstanceState: Bundle?
     ) {
         super.onViewCreated(view, savedInstanceState)
-        // AboutMenuProvider is tied to viewLifecycleOwner, so the about menu items
-        // are automatically shown when this Fragment is visible and removed when it's not
-        requireActivity().addMenuProvider(
-            AboutMenuProvider(), viewLifecycleOwner, Lifecycle.State.RESUMED
+        val binding = FragmentSettingsHomeBinding.bind(view)
+        SettingsSearchController(
+            requireActivity() as MainActivity, binding, viewLifecycleOwner, findNavController()
         )
+        binding.toolbar.addMenuProvider(AboutMenuProvider(), viewLifecycleOwner)
     }
 
     private inner class AboutMenuProvider : MenuProvider {
@@ -68,7 +69,7 @@ class MainFragment : PaddingPreferenceFragment() {
                             setIcon(entry.icon)
                             isSingleLineTitle = false
                             setOnPreferenceClickListener {
-                                SettingsNavigator.open(requireActivity() as androidx.appcompat.app.AppCompatActivity, findNavController(), entry.target)
+                                SettingsNavigator.open(requireActivity() as MainActivity, findNavController(), entry.target)
                                 true
                             }
                         })

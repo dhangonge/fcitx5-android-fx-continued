@@ -10,7 +10,6 @@ import androidx.navigation.NavController
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsFocusRequest
-import org.fcitx.fcitx5.android.utils.navigateWithAnim
 
 object SettingsNavigator {
     fun open(activity: AppCompatActivity, nav: NavController, target: SettingsTarget, focusKey: String? = null) {
@@ -38,7 +37,7 @@ object SettingsNavigator {
             }
             is SettingsTarget.Activity -> return
         }
-        nav.navigateWithAnim(route)
+        nav.navigate(route)
         if (focusKey != null) {
             nav.currentBackStackEntry?.savedStateHandle?.set(SettingsFocusRequest.STATE_KEY, SettingsFocusRequest(focusKey))
         }

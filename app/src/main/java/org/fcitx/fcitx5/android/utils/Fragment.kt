@@ -10,7 +10,7 @@ import androidx.navigation.fragment.findNavController
 import androidx.navigation.toRoute
 
 fun <T : Any> Fragment.navigateWithAnim(route: T) {
-    findNavController().navigateWithAnim(route)
+    findNavController().navigate(route)
 }
 
 inline fun <reified T : Any> Fragment.lazyRoute() = lazy {

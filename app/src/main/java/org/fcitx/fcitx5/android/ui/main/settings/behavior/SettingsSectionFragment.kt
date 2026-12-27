@@ -24,7 +24,7 @@ class SettingsSectionFragment : KeyboardGroupFragment() {
         .filter { it.section == section && it.provider == "keyboard" }.map { it.key }.toSet()
     override val selectedTools: Set<String> get() = SettingsCatalog.actions
         .filter { it.section == section && it.kind == SettingsCatalog.Kind.TOOL }.map { it.key }.toSet()
-    override val pageTitle: Int get() = SettingsCatalog.sectionTitle(section)
+    override fun getPageTitle() = getString(SettingsCatalog.sectionTitle(section))
     private var advancedEvaluator: ManagedPreferenceVisibilityEvaluator? = null
 
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {

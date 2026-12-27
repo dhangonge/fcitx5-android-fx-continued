@@ -12,17 +12,20 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.navigation.NavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.search.SearchView
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.databinding.ActivityMainBinding
+import org.fcitx.fcitx5.android.databinding.FragmentSettingsHomeBinding
 import org.fcitx.fcitx5.android.ui.main.settings.catalog.SettingsNavigator
 
 class SettingsSearchController(
     private val activity: AppCompatActivity,
-    private val binding: ActivityMainBinding,
+    private val binding: FragmentSettingsHomeBinding,
+    private val owner: LifecycleOwner,
     private val nav: NavController
 ) {
     private val index = SettingsSearchIndex.fromCatalog { activity.getString(it) }
@@ -41,19 +44,21 @@ class SettingsSearchController(
     init {
         binding.settingsSearchView.setupWithSearchBar(binding.settingsSearchBar)
         // Own the priority explicitly; XML disables SearchView's separate back handler.
-        activity.onBackPressedDispatcher.addCallback(activity, back)
+        activity.onBackPressedDispatcher.addCallback(owner, back)
         binding.settingsSearchView.setStatusBarSpacerEnabled(false)
         binding.settingsSearchView.addTransitionListener { _, _, state ->
             if (state == SearchView.TransitionState.SHOWING) {
                 // NavHost callbacks may have started after Activity.onCreate.
                 back.remove()
-                activity.onBackPressedDispatcher.addCallback(activity, back)
+                activity.onBackPressedDispatcher.addCallback(owner, back)
             }
             back.isEnabled = state != SearchView.TransitionState.HIDDEN
             if (state == SearchView.TransitionState.HIDDEN) {
                 val entry = pendingEntry
                 pendingEntry = null
-                if (entry != null) SettingsNavigator.open(activity, nav, entry.target, entry.focusKey)
+                if (entry != null && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    SettingsNavigator.open(activity, nav, entry.target, entry.focusKey)
+                }
             }
         }
         binding.settingsSearchResults.layoutManager = LinearLayoutManager(activity)
@@ -64,11 +69,6 @@ class SettingsSearchController(
             binding.settingsSearchEmpty.isVisible = matches.isEmpty()
             binding.settingsSearchEmpty.setText(if (query.isNullOrBlank()) R.string.settings_search_prompt else R.string.settings_search_empty)
         }
-    }
-
-    fun setHome(home: Boolean) {
-        binding.searchBarContainer.isVisible = home
-        if (!home) binding.settingsSearchView.hide()
     }
 
     private class ResultsAdapter(private val open: (SettingsSearchEntry) -> Unit) : RecyclerView.Adapter<ResultsAdapter.Holder>() {

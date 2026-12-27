@@ -12,8 +12,10 @@ import android.widget.FrameLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
+import java.util.concurrent.TimeUnit
 import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsPage
 import splitties.views.dsl.core.frameLayout
 
 abstract class ProgressFragment : Fragment() {
@@ -26,6 +28,8 @@ abstract class ProgressFragment : Fragment() {
 
     abstract suspend fun initialize(): View
 
+    protected open fun getPageTitle(): String? = null
+
     protected val viewModel: MainViewModel by activityViewModels()
 
     protected val fcitx
@@ -36,16 +40,20 @@ abstract class ProgressFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        return requireContext().frameLayout().also { root = it }
+        isInitialized = false
+        root = requireContext().frameLayout()
+        return settingsPage(root, getPageTitle())
     }
 
     final override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        lifecycleScope.withLoadingDialog(requireContext()) {
-            val newView = initialize().apply { alpha = 0f }
+        // Wait for the initial list, bounded by the loading dialog's threshold.
+        val threshold = 200L
+        postponeEnterTransition(threshold, TimeUnit.MILLISECONDS)
+        viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext(), threshold = threshold) {
+            val newView = initialize()
             isInitialized = true
-            root.removeAllViews()
             root.addView(newView)
-            newView.animate().setDuration(150L).alphaBy(1f)
+            startPostponedEnterTransition()
         }
     }
 }

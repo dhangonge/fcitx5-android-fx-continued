@@ -6,15 +6,17 @@ package org.fcitx.fcitx5.android.ui.common
 
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.ViewGroup
 import android.view.View
+import android.view.ViewGroup
+import androidx.annotation.CallSuper
+import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.fragment.findNavController
 import org.fcitx.fcitx5.android.ui.main.MainActivity
+import org.fcitx.fcitx5.android.ui.main.modified.MyPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsPreferenceDecoration
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsPreferenceHighlighter
+import org.fcitx.fcitx5.android.ui.main.settings.design.settingsPage
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsFocusRequest
-import androidx.annotation.CallSuper
-import org.fcitx.fcitx5.android.ui.main.modified.MyPreferenceFragment
 import org.fcitx.fcitx5.android.utils.applyNavBarInsetsBottomPadding
 
 abstract class PaddingPreferenceFragment : MyPreferenceFragment() {
@@ -55,13 +57,19 @@ abstract class PaddingPreferenceFragment : MyPreferenceFragment() {
         super.onDestroyView()
     }
 
+    protected open fun getPageTitle(): String? = null
+
     @CallSuper
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
-    ) = super.onCreateView(inflater, container, savedInstanceState).apply {
+    ): View {
+        val content = super.onCreateView(inflater, container, savedInstanceState)
         listView.isNestedScrollingEnabled = true
         listView.applyNavBarInsetsBottomPadding()
+        return if (activity is MainActivity && parentFragment is NavHostFragment) {
+            settingsPage(content, getPageTitle())
+        } else content
     }
 }

@@ -13,8 +13,6 @@ import org.fcitx.fcitx5.android.utils.lazyRoute
 class InputMethodConfigFragment : FcitxPreferenceFragment() {
     val args by lazyRoute<SettingsRoute.InputMethodConfig>()
 
-    override fun getPageTitle(): String = args.name
-
     override suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig {
         return fcitx.getImConfig(args.uniqueName)
     }

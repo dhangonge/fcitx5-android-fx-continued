@@ -26,7 +26,7 @@ import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.utils.addPreference
 
 abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
-    abstract fun getPageTitle(): String
+    override fun getPageTitle(): String? = arguments?.getString("name")
     abstract suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig
     abstract suspend fun saveConfig(fcitx: FcitxAPI, newConfig: RawConfig)
 
@@ -154,10 +154,5 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
 
         walk(descRoot)
         return maxProtocol
-    }
-
-    override fun onStart() {
-        super.onStart()
-        viewModel.setToolbarTitle(getPageTitle())
     }
 }
