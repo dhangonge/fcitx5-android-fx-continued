@@ -10,47 +10,22 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
-import android.widget.LinearLayout
 import android.widget.TextView
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.AuxBarAction
-import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
-import org.fcitx.fcitx5.android.input.config.ConfigProvider
-import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.ui.main.settings.preview.PreviewInputMethodEntry
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import splitties.dimensions.dp
-import java.io.File
 
-/**
- * Keyboard preview manager, responsible for previewing keyboard layouts.
- *
- * Main functions:
- * - [updatePreview] - Update keyboard preview
- * - [clear] - Clear preview keyboard
- *
- * How it works:
- * 1. Build in-memory JSON to store current layout
- * 2. Temporarily replace ConfigProvider with PreviewConfigProvider (provides in-memory JSON)
- * 3. Load TextKeyboard for preview (reads from in-memory JSON, no disk I/O)
- * 4. Restore original ConfigProvider
- *
- * Usage example:
- * ```kotlin
- * val previewManager = KeyboardPreviewManager(context, container, entries)
- * previewManager.updatePreview(layoutName, subModeLabel, fcitxConnection)
- * ```
- */
+/** Editor previews own their unsaved layout and never publish it to the running IME. */
 class KeyboardPreviewManager(
     private val context: Context,
     private val previewContainer: ViewGroup,
@@ -68,12 +43,10 @@ class KeyboardPreviewManager(
      *
      * @param layoutName Layout name
      * @param previewSubModeLabel Submode label, null for default
-     * @param fcitxConnection Fcitx connection for getting current input method
      */
     fun updatePreview(
         layoutName: String,
-        previewSubModeLabel: String?,
-        fcitxConnection: FcitxConnection
+        previewSubModeLabel: String?
     ) {
         previewContainer.removeAllViews()
 
@@ -98,23 +71,11 @@ class KeyboardPreviewManager(
 
         val tempJson = JsonObject(mapOf(layoutName to JsonObject(subModeMap)))
 
-        // Temporarily replace the layout file and reload
-        val provider = ConfigProviders.provider
-        val tempProvider = PreviewConfigProvider(tempJson, provider)
-
-        ConfigProviders.provider = tempProvider
-        TextKeyboard.clearCachedKeyDefLayouts()
-
         try {
-            createKeyboardPreview(layoutName, previewSubModeLabel, effectiveSubModeKey, fcitxConnection)
+            createKeyboardPreview(layoutName, previewSubModeLabel, effectiveSubModeKey, tempJson)
         } catch (e: Exception) {
             android.util.Log.e("KeyboardPreview", "Failed to create keyboard preview for layout: $layoutName, submode: $previewSubModeLabel", e)
             showError(e.message ?: "Unknown error")
-        } finally {
-            // Restore the real layout provider after the preview has been built. The preview
-            // keyboard owns its layout state, so there is no shared IME left to restore.
-            ConfigProviders.provider = provider
-            TextKeyboard.clearCachedKeyDefLayouts()
         }
     }
 
@@ -215,7 +176,7 @@ class KeyboardPreviewManager(
         layoutName: String,
         previewSubModeLabel: String?,
         effectiveSubModeKey: String?,
-        fcitxConnection: FcitxConnection
+        previewLayout: JsonObject
     ) {
         val theme = ThemeManager.activeTheme
 
@@ -230,7 +191,7 @@ class KeyboardPreviewManager(
             base = TextKeyboard.ime
         )
 
-        previewKeyboard = TextKeyboard(context, theme, previewIme, isPreview = true).apply {
+        previewKeyboard = TextKeyboard(context, theme, previewIme, isPreview = true, previewLayout = previewLayout).apply {
             val displayMetrics = context.resources.displayMetrics
             val screenHeight = displayMetrics.heightPixels
 
@@ -252,12 +213,6 @@ class KeyboardPreviewManager(
             val effectivePercent = (basePercent * rowScale).coerceIn(10f, 90f)
             val keyboardHeight = (screenHeight * effectivePercent / 100f).toInt()
 
-            // Get keyboard side and bottom padding from preferences
-            val sidePadding = keyboardPrefs.keyboardSidePadding.getValue()
-            val bottomPadding = keyboardPrefs.keyboardBottomPadding.getValue()
-            val sidePaddingPx = (sidePadding * displayMetrics.density).toInt()
-            val bottomPaddingPx = (bottomPadding * displayMetrics.density).toInt()
-
             val layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 keyboardHeight
@@ -275,7 +230,6 @@ class KeyboardPreviewManager(
 
             onInputMethodUpdate(previewIme)
             setTextScale(1.0f)
-            refreshStyle()
             updateAuxBarActions(emptyList<AuxBarAction>())
             previewBlurMask.applyTheme(theme, ThemeManager.prefs.keyBorder.getValue())
             previewBlurMask.bindKeyboard(this)
@@ -376,21 +330,6 @@ class KeyboardPreviewManager(
         return bitmap
     }
 
-    /**
-     * Temporary config provider for preview using in-memory JSON.
-     */
-    private class PreviewConfigProvider(
-        private val tempJson: JsonObject,
-        private val delegate: ConfigProvider
-    ) : ConfigProvider {
-        override fun textKeyboardLayoutFile(): File? = null
-        override fun textKeyboardLayoutJson(): JsonObject = tempJson
-        override fun popupPresetFile(): File? = delegate.popupPresetFile()
-        override fun fontsetFile(): File? = delegate.fontsetFile()
-        override fun buttonsLayoutConfigFile(): File? = delegate.buttonsLayoutConfigFile()
-        override fun writeFontsetPathMap(pathMap: Map<String, List<String>>): Result<File> =
-            delegate.writeFontsetPathMap(pathMap)
-    }
 }
 
 /**

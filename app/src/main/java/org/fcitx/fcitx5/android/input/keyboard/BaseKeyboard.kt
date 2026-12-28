@@ -196,6 +196,7 @@ abstract class BaseKeyboard(
     }
 
     private var lastSplitLandscapeState = false
+    private var lastSplitGap = 0f
 
     private class TouchTarget(val view: KeyView)
 
@@ -233,6 +234,7 @@ abstract class BaseKeyboard(
         super.onAttachedToWindow()
         spaceSwipeMoveCursor.registerOnChangeListener(spaceSwipeChangeListener)
         splitKeyboardManager.registerListener(splitStateChangeListener)
+        spaceKeys.forEach { it.swipeEnabled = spaceSwipeMoveCursor.getValue() }
     }
 
     override fun onDetachedFromWindow() {
@@ -257,7 +259,7 @@ abstract class BaseKeyboard(
             append("|numbers:").append(addNumberRow)
             append("|orient:").append(resources.configuration.orientation)
             append("|composing:").append(composing)
-            append("|gapScale:").append(horizontalGapScale)
+            append("|gap:").append(effectiveGap(horizontalGapScale))
             append("|border:").append(prefs.keyBorder.getValue()).append(prefs.keyBorderStroke.getValue())
             append("|ripple:").append(prefs.keyRippleEffect.getValue())
             append("|radius:").append(prefs.keyRadius.getValue())
@@ -355,6 +357,7 @@ abstract class BaseKeyboard(
 
         val splitKeyboard = splitKeyboardManager.shouldUseSplitKeyboard(width)
         lastSplitLandscapeState = splitKeyboard
+        lastSplitGap = splitGapPercent()
         val sourceRows = keyLayout
         val originalHeights = resolveRowHeightPercents(sourceRows)
         val existingNumberRow = NumberRowKeys.alreadyPresent(sourceRows)
@@ -1080,11 +1083,23 @@ abstract class BaseKeyboard(
         }
     }
 
+    private fun effectiveGap(scale: Float): Int {
+        val prefs = ThemeManager.prefs
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val margin = if (landscape) prefs.keyHorizontalMarginLandscape else prefs.keyHorizontalMargin
+        return KeyboardGeometry.marginDp(margin.getValue(), scale)
+    }
+
+    internal fun refreshSplitLayoutIfNeeded() {
+        val split = splitKeyboardManager.shouldUseSplitKeyboard(width)
+        if (split != lastSplitLandscapeState || split && lastSplitGap != splitGapPercent()) refreshStyle()
+    }
+
     fun setHorizontalGapScale(scale: Float) {
         val target = scale.coerceIn(0.5f, 1f)
-        if (kotlin.math.abs(horizontalGapScale - target) < 0.01f) return
+        val oldGap = effectiveGap(horizontalGapScale)
         horizontalGapScale = target
-        refreshStyle()
+        if (oldGap != effectiveGap(target)) refreshStyle()
     }
 
     protected open fun onStyleRefreshFinished() {

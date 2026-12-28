@@ -115,7 +115,7 @@ object FontProviders {
      * @return Font size in sp
      */
     fun getFontSize(key: String, default: Float): Float {
-        val cacheKey = "$key|$default"
+        val cacheKey = "$fontGeneration|$key|$default"
         synchronized(fontSizeResultCache) {
             fontSizeResultCache[cacheKey]?.let { return it }
         }
@@ -167,8 +167,9 @@ object FontProviders {
             }
             onComplete?.invoke(fonts)
         }
-        if (provider is DefaultFontProvider) {
-            (provider as DefaultFontProvider).preloadFontsAsync(completion)
+        val current = provider
+        if (current is DefaultFontProvider) {
+            current.preloadFontsAsync(completion)
         } else {
             completion(fontTypefaceMap)
         }

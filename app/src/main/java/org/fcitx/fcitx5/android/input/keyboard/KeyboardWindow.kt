@@ -140,7 +140,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private val layerHistory = ArrayDeque<String>()
     private var noConfigAuxBarFallbackActive = false
     private var fontRefreshPending = false
-    private var lastRefreshedFontGeneration = -1L
+    private var lastRefreshedFontGeneration = FontProviders.fontGeneration
+    private var currentGapScale = 1f
     private var companionHeightPercentOverride: Int? = null
     private var companionHeightPxOverride: Int? = null
     private val inputLifecycleTracker = KeyboardInputLifecycleTracker()
@@ -154,7 +155,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
      * [currentKeyboardName] cannot tell the two apart.
      */
     private fun numericLayoutShowing(): Boolean =
-        currentKeyboardName == NumberKeyboard.Name || TextKeyboard.isNumericLayoutShowing()
+        currentKeyboardName == NumberKeyboard.Name || TextKeyboard.hasNumericOverride()
 
     private fun clearCompanionKeyboardHeightOverride() {
         companionHeightPercentOverride = null
@@ -196,6 +197,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
      * Lightweight alternative to [refreshAllKeyboards] used e.g. after toggling
      * floating mode to force alt-text layout recalculation.
      */
+    internal fun refreshSplitLayout() {
+        currentKeyboard?.refreshSplitLayoutIfNeeded()
+        reapplyReturnKeyDrawable()
+    }
+
     fun refreshCurrentKeyboard() {
         currentKeyboard?.refreshStyle()
         reapplyReturnKeyDrawable()
@@ -306,6 +312,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
                 )
             }
             keyboardView.apply { add(it, lParams(matchParent, matchParent)) }
+            it.setHorizontalGapScale(currentGapScale)
+            if (it.width > 0) it.refreshSplitLayoutIfNeeded()
             it.setTextScale(currentTextScale)
             it.onAttach()
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
@@ -602,7 +610,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         // "numeric_layout_override" preference changed. Re-resolve the override before honouring
         // the request: once it no longer resolves, EditorInfo must be re-applied so the editor
         // falls back to the built-in number keyboard instead of a stale custom layout.
-        val overrideInvalidated = keepLayoutRequested && TextKeyboard.isNumericLayoutShowing() &&
+        val overrideInvalidated = keepLayoutRequested && TextKeyboard.hasNumericOverride() &&
             TextKeyboard.revalidateNumericLayoutOverride()
         val keepCurrentLayout = keepLayoutRequested && !overrideInvalidated
         // Read before clearForcedLayoutKey below, which can change the resolved height.
@@ -762,6 +770,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     fun setHorizontalGapScale(scale: Float) {
         val target = scale.coerceIn(0.5f, 1f)
+        currentGapScale = target
         currentKeyboard?.setHorizontalGapScale(target)
     }
 

@@ -320,7 +320,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                     }
 
                     currentLayout?.let { name ->
-                        previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                        previewManager.updatePreview(name, resolvePreviewLabel())
                         updateSaveButtonState()
                     }
                 }
@@ -330,7 +330,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                         rows[rowIndex].removeAt(keyIndex)
                         rowsAdapter?.notifyRowChanged(rowIndex)
                         currentLayout?.let { name ->
-                            previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                            previewManager.updatePreview(name, resolvePreviewLabel())
                             updateSaveButtonState()
                         }
                     }
@@ -364,7 +364,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                     }
                     refreshAuxBarKeysInDialog()
                     currentLayout?.let { name ->
-                        previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                        previewManager.updatePreview(name, resolvePreviewLabel())
                         updateSaveButtonState()
                     }
                 }
@@ -374,7 +374,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                         keys.removeAt(keyIndex)
                         refreshAuxBarKeysInDialog()
                         currentLayout?.let { name ->
-                            previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                            previewManager.updatePreview(name, resolvePreviewLabel())
                             updateSaveButtonState()
                         }
                     }
@@ -482,7 +482,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         buildSpinner()
         buildSubModeSpinner()
         buildRows()
-        run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection) }
+        run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel()) }
         maybePromptSwitchToFcitxIme()
 
         // Show toast to indicate current editing layout
@@ -754,7 +754,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 }
 
                 buildRows()
-                run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection) }
+                run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel()) }
 
                 // Show toast when switching IME/layout - only if editing target changed
                 val layoutName = currentLayout ?: return@onItemSelected
@@ -990,7 +990,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         buildSpinner()
         buildSubModeSpinner()
         buildRows()
-        run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection) }
+        run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel()) }
         updateSaveButtonState()
         showToast(getString(R.string.text_keyboard_layout_editing_default, newName))
     }
@@ -1020,7 +1020,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 try {
                     previewSubModeLabel = selected
                     // Update preview and editor rows to show the selected submode layout
-                    run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection) }
+                    run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel()) }
                     buildRows()
                     updateSaveButtonState()
 
@@ -1211,7 +1211,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 buildSpinner()
                 buildSubModeSpinner(forceResetSelection = true)
                 buildRows()
-                run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection) }
+                run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel()) }
                 updateSaveButtonState()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -1239,7 +1239,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
 
                 buildSubModeSpinner(forceResetSelection = true)
                 buildRows()
-                run { val name = currentLayout ?: return@run; previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection) }
+                run { val name = currentLayout ?: return@run; previewManager.updatePreview(name, resolvePreviewLabel()) }
                 updateSaveButtonState()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -1281,7 +1281,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 buildSpinner()
                 buildSubModeSpinner(forceResetSelection = true)
                 buildRows()
-                run { val name = currentLayout ?: return@run; previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection) }
+                run { val name = currentLayout ?: return@run; previewManager.updatePreview(name, resolvePreviewLabel()) }
                 updateSaveButtonState()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -1299,7 +1299,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
 
             buildRows()
             buildSubModeSpinner(forceResetSelection = false)
-            run { val name = currentLayout ?: return@run; previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection) }
+            run { val name = currentLayout ?: return@run; previewManager.updatePreview(name, resolvePreviewLabel()) }
             updateSaveButtonState()
             showToast(getString(R.string.text_keyboard_layout_submode_added, actualLabel))
         } else {
@@ -1333,7 +1333,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 buildSubModeSpinner(forceResetSelection = true)
                 currentRowsRef = entries[validLayout] ?: mutableListOf()
                 rowsAdapter?.updateRows(currentRowsRef)
-                run { val name = currentLayout ?: return@run; previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection) }
+                run { val name = currentLayout ?: return@run; previewManager.updatePreview(name, resolvePreviewLabel()) }
                 updateSaveButtonState()
             } else {
                 android.util.Log.e("TextKeyboardEditor", "No valid layout found in entries")
@@ -1394,7 +1394,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                     rowsRecyclerView.post {
                         rowsAdapter?.notifyDataSetChanged()
                         currentLayout?.let { name ->
-                            previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                            previewManager.updatePreview(name, resolvePreviewLabel())
                             updateSaveButtonState()
                         }
                     }
@@ -1418,7 +1418,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                             rowsAdapter?.notifyRowChanged(rowIndex)
                         }
                         currentLayout?.let { name ->
-                            previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                            previewManager.updatePreview(name, resolvePreviewLabel())
                             updateSaveButtonState()
                         }
                     }
@@ -1594,7 +1594,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                     keys.removeAt(keyIndex)
                     refreshAuxBarKeysInDialog()
                     currentLayout?.let { name ->
-                        previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                        previewManager.updatePreview(name, resolvePreviewLabel())
                         updateSaveButtonState()
                     }
                 }
@@ -1660,7 +1660,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                     rowsAdapter?.notifyRowRemoved(rowIndex)
                     // Update preview
                     currentLayout?.let { name ->
-                        previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                        previewManager.updatePreview(name, resolvePreviewLabel())
                         updateSaveButtonState()
                     }
                 }
@@ -1687,7 +1687,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         rowsRecyclerView.scrollToPosition(newPosition)
         // Update preview
         currentLayout?.let { name ->
-            previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+            previewManager.updatePreview(name, resolvePreviewLabel())
             updateSaveButtonState()
         }
     }
@@ -1952,7 +1952,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 buildSpinner()
                 buildSubModeSpinner()
                 buildRows()
-                run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection) }
+                run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel()) }
                 updateSaveButtonState() // Update save button state
                 
                 // Show toast for new IME layout
@@ -2033,7 +2033,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     private fun refreshPreviewFromSpinnerSelection() {
         syncEditingTargetFromSpinnerSelection()
         currentLayout?.let { layoutName ->
-            previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection)
+            previewManager.updatePreview(layoutName, resolvePreviewLabel())
         }
     }
 
@@ -2157,7 +2157,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 dataManager.setLayoutHeightPercentOverride(layoutName, portraitSection.readCurrentPercent())
                 dataManager.setLayoutHeightPercentOverrideLandscape(layoutName, landscapeSection.readCurrentPercent())
                 currentLayout?.let { name ->
-                    previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                    previewManager.updatePreview(name, resolvePreviewLabel())
                 }
                 updateSaveButtonState()
                 dialog.dismiss()
@@ -2309,7 +2309,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                 } else null
                 dataManager.setLayoutAuxBarConfig(layoutName, config)
                 currentLayout?.let { name ->
-                    previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
+                    previewManager.updatePreview(name, resolvePreviewLabel())
                 }
                 updateSaveButtonState()
                 dialog.dismiss()
@@ -2349,7 +2349,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
         buildSubModeSpinner(forceResetSelection = true)
         buildRows()
         currentLayout?.let { layoutName ->
-            previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection)
+            previewManager.updatePreview(layoutName, resolvePreviewLabel())
         }
         updateSaveButtonState()
         if (showSwitchToast) {
@@ -2914,7 +2914,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
     private suspend fun captureLayoutPreviewForQrShare(): android.graphics.Bitmap? = withContext(Dispatchers.Main) {
         val layoutName = currentLayout ?: return@withContext null
         // Ensure preview is refreshed to current editing target before capture.
-        previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection)
+        previewManager.updatePreview(layoutName, resolvePreviewLabel())
         repeat(10) {
             previewKeyboardContainer.requestLayout()
             previewKeyboardContainer.invalidate()
@@ -3106,7 +3106,7 @@ class TextKeyboardLayoutEditorActivity : AppCompatActivity() {
                     buildSubModeSpinner(forceResetSelection = true)
                     buildRows()
                     currentLayout?.let { layoutName ->
-                        previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection)
+                        previewManager.updatePreview(layoutName, resolvePreviewLabel())
                     }
                     updateSaveButtonState()
                     val profileLabel = displayProfile(targetProfile)

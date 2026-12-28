@@ -1725,8 +1725,8 @@ class InputView(
             val manager = SplitKeyboardStateManager.getInstance()
 
             // Try to use actual keyboardView width when available
-            val realWidthPx = keyboardView.width.takeIf { it > 0 }
-                ?: windowManager.view.width.takeIf { it > 0 }
+            val realWidthPx = windowManager.view.width.takeIf { it > 0 }
+                ?: keyboardView.width.takeIf { it > 0 }
                 ?: -1
 
             val shouldSplit = if (realWidthPx > 0) {
@@ -1746,8 +1746,8 @@ class InputView(
                 val fallbackShouldSplit = shouldSplit
                 keyboardView.post {
                     layoutLandscapeReevaluationPosted = false
-                    val measuredWidth = keyboardView.width.takeIf { it > 0 }
-                        ?: windowManager.view.width.takeIf { it > 0 }
+                    val measuredWidth = windowManager.view.width.takeIf { it > 0 }
+                        ?: keyboardView.width.takeIf { it > 0 }
                     if (measuredWidth != null &&
                         manager.shouldUseSplitKeyboard(measuredWidth) != fallbackShouldSplit
                     ) {
@@ -2248,6 +2248,7 @@ class InputView(
         if (!isFloating && isOneHanded) {
             isOneHanded = false
             oneHandModeEnabledPref = false
+            kawaiiBar.setOneHandKeyboardState(false)
         }
         isFloating = !isFloating
         if (persist) floatingModeEnabledPref = isFloating
@@ -2857,8 +2858,12 @@ class InputView(
             // Keep keyboard height source in sync with freshly reloaded key layouts.
             if (key == keyboardPrefs.splitKeyboardEnabled.key ||
                 key == keyboardPrefs.splitKeyboardThreshold.key ||
-                key == keyboardPrefs.splitKeyboardGapPercent.key ||
-                key == textKeyboardLayoutProfile.key) {
+                key == keyboardPrefs.splitKeyboardGapPercent.key
+            ) {
+                scheduleSplitRefresh()
+                return@OnChangeListener
+            }
+            if (key == textKeyboardLayoutProfile.key) {
                 (windowManager.getEssentialWindow(KeyboardWindow) as? KeyboardWindow)?.refreshAllKeyboards()
             }
 
@@ -2983,7 +2988,17 @@ class InputView(
             keyBlurMaskView.markKeyRegionsDirty()
             keyBlurMaskView.invalidate()
         }
-        windowManager.view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        windowManager.view.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            val newWidth = right - left
+            val oldWidth = oldRight - oldLeft
+            if (oldWidth > 0 && newWidth > 0 && newWidth != oldWidth &&
+                !isLandscapeOrientation && splitKeyboardUseLandscapeLayout.getValue()
+            ) {
+                val manager = SplitKeyboardStateManager.getInstance()
+                if (manager.shouldUseSplitKeyboard(oldWidth) != manager.shouldUseSplitKeyboard(newWidth)) {
+                    scheduleSplitRefresh()
+                }
+            }
             keyBlurMaskView.markKeyRegionsDirty()
             keyBlurMaskView.invalidate()
         }
@@ -3090,6 +3105,10 @@ class InputView(
         candidatesPrefs.registerOnChangeListener(onCandidatePreferenceChangeListener)
         restoreFloatingAndOneHandState()
         updateFloatingState()
+        if (isOneHanded || isFloating) {
+            updateKeyboardSize()
+            updateOneHandGapScale(force = true)
+        }
         updateFloatingHandlesVisibility()
         updateOneHandHandleVisibility()
         updateSplitBackgroundVisibility()
@@ -3180,6 +3199,31 @@ class InputView(
         updateKeyboardSize()
     }
 
+    private var splitRefreshPending = false
+
+    private fun scheduleSplitRefresh() {
+        if (splitRefreshPending) return
+        splitRefreshPending = true
+        postOnAnimation {
+            splitRefreshPending = false
+            if (!isAttachedToWindow) return@postOnAnimation
+            keyboardWindow.refreshSplitLayout()
+            updateKeyboardSize()
+            requestBlurRefresh(hierarchyChanged = true)
+        }
+    }
+
+    private var barLayoutPending = false
+
+    private fun refreshBarAfterResize() {
+        if (barLayoutPending) return
+        barLayoutPending = true
+        kawaiiBar.view.doOnNextLayout {
+            barLayoutPending = false
+            kawaiiBar.refreshButtonsLayout()
+        }
+    }
+
     private fun updateKeyboardSize() {
         applyStoredOneHandSideIfNeeded()
 
@@ -3250,7 +3294,7 @@ class InputView(
                 0
             )
             kawaiiBar.view.setPadding(0, 0, 0, 0)
-            kawaiiBar.view.post { kawaiiBar.refreshButtonsLayout() }
+            refreshBarAfterResize()
             syncOneHandHandleUi()
             updateHandlePosition()
             syncKeyboardBoundsAfterLayout()
@@ -3282,17 +3326,17 @@ class InputView(
                 startToEndOf(leftPaddingSpace)
                 endToStartOf(rightPaddingSpace)
             }
-            kawaiiBar.view.updateLayoutParams<LayoutParams> {
-                width = LayoutParams.MATCH_PARENT
-                startToEnd = unset
-                endToStart = unset
-                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-            }
+        }
+        kawaiiBar.view.updateLayoutParams<LayoutParams> {
+            width = LayoutParams.MATCH_PARENT
+            startToEnd = unset
+            endToStart = unset
+            startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
         }
         preedit.ui.root.setPadding(sidePadding, 0, sidePadding, 0)
         kawaiiBar.view.setPadding(sidePadding, 0, sidePadding, 0)
-        kawaiiBar.view.post { kawaiiBar.refreshButtonsLayout() }
+        refreshBarAfterResize()
         if (isEffectiveFloating) {
             keyboardView.post {
                 clampFloatingPosition()

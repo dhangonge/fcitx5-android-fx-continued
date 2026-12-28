@@ -92,8 +92,7 @@ abstract class KeyView(
             if (landscape) prefs.keyHorizontalMarginLandscape else prefs.keyHorizontalMargin
         val vMarginPref =
             if (landscape) prefs.keyVerticalMarginLandscape else prefs.keyVerticalMargin
-        val hScale = horizontalGapScale.coerceIn(0.5f, 1f)
-        val hMarginValue = (hMarginPref.getValue().toFloat() * hScale).roundToInt().coerceAtLeast(0)
+        val hMarginValue = KeyboardGeometry.marginDp(hMarginPref.getValue(), horizontalGapScale)
         hMargin = if (def.margin) dp(hMarginValue) else 0
         vMargin = if (def.margin) dp(vMarginPref.getValue()) else 0
         cornerLabelHorizontalSafeInset = dp(3)

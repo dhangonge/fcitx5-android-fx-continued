@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.data.prefs
 import android.content.Context
 import android.content.res.Configuration
 import android.util.Log
+import org.fcitx.fcitx5.android.input.keyboard.KeyboardGeometry
 import org.fcitx.fcitx5.android.utils.DeviceInfoCollector
 import org.fcitx.fcitx5.android.utils.DeviceType
 
@@ -107,42 +108,21 @@ class SplitKeyboardStateManager private constructor(private val context: Context
      * - Multi-window / split-screen mode
      */
     fun calculateKeyboardWidthDp(): Int {
-        val displayMetrics = context.resources.displayMetrics
-        val screenWidthPx = displayMetrics.widthPixels
-        val density = displayMetrics.density
-        
-        // Calculate actual keyboard width from current screen width
-        // Use landscape side padding as default (since device is physically landscape)
-        val sidePaddingDp = keyboardPrefs.keyboardSidePaddingLandscape.getValue()
-        val sidePaddingPx = (sidePaddingDp * density).toInt()
-        val keyboardWidthPx = (screenWidthPx - sidePaddingPx * 2).coerceAtLeast(0)
-        return (keyboardWidthPx / density).toInt()
-    }
-
-    /**
-     * Determine whether to use split keyboard based on view width.
-     *
-     * @param viewWidthPx The actual keyboard view width in pixels
-     * @return true if split keyboard should be used
-     */
-    fun shouldUseSplitKeyboard(viewWidthPx: Int): Boolean {
-        // If switch is off → never split
-        if (!keyboardPrefs.splitKeyboardEnabled.getValue()) {
-            return false
+        val metrics = context.resources.displayMetrics
+        val sidePadding = if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            keyboardPrefs.keyboardSidePaddingLandscape.getValue()
+        } else {
+            keyboardPrefs.keyboardSidePadding.getValue()
         }
-
-        // Calculate keyboard width from actual view width
-        val density = context.resources.displayMetrics.density
-        val keyboardWidthDp = (viewWidthPx / density).toInt()
-        val threshold = getSplitKeyboardThreshold()
-        return keyboardWidthDp >= threshold
+        return KeyboardGeometry.widthDp(metrics.widthPixels, metrics.density, sidePadding)
     }
 
-    /**
-     * Determine whether to use split keyboard (fallback without view width).
-     */
-    fun shouldUseSplitKeyboard(): Boolean {
-        return shouldUseSplitKeyboard(calculateKeyboardWidthDp())
+    fun shouldUseSplitKeyboard(viewWidthPx: Int = 0): Boolean {
+        if (!keyboardPrefs.splitKeyboardEnabled.getValue()) return false
+        val widthDp = if (viewWidthPx > 0) {
+            KeyboardGeometry.widthDp(viewWidthPx, context.resources.displayMetrics.density)
+        } else calculateKeyboardWidthDp()
+        return widthDp >= getSplitKeyboardThreshold()
     }
 
     /**

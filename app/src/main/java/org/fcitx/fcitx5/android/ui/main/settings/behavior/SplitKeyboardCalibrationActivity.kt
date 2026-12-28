@@ -77,11 +77,13 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
         if (key == keyboardPrefs.keyboardHeightPercent.key ||
             key == keyboardPrefs.keyboardHeightPercentLandscape.key ||
             key == keyboardPrefs.keyboardSidePadding.key ||
-            key == keyboardPrefs.keyboardSidePaddingLandscape.key ||
-            key == keyboardPrefs.splitKeyboardThreshold.key ||
-            key == keyboardPrefs.splitKeyboardGapPercent.key) {
+            key == keyboardPrefs.keyboardSidePaddingLandscape.key) {
             updatePreview()
             updateDeviceInfo()
+        } else if (key == keyboardPrefs.splitKeyboardThreshold.key ||
+            key == keyboardPrefs.splitKeyboardGapPercent.key || key == keyboardPrefs.splitKeyboardEnabled.key
+        ) {
+            scheduleSplitRefresh()
         }
     }
 
@@ -147,6 +149,7 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
             }
             // Refresh device info cache for foldable inner/outer screen switch
             splitKeyboardManager.refreshDeviceInfo()
+            deviceInfo = splitKeyboardManager.getDeviceInfo()
             refreshCurrentKeyboardWidth()
             updatePreview()
             updateDeviceInfo()
@@ -274,9 +277,6 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
                 thresholdValueText.text = "$value dp"
                 // Update internal prefs to trigger preview keyboard reload
                 splitKeyboardManager.setSplitKeyboardThreshold(value)
-                previewKeyboard?.refreshStyle()
-                previewBlurMask.refreshMask(hierarchyChanged = true)
-                updateDeviceInfo()
             },
             valueTextProvider = { "$it dp" }
         )
@@ -297,9 +297,6 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
                 gapValueText.text = "$value %"
                 // Update internal prefs to trigger preview keyboard reload
                 splitKeyboardManager.setSplitGapPercent(value)
-                previewKeyboard?.refreshStyle()
-                previewBlurMask.refreshMask(hierarchyChanged = true)
-                updateDeviceInfo()
             },
             valueTextProvider = { "$it %" }
         )
@@ -417,7 +414,6 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
         previewKeyboard = null
         previewBlurMask.bindKeyboard(null)
         refreshCurrentKeyboardWidth()
-        TextKeyboard.cachedLayoutJsonMap = null
 
         try {
             val theme = ThemeManager.activeTheme
@@ -459,9 +455,7 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
                 previewKeyboardContainer.addView(this, layoutParams)
                 onAttach()
                 setTextScale(1.0f)
-                setHorizontalGapScale(currentGap / 100f)
                 onInputMethodUpdate(previewIme)
-                updateSplitState()
                 previewBlurMask.applyTheme(theme, keyBorder)
                 previewBlurMask.bindKeyboard(this)
                 post { previewBlurMask.refreshMask(hierarchyChanged = true) }
@@ -481,24 +475,17 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateSplitState() {
-        previewKeyboard?.let { keyboard ->
-            val displayMetrics = resources.displayMetrics
-            val screenWidthPx = displayMetrics.widthPixels
-            val shouldSplitByCalibration = currentKeyboardWidth >= currentThreshold
-            val targetWidthDp = if (shouldSplitByCalibration) {
-                maxOf(currentKeyboardWidth, currentThreshold + 10)
-            } else {
-                minOf(currentKeyboardWidth, currentThreshold - 10)
-            }.coerceAtLeast(1)
+    private var splitRefreshPending = false
 
-            val simulatedKeyboardWidthPx = (targetWidthDp * displayMetrics.density).toInt()
-            val simulatedSidePaddingPx = (screenWidthPx - simulatedKeyboardWidthPx) / 2
-
-            // Update container padding instead of keyboard margins to avoid triggering onSizeChanged
-            // This simulates split effect without affecting keyboard's internal state
-            previewKeyboardContainer.setPadding(simulatedSidePaddingPx, 0, simulatedSidePaddingPx, 0)
-            previewBlurMask.refreshMask()
+    private fun scheduleSplitRefresh() {
+        if (splitRefreshPending) return
+        splitRefreshPending = true
+        previewKeyboardContainer.postOnAnimation {
+            splitRefreshPending = false
+            val keyboard = previewKeyboard ?: return@postOnAnimation
+            keyboard.refreshSplitLayoutIfNeeded()
+            previewBlurMask.refreshMask(hierarchyChanged = true)
+            updateDeviceInfo()
         }
     }
 
@@ -596,8 +583,7 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
         splitKeyboardManager.setSplitKeyboardThreshold(recommended)
         splitKeyboardManager.setSplitGapPercent(recommendedGap)
         
-        updatePreview()
-        updateDeviceInfo()
+        scheduleSplitRefresh()
 
         Toast.makeText(this, getString(R.string.split_keyboard_auto_calibrate_toast, recommended, recommendedGap, reason), Toast.LENGTH_SHORT).show()
     }
@@ -617,8 +603,7 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
         splitKeyboardManager.setSplitKeyboardThreshold(DEFAULT_THRESHOLD)
         splitKeyboardManager.setSplitGapPercent(DEFAULT_GAP)
         
-        updatePreview()
-        updateDeviceInfo()
+        scheduleSplitRefresh()
 
         Toast.makeText(this, R.string.split_keyboard_reset_toast, Toast.LENGTH_SHORT).show()
     }

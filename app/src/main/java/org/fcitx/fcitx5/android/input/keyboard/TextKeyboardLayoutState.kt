@@ -4,7 +4,9 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import kotlinx.serialization.json.JsonObject
 import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 
 /**
  * Layout state owned by one [TextKeyboard] instance.
@@ -17,8 +19,14 @@ import org.fcitx.fcitx5.android.core.InputMethodEntry
  */
 internal class TextKeyboardLayoutState(
     var ime: InputMethodEntry? = null,
-    val preview: Boolean = false
+    val preview: Boolean = false,
+    val previewLayout: JsonObject? = null
 ) {
+    val previewRows = previewLayout?.let { mutableMapOf<String, List<List<KeyDef>>>() }
+
+    fun shouldShowNumberRow() = AppPrefs.getInstance().keyboard.showNumberRow.getValue() &&
+        (preview || !TextKeyboard.isShowingNumericLayout())
+
     /** Aux bar config resolved by the last layout pass of this keyboard. */
     var auxBarConfig: AuxBarConfig? = null
 
