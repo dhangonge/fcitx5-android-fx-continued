@@ -3446,7 +3446,17 @@ class InputView(
     /**
      * called when [InputView] is about to show, or restart
      */
-    fun startInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean = false) {
+    fun startInput(
+        info: EditorInfo,
+        capFlags: CapabilityFlags,
+        restarting: Boolean = false,
+        continuingComposition: Boolean = false
+    ) {
+        if (continuingComposition) {
+            // Keep the current candidate page, composition-aware keys and active layer.
+            returnKeyDrawable.updateDrawableOnEditorInfo(info)
+            return
+        }
         if (isAdjustingMode) {
             exitAdjustingMode()
         }

@@ -87,6 +87,8 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchInputRouter
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
+import org.fcitx.fcitx5.android.input.cursor.compatibleTextEditor
+import org.fcitx.fcitx5.android.input.cursor.matchesRestartedComposition
 import org.fcitx.fcitx5.android.input.cursor.shouldSendEditorArrow
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
@@ -328,6 +330,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private fun replaceInputView(theme: Theme): InputView {
         val startedAt = SystemClock.elapsedRealtime()
+        continuingComposition = false
         val newInputView = InputView(this, fcitx, theme)
         setInputView(newInputView)
         inputDeviceManager.setInputView(newInputView)
@@ -1527,14 +1530,33 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private var lastStartedEditorInfo: EditorInfo? = null
+    private var continuingComposition = false
+
+    private fun restoreComposition(previous: EditorInfo, info: EditorInfo): Boolean {
+        if (!compatibleTextEditor(previous.inputType, info.inputType, previous.imeOptions, info.imeOptions) ||
+            previous.privateImeOptions != info.privateImeOptions ||
+            inputView?.clipboardSearchActive == true || pendingSearchReset != null
+        ) return false
+        val ic = currentInputConnection ?: return false
+        // Never reapply a stale range just because two WebView fields share an ID.
+        return runCatching {
+            matchesRestartedComposition(
+                composing, composingText.toString(), selection.latest, info.initialSelStart, info.initialSelEnd,
+                before = { ic.getTextBeforeCursor(it, 0) },
+                after = { ic.getTextAfterCursor(it, 0) }
+            ) && ic.setComposingRegion(composing.start, composing.end)
+        }.getOrDefault(false)
+    }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         val previous = lastStartedEditorInfo
-        val sameEditor = restarting && previous != null &&
+        val sameField = restarting && previous != null && !previous.packageName.isNullOrBlank() &&
             previous.packageName == attribute.packageName && previous.fieldId == attribute.fieldId &&
-            previous.fieldName == attribute.fieldName && previous.inputType == attribute.inputType &&
+            previous.fieldName == attribute.fieldName
+        val sameEditor = sameField && previous != null && previous.inputType == attribute.inputType &&
             previous.imeOptions == attribute.imeOptions
-        if (VoiceInputProviderManager.isActive() &&
+        val voiceActive = VoiceInputProviderManager.isActive()
+        if (voiceActive &&
             (!sameEditor || VoiceInputProviderManager.requiresCloudEditorGuard())) VoiceInputProviderManager.stop(this)
         lastStartedEditorInfo = attribute
         android.util.Log.i("FcitxColdStart", "service.onStartInput restarting=$restarting")
@@ -1542,15 +1564,23 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         try {
             val inputSessionGeneration = ++this.inputSessionGeneration
             MainService.startSyncService(this, "ime-start-input", imeSyncActive = true)
+            val hadComposition = sameField && composing.isNotEmpty() && !voiceActive
+            val resume = hadComposition && previous != null && restoreComposition(previous, attribute)
+            continuingComposition = resume
+            if (!resume) {
+                // Some editors keep the old composing span even after restarting. Leaving
+                // it active would replace the previous word on the next key press.
+                if (hadComposition) currentInputConnection?.finishComposingText()
+                resetComposingState()
+            }
             selection.resetTo(attribute.initialSelStart, attribute.initialSelEnd)
-            resetComposingState()
             val flags = CapabilityFlags.fromEditorInfo(attribute)
             capabilityFlags = flags
             inputDeviceManager.notifyOnStartInput(attribute)
             Timber.d("onStartInput: initialSel=${selection.current}, restarting=$restarting")
             val isNullType = attribute.isTypeNull()
             postFcitxSessionJob(inputSessionGeneration) {
-                if (restarting) {
+                if (restarting && !resume) {
                     focus(false)
                 }
                 setCapFlags(flags)
@@ -1585,7 +1615,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             if (inputDeviceManager.evaluateOnStartInputView(info, this) ||
                 inputDeviceManager.isPhysicalCandidateBarMode
             ) {
-                inputView?.startInput(info, capabilityFlags, restarting)
+                inputView?.startInput(info, capabilityFlags, restarting, restarting && continuingComposition)
+                continuingComposition = false
             } else {
                 if (currentInputConnection?.monitorCursorAnchor() != true) {
                     if (!decorLocationUpdated) {
@@ -1791,7 +1822,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
         } else {
             // composing text content changed
-            Timber.d("updateComposingText: '$text' lastSelection=$lastSelection")
+            Timber.d("updateComposingText: length=${text.length} lastSelection=$lastSelection")
             if (text.isEmpty()) {
                 if (composing.isEmpty()) {
                     // do not reset saved selection range when incoming composing
