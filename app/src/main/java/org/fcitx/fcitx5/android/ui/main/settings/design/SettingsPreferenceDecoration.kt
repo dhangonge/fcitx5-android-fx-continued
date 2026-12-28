@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.design
 
 import android.content.res.ColorStateList
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewTreeObserver
@@ -25,7 +26,8 @@ class SettingsPreferenceDecoration(
     private fun dp(value: Int) = (value * density).toInt()
     private var adapter: RecyclerView.Adapter<*>? = null
     private var shapes = emptyList<PreferenceShapeResolver.Shape>()
-    private val styled = WeakHashMap<View, Triple<PreferenceShapeResolver.Shape, Boolean, android.graphics.drawable.Drawable?>>()
+    private class StyledRow(val position: Int, val height: Int, val background: Drawable?)
+    private val styled = WeakHashMap<View, StyledRow>()
     private var highlightedKey: String? = null
     private var dirty = true
     private val refresh = Runnable {
@@ -101,16 +103,25 @@ class SettingsPreferenceDecoration(
     }
 
     private fun style(view: View, position: Int) {
+        // Adapter changes and highlights clear the cache. A recycled holder may also reset its background.
+        val previous = styled[view]
+        if (previous?.position == position && previous.height == view.minimumHeight &&
+            previous.background === view.background
+        ) return
         val shape = shapes.getOrNull(position) ?: return
         val pref = (adapter as? PreferenceGroupAdapter)?.getItem(position) ?: return
         val highlighted = highlightedKey != null && pref.key == highlightedKey
-        view.minimumHeight = dp(if (shape == PreferenceShapeResolver.Shape.NONE) 48 else if (pref.summary.isNullOrEmpty()) 64 else 76)
-        val signature = Triple(shape, highlighted, view.background)
-        if (styled[view] == signature) return
+        val height = dp(when {
+            shape == PreferenceShapeResolver.Shape.NONE -> 48
+            pref.summary.isNullOrEmpty() -> 64
+            else -> 76
+        })
+        // setMinimumHeight requests another layout even if the value is unchanged.
+        if (view.minimumHeight != height) view.minimumHeight = height
         if (shape == PreferenceShapeResolver.Shape.NONE) {
             view.background = null
             view.clipToOutline = false
-            styled[view] = Triple(shape, highlighted, null)
+            styled[view] = StyledRow(position, height, null)
             return
         }
         val outer = dp(20).toFloat()
@@ -127,11 +138,11 @@ class SettingsPreferenceDecoration(
             ColorStateList.valueOf(MaterialColors.getColor(view, android.R.attr.colorControlHighlight)), background, mask
         )
         view.clipToOutline = true
-        // Preference.onBindViewHolder may restore its own background on a reused holder.
-        styled[view] = Triple(shape, highlighted, view.background)
+        styled[view] = StyledRow(position, height, view.background)
     }
 
     fun highlight(key: String?) {
+        if (key == highlightedKey) return
         highlightedKey = key
         styled.clear()
         list.invalidate()
