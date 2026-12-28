@@ -274,8 +274,7 @@ class MainService : FcitxPluginService() {
     private val storedRemoteRevisions = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val suppressedRemoteClipboardContents = linkedSetOf<String>()
     private val recentUploadedFiles = mutableListOf<RecentUploadedFile>()
-    // Track imported profile IDs to avoid duplicate imports within a sync cycle
-    private val importedProfileIdsInCurrentSync = mutableSetOf<String>()
+    private val remotePull = RemoteClipboardPull()
     private val stateJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -699,15 +698,9 @@ class MainService : FcitxPluginService() {
     private suspend fun checkRemoteClipboard() {
         remoteFetchMutex.withLock {
             if (!shouldRunSyncLoops()) return
-            importedProfileIdsInCurrentSync.clear()
             val endpoint = currentEndpoint()
             ensureEndpointState(endpoint)
-            val url = endpoint.address
-            val user = endpoint.username
-            val pass = endpoint.password
-            val backend = endpoint.backend
-
-            if (url.isBlank() || backend == ServerBackend.CLIPCASCADE) return
+            if (endpoint.address.isBlank() || endpoint.backend == ServerBackend.CLIPCASCADE) return
 
             val downloadPath = prefs.getString("download_path", null)
             val downloadUri = StoragePathUtils.resolveDownloadUri(
@@ -715,116 +708,60 @@ class MainService : FcitxPluginService() {
                 storedUri = prefs.getString("download_path_uri", null)
             )
 
-            val result = SyncClient.fetchClipboard(
+            val result = remotePull.fetch(
+                target = endpoint,
+                directory = downloadUri?.toString(),
+                committedRevision = lastRemoteRevision,
+                canRead = { SyncClient.isReadableClipboardUri(this, Uri.parse(it)) },
                 save = { name, bytes, mime ->
                     saveSyncedFile(endpoint, downloadUri, name, bytes, mime)?.toString()
                 },
-                serverUrl = url,
-                username = user,
-                pass = pass,
-                backend = backend,
-                lastRevision = lastRemoteRevision,
-                preDownloadFilter = { data ->
+                accept = { data ->
                     !isRecentUploadedFileEcho(endpoint, data) && shouldAcceptIncomingClipboard(data)
                 }
             )
             currentCoroutineContext().ensureActive()
-            if (!endpoint.matches(currentEndpoint())) return
+            if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return
             noteRemoteSyncSuccess()
 
-            val fetchedItems = result.items
-            if (fetchedItems.isEmpty()) {
-                result.revision?.let {
-                    lastRemoteRevision = it
-                    persistRemoteRevision(endpoint, it)
-                }
-                return
-            }
-            val acceptedItems = buildList {
-                for (data in fetchedItems) {
-                    if (!shouldAcceptIncomingClipboard(data)) {
-                        Log.d(TAG, "[Pull] Incoming clipboard rejected by receive filter: type=${data.type}")
-                        continue
-                    }
-                    if (isSuppressedRemoteClipboard(data)) {
-                        Log.d(TAG, "[Pull] Skipping locally suppressed remote clipboard item: type=${data.type}")
-                        continue
-                    }
-                    if (data.text.isBlank() && !data.type.equals("Text", ignoreCase = true)) {
-                        Log.d(TAG, "[Pull] Skipping remote binary clipboard item without a readable local URI: type=${data.type}")
-                        continue
-                    }
-                    val profileId = data.id
-                    if (profileId.isNotBlank() && profileId in importedProfileIdsInCurrentSync) {
-                        Log.d(TAG, "[Pull] Skipping duplicate profileId: $profileId")
-                        continue
-                    }
-                    if (profileId.isNotBlank()) {
-                        importedProfileIdsInCurrentSync.add(profileId)
-                    }
-                    add(data)
-                }
-            }
-            if (acceptedItems.isEmpty()) {
-                result.revision?.let {
-                    lastRemoteRevision = it
-                    persistRemoteRevision(endpoint, it)
-                }
-                return
-            }
-
-            val itemsToImport = if (backend == ServerBackend.SYNCCLIPBOARD) {
-                acceptedItems.takeLast(1)
-            } else {
-                acceptedItems
-            }
-            var importedAll = true
-            itemsToImport.forEach { data ->
-                val remoteText = data.text
-                Log.d(TAG, "[Pull] Processed data: type=${data.type}")
-                acknowledgePendingUploads(endpoint, remoteText)
-                if (data.type.equals("Text", ignoreCase = true) &&
-                    (remoteText == lastLocalContent || remoteText == lastUploadedContent)
-                ) {
-                    Log.d(TAG, "[Pull] Skipping echoed local clipboard item in remote history")
-                    return@forEach
-                }
-                currentCoroutineContext().ensureActive()
-                if (!endpoint.matches(currentEndpoint())) return
-                importedAll = importRemoteClipboardEntry(data, downloadUri) && importedAll
-            }
-
-            if (endpoint.backend == ServerBackend.SYNCCLIPBOARD && !importedAll) {
-                Log.d(TAG, "[Pull] Remote history import is not ready yet; keeping SyncClipboard revision unchanged")
-                return
-            }
-
-            val latestItem = itemsToImport.last()
-            val remoteText = latestItem.text
-            if (
-                remoteText.isNotEmpty() &&
-                remoteText != lastLocalContent &&
-                remoteText != lastRemoteContent &&
-                remoteText != lastUploadedContent
+            val data = result.item
+            if (data != null && data.text.isNotBlank() &&
+                shouldAcceptIncomingClipboard(data) && !isSuppressedRemoteClipboard(data)
             ) {
-                Log.d(TAG, "[Pull] Remote content changed, updating local")
-                lastRemoteContent = remoteText
-                lastLocalContent = remoteText
-                lastUploadedContent = remoteText
-                persistLastSyncedContent(endpoint, remoteText)
-                rememberIgnoredRemoteClipboardContent(remoteText)
+                val remoteText = data.text
+                acknowledgePendingUploads(endpoint, remoteText)
+                currentCoroutineContext().ensureActive()
+                if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return
+                val localEcho = data.type.equals("Text", ignoreCase = true) &&
+                    (remoteText == lastLocalContent || remoteText == lastUploadedContent)
+                val imported = localEcho || importRemoteClipboardEntry(data, downloadUri)
+                if (!imported && endpoint.backend == ServerBackend.SYNCCLIPBOARD) {
+                    Log.d(TAG, "[Pull] Waiting for clipboard history before committing the revision")
+                    return
+                }
+                if (remoteText != lastLocalContent && remoteText != lastRemoteContent &&
+                    remoteText != lastUploadedContent && endpoint.matches(currentEndpoint())
+                ) {
+                    lastRemoteContent = remoteText
+                    lastLocalContent = remoteText
+                    lastUploadedContent = remoteText
+                    persistLastSyncedContent(endpoint, remoteText)
+                    rememberIgnoredRemoteClipboardContent(remoteText)
 
-                withContext(Dispatchers.Main) {
-                    if (!endpoint.matches(currentEndpoint())) return@withContext
-                    if (latestItem.type.equals("Text", ignoreCase = true)) {
-                        updateSystemClipboard(remoteText)
-                    } else {
-                        updateSystemClipboardWithUri(Uri.parse(remoteText), downloadUri)
+                    withContext(Dispatchers.Main) {
+                        if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return@withContext
+                        if (data.type.equals("Text", ignoreCase = true)) {
+                            updateSystemClipboard(remoteText)
+                        } else {
+                            updateSystemClipboardWithUri(Uri.parse(remoteText), downloadUri)
+                        }
                     }
                 }
             }
 
-            result.revision?.let {
+            if (!endpoint.matches(currentEndpoint())) return
+            remotePull.complete()
+            result.revision?.takeIf { it != lastRemoteRevision }?.let {
                 lastRemoteRevision = it
                 persistRemoteRevision(endpoint, it)
             }

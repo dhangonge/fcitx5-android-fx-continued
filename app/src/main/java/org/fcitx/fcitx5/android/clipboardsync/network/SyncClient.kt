@@ -20,6 +20,7 @@ import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.encodeUtf8
 import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import java.io.IOException
+import java.io.InputStream
 import java.net.URLDecoder
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -48,9 +49,10 @@ object SyncClient {
         }
     }
 
-    data class FetchResult(
-        val items: List<ClipboardData> = emptyList(),
-        val revision: String?
+    internal data class FetchResult(
+        val item: ClipboardData?,
+        val revision: String?,
+        val unchanged: Boolean = false
     )
 
     private const val TAG = "FcitxClipboardSync"
@@ -74,13 +76,6 @@ object SyncClient {
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private val OCTET_STREAM_TYPE = "application/octet-stream".toMediaType()
-
-    private fun fetchResult(data: ClipboardData?, revision: String?): FetchResult {
-        return FetchResult(
-            items = data?.let(::listOf).orEmpty(),
-            revision = revision
-        )
-    }
 
     internal fun fetchClipboard(
         save: IncomingFile,
@@ -230,7 +225,7 @@ object SyncClient {
             serverUrl = serverUrl,
             username = username,
             pass = pass,
-            lastRevision = lastRevision,
+            lastRevision = decodeSyncClipboardHistoryCursor(lastRevision)?.currentRevision ?: lastRevision,
             preDownloadFilter = preDownloadFilter
         )
     }
@@ -250,16 +245,17 @@ object SyncClient {
         val (partialData, newEtag) = fetchClipboardJson(serverUrl, username, pass, previousEtag)
         if (partialData == null) {
             val revision = newEtag?.let { REVISION_ETAG_PREFIX + it } ?: lastRevision
-            return fetchResult(null, revision)
+            return FetchResult(null, revision, unchanged = true)
         }
         val token = buildRevisionToken(partialData)
         val revision = newEtag?.let { REVISION_ETAG_PREFIX + it } ?: token
-        if (revision != null && revision == lastRevision || token != null && token == lastRevision ||
-            preDownloadFilter?.invoke(partialData) == false
-        ) return fetchResult(null, revision)
+        if (lastRevision != null && (revision == lastRevision || token == lastRevision)) {
+            return FetchResult(null, revision, unchanged = true)
+        }
+        if (preDownloadFilter?.invoke(partialData) == false) return FetchResult(null, revision)
 
         val data = downloadDetails(save, serverUrl, username, pass, partialData)
-        return fetchResult(data, revision)
+        return FetchResult(data, revision)
     }
 
     private fun fetchSyncClipboardHistory(
@@ -330,16 +326,16 @@ object SyncClient {
             if (preDownloadFilter?.invoke(metadata) == false) continue
             val revision = buildRevisionToken(metadata)
             if (revision != null && revision == cursor.currentRevision) {
-                return fetchResult(null, revision).withHistory(nextCursor)
+                return FetchResult(null, revision, unchanged = true).withHistory(nextCursor)
             }
             val data = if (record.hasData) {
                 downloadSyncClipboardHistoryData(save, serverUrl, username, pass, record, metadata)
             } else {
                 metadata
             }
-            return fetchResult(data, revision).withHistory(nextCursor)
+            return FetchResult(data, revision).withHistory(nextCursor)
         }
-        return fetchResult(null, cursor.currentRevision).withHistory(nextCursor)
+        return FetchResult(null, cursor.currentRevision).withHistory(nextCursor)
     }
 
     private fun FetchResult.withHistory(cursor: SyncClipboardHistoryCursor): FetchResult =
@@ -363,15 +359,15 @@ object SyncClient {
 
             val item = json.decodeFromString<ClipboardData>(response.body?.string().orEmpty())
             if (item.id.isBlank()) {
-                return fetchResult(null, lastRevision)
+                return FetchResult(null, lastRevision)
             }
             val revision = buildOneClipRevision(item)
 
             if (revision == lastRevision) {
-                return fetchResult(null, revision)
+                return FetchResult(null, revision, unchanged = true)
             }
             if (preDownloadFilter?.invoke(item) == false) {
-                return fetchResult(null, revision)
+                return FetchResult(null, revision)
             }
 
             val normalizedType = item.type.lowercase(Locale.ROOT)
@@ -382,14 +378,14 @@ object SyncClient {
                     itemId = item.id,
                     timestamp = item.timestamp
                 )
-                return fetchResult(imageData, revision)
+                return FetchResult(imageData, revision)
             }
             if (normalizedType in ONECLIP_UNSUPPORTED_FILE_TYPES) {
                 Log.d(TAG, "[Pull] Ignoring unsupported OneClip file-like item: type=$normalizedType id=${item.id}")
-                return fetchResult(null, revision)
+                return FetchResult(null, revision)
             }
 
-            return fetchResult(
+            return FetchResult(
                 item.copy(
                     type = "Text",
                     hash = item.id,
@@ -893,25 +889,23 @@ object SyncClient {
 
     private fun contentMatchesExisting(context: Context, uri: Uri, bytes: ByteArray): Boolean {
         return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                var offset = 0
-                while (offset < bytes.size) {
-                    val toRead = minOf(buffer.size, bytes.size - offset)
-                    val read = input.read(buffer, 0, toRead)
-                    if (read != toRead) {
-                        return@use false
-                    }
-                    for (index in 0 until read) {
-                        if (buffer[index] != bytes[offset + index]) {
-                            return@use false
-                        }
-                    }
-                    offset += read
-                }
-                input.read() == -1
-            } == true
+            context.contentResolver.openInputStream(uri)?.use { contentMatches(it, bytes) } == true
         }.getOrDefault(false)
+    }
+
+    internal fun contentMatches(input: InputStream, bytes: ByteArray): Boolean {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var offset = 0
+        while (offset < bytes.size) {
+            // DocumentsProviders may return short reads for a complete file.
+            val read = input.read(buffer, 0, minOf(buffer.size, bytes.size - offset))
+            if (read <= 0) return false
+            for (index in 0 until read) {
+                if (buffer[index] != bytes[offset + index]) return false
+            }
+            offset += read
+        }
+        return input.read() == -1
     }
 
     private fun waitUntilReadable(context: Context, uri: Uri, expectedSize: Int): Uri? {
@@ -1257,7 +1251,7 @@ object SyncClient {
         return mimeType?.startsWith("image/") == true
     }
 
-    private fun isReadableClipboardUri(context: Context, uri: Uri): Boolean {
+    internal fun isReadableClipboardUri(context: Context, uri: Uri): Boolean {
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { true } == true
         }.getOrDefault(false)

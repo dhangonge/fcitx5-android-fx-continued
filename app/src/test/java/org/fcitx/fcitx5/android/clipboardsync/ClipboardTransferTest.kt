@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.clipboardsync
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
@@ -107,7 +108,7 @@ class ClipboardTransferTest {
             lastRevision = revision, preDownloadFilter = accept
         )
         revision = result.revision
-        return result.items
+        return listOfNotNull(result.item)
     }
 
     @Test fun unchangedHistoryAndNoEtagDownloadOnlyOnceOverTenPolls() {
@@ -167,6 +168,94 @@ class ClipboardTransferTest {
         payload = original.reversedArray()
         assertEquals(1, poll(accept = ::accept).size)
         assertEquals(1, downloads.get())
+    }
+
+    private val pull = RemoteClipboardPull()
+    private val saves = mutableListOf<String>()
+
+    private fun fetch(
+        account: String = "test",
+        root: String? = null,
+        readable: Boolean = true,
+        accept: (ClipboardData) -> Boolean = { true }
+    ): SyncClient.FetchResult {
+        val endpoint = SyncTarget.read(mapOf("server_address" to base, "username_syncclipboard" to account))
+        return pull.fetch(
+            target = endpoint,
+            directory = root,
+            committedRevision = revision,
+            canRead = { readable && it in saves },
+            save = { _, _, _ -> "content://test/${saves.size}".also { saves += it } },
+            accept = accept
+        )
+    }
+
+    @Test fun disconnectedHistoryRetriesTheSavedFileAndOnlyCommitsOnSuccess() {
+        etag = "\"a\""
+        val first = fetch()
+        val saved = requireNotNull(first.item)
+        repeat(9) { assertEquals(saved, fetch().item) }
+        assertEquals(9, conditional.get())
+        assertEquals(1, downloads.get())
+        assertEquals(4096, transferred.get())
+        assertEquals(listOf(saved.text), saves)
+        pull.complete()
+        revision = first.revision
+        assertNull(fetch().item)
+        assertEquals(1, downloads.get())
+    }
+
+    @Test fun newerSelectionReplacesTheUncommittedFileWithoutReplayingIt() {
+        val first = requireNotNull(fetch().item)
+        payload = original.reversedArray()
+        history = history.orEmpty() + record(2)
+        val newer = requireNotNull(fetch().item)
+        assertNotEquals(first.text, newer.text)
+        assertEquals(newer, fetch().item)
+        assertEquals(2, downloads.get())
+        assertNull(fetch { false }.item)
+    }
+
+    @Test fun rejectedSelectionDoesNotReintroducePreviousPendingFile() {
+        assertNotNull(fetch().item)
+        payload = original.reversedArray()
+        history = history.orEmpty() + record(2)
+        val rejected = fetch { false }
+        assertNull(rejected.item)
+        assertFalse(rejected.unchanged)
+        assertEquals(1, downloads.get())
+    }
+
+    @Test fun pendingFilesAreScopedToAccountAndDirectoryAndMustStillExist() {
+        val a = requireNotNull(fetch().item)
+        val b = requireNotNull(fetch(account = "other").item)
+        val c = requireNotNull(fetch(account = "other", root = "dir").item)
+        val d = requireNotNull(fetch(account = "other", root = "dir", readable = false).item)
+        assertEquals(4, setOf(a.text, b.text, c.text, d.text).size)
+        assertEquals(d, fetch(account = "other", root = "dir").item)
+        assertEquals(4, downloads.get())
+    }
+
+    @Test fun switchingBetweenCurrentAndHistoryApisKeepsTheValidator() {
+        etag = "\"a\""
+        val saved = requireNotNull(fetch().item)
+        history = null
+        assertEquals(saved, fetch().item)
+        history = listOf(record(1))
+        assertEquals(saved, fetch().item)
+        assertEquals(2, conditional.get())
+        assertEquals(1, downloads.get())
+    }
+
+    @Test fun shortProviderReadsDoNotDuplicateSavedFilesOrAcceptTruncatedContent() {
+        fun chunks(bytes: ByteArray) = object : ByteArrayInputStream(bytes) {
+            override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, minOf(len, 37))
+        }
+        assertTrue(SyncClient.contentMatches(chunks(original), original))
+        assertTrue(SyncClient.contentMatches(chunks(byteArrayOf()), byteArrayOf()))
+        assertFalse(SyncClient.contentMatches(chunks(original.copyOf(original.size - 1)), original))
+        assertFalse(SyncClient.contentMatches(chunks(original + 1.toByte()), original))
+        assertFalse(SyncClient.contentMatches(chunks(original.reversedArray()), original))
     }
 
     @Test fun differentServerCannotDrainOfflineItemsAfterProcessRestart() {

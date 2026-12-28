@@ -1,0 +1,58 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+ */
+package org.fcitx.fcitx5.android.clipboardsync
+
+import org.fcitx.fcitx5.android.clipboardsync.network.ClipboardData
+import org.fcitx.fcitx5.android.clipboardsync.network.IncomingFile
+import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
+
+/** Accessed under the service's fetch mutex. A failed history import keeps its local URI. */
+internal class RemoteClipboardPull {
+    private class SavedFile(
+        val target: String,
+        val directory: String?,
+        val committedRevision: String?,
+        val revision: String,
+        val item: ClipboardData
+    )
+
+    private var pending: SavedFile? = null
+
+    fun fetch(
+        target: SyncTarget,
+        directory: String?,
+        committedRevision: String?,
+        canRead: (String) -> Boolean,
+        save: IncomingFile,
+        accept: (ClipboardData) -> Boolean
+    ): SyncClient.FetchResult {
+        val retry = pending?.takeIf {
+            it.target == target.identity && it.directory == directory &&
+                it.committedRevision == committedRevision && canRead(it.item.text)
+        }
+        var savedUri: String? = null
+        val result = SyncClient.fetchClipboard(
+            save = { name, bytes, mime -> save(name, bytes, mime).also { savedUri = it } },
+            serverUrl = target.address,
+            username = target.username,
+            pass = target.password,
+            backend = target.backend,
+            lastRevision = retry?.revision ?: committedRevision,
+            preDownloadFilter = accept
+        )
+
+        // A new selection supersedes a failed import, even if the new item is filtered out.
+        val retryItem = if (result.unchanged) retry?.item?.takeIf(accept) else null
+        val saved = retryItem ?: result.item?.takeIf { it.text.isNotBlank() && it.text == savedUri }
+        pending = if (saved != null && result.revision != null) {
+            SavedFile(target.identity, directory, committedRevision, result.revision, saved)
+        } else null
+        return if (retryItem == null) result else result.copy(item = retryItem, unchanged = false)
+    }
+
+    fun complete() {
+        pending = null
+    }
+}
