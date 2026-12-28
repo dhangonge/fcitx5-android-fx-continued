@@ -579,6 +579,10 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
         return if (insets.getInsets(bars).bottom > 0) ctx.navbarFrameHeight() else 0
     }
 
+    fun setBackground(drawable: Drawable) {
+        bkg.imageDrawable = drawable
+    }
+
     fun setBackgroundWithBlur(drawable: Drawable, sourceBitmap: Bitmap?, blurRadius: Float, brightness: Int) {
         setBackground(drawable)
         applyBlurMaskFromBitmap(sourceBitmap, blurRadius, brightness)
