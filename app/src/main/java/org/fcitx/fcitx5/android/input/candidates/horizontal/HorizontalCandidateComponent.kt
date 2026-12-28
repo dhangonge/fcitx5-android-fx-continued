@@ -115,7 +115,10 @@ class HorizontalCandidateComponent :
                     active, offset
                 )
             }
-            is CandidatePaging.Move.Page -> fcitx.launchOnReady { it.offsetCandidatePage(move.delta) }
+            is CandidatePaging.Move.Page -> {
+                paging.requestPage(move.delta, candidates.contentHashCode(), adapter.indexOffset)
+                fcitx.launchOnReady { it.offsetCandidatePage(move.delta) }
+            }
             null -> Unit
         }
     }
@@ -270,6 +273,7 @@ class HorizontalCandidateComponent :
         object : RecyclerView(context) {
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                 super.onSizeChanged(w, h, oldw, oldh)
+                if (w != oldw) paging.reset()
                 if (fillStyle == AutoFillWidth) {
                     val maxSpanCount = maxSpanCountPref.getValue()
                     layoutMinWidth = w / maxSpanCount - dividerDrawable.intrinsicWidth
@@ -295,9 +299,9 @@ class HorizontalCandidateComponent :
     override fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {
         if (data == lastPagedData) return
         swipeListener.cancel()
-        paging.reset()
         lastPagedData = data
         val candidates = data.candidates
+        val offset = paging.acceptPage(candidates.contentHashCode(), candidates.size, data.hasPrev)
         val cursorIndex = data.cursorIndex
         val normalizedCursor = when {
             cursorIndex in candidates.indices -> cursorIndex
@@ -324,20 +328,21 @@ class HorizontalCandidateComponent :
         }
 
         val effectiveActiveIndex = CandidatePaging.activeIndex(
-            normalizedCursor, 0, candidates.size, highlightMovedInCurrentComposition, highlightFirst
+            normalizedCursor, offset, candidates.size, highlightMovedInCurrentComposition, highlightFirst
         )
 
         lastPagedCandidatesSnapshot = candidates.asList()
         lastPagedCursor = normalizedCursor
         lastPagedHasPrev = data.hasPrev
 
-        updateCandidates(candidates, -1, effectiveActiveIndex)
+        updateCandidates(candidates, -1, effectiveActiveIndex, offset)
     }
 
     private fun updateCandidates(
         candidates: Array<CandidateWord>,
         total: Int,
         activeIndex: Int,
+        offset: Int = 0,
     ) {
         val maxSpanCount = maxSpanCountPref.getValue()
         when (fillStyle) {
@@ -359,8 +364,9 @@ class HorizontalCandidateComponent :
                 secondLayoutPassNeeded = false
             }
         }
-        adapter.updateCandidates(candidates, total, activeIndex, 0)
-        if (activeIndex > 0) {
+        val displayed = if (offset == 0) candidates else candidates.copyOfRange(offset, candidates.size)
+        adapter.updateCandidates(displayed, total, activeIndex, offset)
+        if (offset == 0 && activeIndex > 0) {
             view.post { ensureActiveCandidateVisible(candidates, total, activeIndex) }
         }
         // not sure why empty candidates won't trigger `FlexboxLayoutManager#onLayoutCompleted()`

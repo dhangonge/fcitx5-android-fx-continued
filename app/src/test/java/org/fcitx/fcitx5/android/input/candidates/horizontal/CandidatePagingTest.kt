@@ -24,6 +24,44 @@ class CandidatePagingTest {
         assertNull(paging.move(false, 0, 2, 6, false, true))
     }
 
+    @Test fun reverseAcrossEnginePagesRestoresEachLastVisibleRow() {
+        paging.move(true, 0, 2, 7, false, true)
+        paging.move(true, 2, 3, 7, false, true)
+        paging.requestPage(1, 11, 5)
+        assertEquals(0, paging.acceptPage(22, 4, true))
+        paging.move(true, 0, 3, 4, true, true)
+        paging.requestPage(1, 22, 3)
+        assertEquals(0, paging.acceptPage(33, 2, true))
+        paging.requestPage(-1, 33, 0)
+        assertEquals(3, paging.acceptPage(22, 4, true))
+        assertEquals(Move.Row(0), paging.move(false, 3, 1, 4, true, true))
+        paging.requestPage(-1, 22, 0)
+        assertEquals(5, paging.acceptPage(11, 7, false))
+        assertEquals(Move.Row(2), paging.move(false, 5, 2, 7, false, true))
+        assertEquals(Move.Row(0), paging.move(false, 2, 3, 7, false, true))
+    }
+
+    @Test fun unexpectedResultsNewInputAndWidthChangesDiscardSavedOffsets() {
+        fun leavePage() {
+            paging.requestPage(1, 11, 5)
+            paging.acceptPage(22, 6, true)
+        }
+        leavePage()
+        paging.requestPage(-1, 22, 0)
+        assertEquals(0, paging.acceptPage(99, 7, false))
+        leavePage()
+        paging.requestPage(-1, 22, 0)
+        assertEquals(0, paging.acceptPage(11, 4, false))
+        leavePage()
+        paging.acceptPage(33, 7, false)
+        paging.requestPage(-1, 33, 0)
+        assertEquals(0, paging.acceptPage(11, 7, false))
+        leavePage()
+        paging.reset()
+        paging.requestPage(-1, 22, 0)
+        assertEquals(0, paging.acceptPage(11, 7, false))
+    }
+
     @Test fun startEndAndUnmeasuredRowsDoNotWrapOrSkip() {
         assertNull(paging.move(true, 0, 0, 5, false, true))
         assertNull(paging.move(false, 0, 0, 0, true, false))
