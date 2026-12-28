@@ -41,6 +41,8 @@ import org.fcitx.fcitx5.android.common.PluginMessage
 import org.fcitx.fcitx5.android.common.ipc.IClipboardEntryTransformer
 import org.fcitx.fcitx5.android.common.ipc.IFcitxRemoteService
 import org.fcitx.fcitx5.android.common.ipc.bindFcitxRemoteService
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardOrigin
+import org.fcitx.fcitx5.android.data.clipboard.HostClipboardFilter
 import org.fcitx.fcitx5.android.clipboardsync.ui.ClipboardSyncSettingsActivity
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipCascadeClient
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipCascadeClipboardData
@@ -405,12 +407,12 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private fun handleLocalClipboardUpdate(content: String, origin: String) {
+    private fun handleLocalClipboardUpdate(content: String, origin: String, alreadyFiltered: Boolean = false) {
         if (!prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)) return
         if (content.isBlank()) return
         val endpoint = currentEndpoint()
         if (endpoint.address.isBlank()) return
-        val normalizedContent = OutgoingClipboardFilter.transform(this, ipc.snapshot?.remote, content)
+        val normalizedContent = if (alreadyFiltered) content else HostClipboardFilter.transform(content)
         if (consumeIgnoredRemoteClipboardContent(normalizedContent)) {
             return
         }
@@ -1067,9 +1069,7 @@ class MainService : FcitxPluginService() {
             .getOrNull()
             ?: return null
         if (clip.itemCount == 0) return null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-            clip.description.extras?.getString(ClipboardMetadata.EXTRA_SOURCE) == ClipboardMetadata.SOURCE_REMOTE
-        ) return null
+        if (!ClipboardOrigin.from(clip.description).allowAutomaticExport) return null
         val item = clip.getItemAt(0)
         item.uri?.toString()?.let { return it }
         item.text?.toString()?.takeIf { it.isNotEmpty() }?.let { return it }
@@ -1157,7 +1157,7 @@ class MainService : FcitxPluginService() {
             override fun transform(clipboardText: String): String {
                 // Observe sanitized text, but never echo a pull or a retired binder's callback.
                 if (isCurrent() && clipboardText != lastRemoteContent) {
-                    handleLocalClipboardUpdate(clipboardText, "transformer")
+                    handleLocalClipboardUpdate(clipboardText, "transformer", alreadyFiltered = true)
                 }
                 return clipboardText
             }
@@ -1927,7 +1927,7 @@ class MainService : FcitxPluginService() {
     private fun forceUploadClipboard(content: String, origin: String, endpoint: SyncTarget = currentEndpoint()) {
         if (content.isBlank()) return
         if (endpoint.address.isBlank()) return
-        val normalizedContent = OutgoingClipboardFilter.transform(this, ipc.snapshot?.remote, content)
+        val normalizedContent = HostClipboardFilter.transform(content)
         scope.launch {
             val queued = enqueuePendingUpload(endpoint, normalizedContent) ?: return@launch
             Log.d(TAG, "[Push] Received explicit upload request from $origin")

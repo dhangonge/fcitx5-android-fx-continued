@@ -375,6 +375,9 @@
     <string name="missing_plugin_descriptor">Missing plugin descriptor</string>
     <string name="invalid_plugin_descriptor">Invalid plugin descriptor</string>
     <string name="missing_data_descriptor">Missing data descriptor</string>
+    <string name="plugin_install_help">Plugin installation and signing</string>
+    <string name="plugin_install_help_summary">Download the app and plugins from the same release page. Android blocks updates signed with a different key. Back up your data before switching sources. Compatibility settings only affect loading installed plugins.</string>
+    <string name="invalid_clipboard_rules">The clipboard rules are missing or damaged. Reinstall the filter plugin from the same release page as the app.</string>
     <string name="invalid_data_descriptor">Invalid data descriptor</string>
     <string name="incompatible_api">Incompatible API: %1$s</string>
     <string name="path_conflict">Path \"%1$s\" is already owned by %2$s</string>

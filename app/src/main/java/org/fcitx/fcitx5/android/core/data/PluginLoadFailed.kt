@@ -11,6 +11,8 @@ sealed interface PluginLoadFailed {
         val existingSrc: FileSource
     ) : PluginLoadFailed
 
+    data object InvalidClipboardRules : PluginLoadFailed
+
     data object MissingPluginDescriptor : PluginLoadFailed
 
     data object PluginDescriptorParseError : PluginLoadFailed

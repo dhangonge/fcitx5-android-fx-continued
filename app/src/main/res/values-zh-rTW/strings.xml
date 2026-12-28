@@ -301,6 +301,9 @@
     <string name="missing_plugin_descriptor">缺少外掛程式描述元</string>
     <string name="invalid_plugin_descriptor">無效的外掛程式描述元</string>
     <string name="missing_data_descriptor">缺少資料描述元</string>
+    <string name="plugin_install_help">外掛程式安裝與簽章</string>
+    <string name="plugin_install_help_summary">建議從同一發布頁下載主程式和外掛程式。簽章不同時，Android 會拒絕覆蓋安裝。更換來源前請先備份資料。相容性開關只影響已安裝外掛程式的載入。</string>
+    <string name="invalid_clipboard_rules">剪貼簿過濾規則遺失或損壞，請從主程式的發布頁重新安裝過濾外掛程式。</string>
     <string name="invalid_data_descriptor">無效的資料描述元</string>
     <string name="incompatible_api">不相容的 API: %1$s</string>
     <string name="path_conflict">路徑 “%1$s” 已被 %2$s 佔用</string>

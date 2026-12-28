@@ -6,18 +6,10 @@ package org.fcitx.fcitx5.android
 
 import android.app.Service
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.IBinder
 import android.os.Process
-import kotlinx.coroutines.CoroutineName
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.fcitx.fcitx5.android.common.ipc.IClipboardEntryTransformer
 import org.fcitx.fcitx5.android.common.ipc.IFcitxRemoteService
 import org.fcitx.fcitx5.android.core.data.DataManager
@@ -25,147 +17,70 @@ import org.fcitx.fcitx5.android.core.reloadPinyinDict
 import org.fcitx.fcitx5.android.core.reloadQuickPhrase
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
-import org.fcitx.fcitx5.android.data.clipboard.HostClipboardFilter
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardOrigin
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardTransformers
 import org.fcitx.fcitx5.android.utils.Const
-import org.fcitx.fcitx5.android.utils.desc
-import org.fcitx.fcitx5.android.utils.descEquals
 import timber.log.Timber
-import java.util.concurrent.CopyOnWriteArrayList
 
 class FcitxRemoteService : Service() {
 
-    companion object {
-        private const val BUILTIN_ALLOWED_PLUGIN_PREFIX = "org.fcitx.fcitx5.android"
-    }
-
-    private val clipboardTransformerLock = Mutex()
-
-    private val scope = MainScope() + CoroutineName("FcitxRemoteService")
-
-    private val clipboardTransformers = CopyOnWriteArrayList<IClipboardEntryTransformer>()
-
-    private fun orderedClipboardTransformers() =
-        clipboardTransformers.toList()
-            .sortedWith(compareByDescending<IClipboardEntryTransformer> { it.priority }.thenBy { it.desc })
-
-    private fun transformClipboard(source: String): String {
-        var result = HostClipboardFilter.transform(source)
-        orderedClipboardTransformers().forEach {
-            try {
-                result = it.transform(result)!!
-            } catch (e: Exception) {
-                Timber.w("Exception while calling clipboard transformer '${it.desc}'")
-                Timber.w(e)
-            }
+    private val clipboardTransformers = ClipboardTransformers<IBinder>()
+    private val transform: (String) -> String = { text ->
+        clipboardTransformers.transform(text) { error ->
+            Timber.w("Clipboard transformer failed (%s)", error.javaClass.simpleName)
         }
-        return result
     }
 
-    private suspend fun updateClipboardManager() = clipboardTransformerLock.withLock {
-        ClipboardManager.transformer =
-            if (clipboardTransformers.isEmpty() && !HostClipboardFilter.isEnabled()) null else ::transformClipboard
-        val transformers = buildList {
-            HostClipboardFilter.description()?.let(::add)
-            addAll(orderedClipboardTransformers().map { it.desc })
-        }
-        Timber.d("All clipboard transformers: ${transformers.joinToString()}")
-    }
-
-    /**
-     * Get the calling package name
-     */
-    private fun getCallingPackageName(): String? {
+    // onBind runs on the service's own thread. Check the actual caller on each transaction.
+    private fun checkCaller() {
         val uid = Binder.getCallingUid()
-        return packageManager.getNameForUid(uid)
-    }
-
-    /**
-     * Check if the calling package is allowed based on IPC compatibility mode
-     */
-    private fun packageMatchesPrefix(packageName: String, prefix: String): Boolean {
-        val normalized = prefix.trim().removeSuffix(".")
-        if (normalized.isEmpty()) return false
-        return packageName == normalized || packageName.startsWith("$normalized.")
-    }
-
-    private fun isCallerAllowed(callingPackage: String?): Boolean {
-        if (callingPackage == null) return false
-
-        // Always allow self
-        if (callingPackage == packageName) return true
-
-        if (AppPrefs.getInstance().advanced.allowOriginalPlugins.getValue()) {
-            // When enabled: always allow built-in prefix + user-defined extra prefixes
-            val prefixes = AppPrefs.getInstance().advanced.allowedPluginPrefixes.getValue() +
-                    BUILTIN_ALLOWED_PLUGIN_PREFIX
-            return prefixes.any { packageMatchesPrefix(callingPackage, it) }
-        } else {
-            // When disabled: only allow same-signed builds (self-built)
-            return try {
-                val mainSig = packageManager.getPackageInfo(
-                    packageName,
-                    PackageManager.GET_SIGNING_CERTIFICATES
-                )?.signingInfo?.apkContentsSigners ?: return false
-                val callerSig = packageManager.getPackageInfo(
-                    callingPackage,
-                    PackageManager.GET_SIGNING_CERTIFICATES
-                )?.signingInfo?.apkContentsSigners ?: return false
-                mainSig.contentEquals(callerSig)
-            } catch (e: Exception) {
-                Timber.w(e)
-                false
-            }
+        if (uid == Process.myUid()) return
+        val packages = packageManager.getPackagesForUid(uid)
+        if (packages.isNullOrEmpty() || !packages.all(DataManager::isPluginAllowed)) {
+            throw SecurityException("IPC caller not allowed by plugin policy")
         }
     }
 
     private val binder = object : IFcitxRemoteService.Stub() {
-        override fun getVersionName(): String = Const.versionName
+        override fun getVersionName(): String {
+            checkCaller()
+            return Const.versionName
+        }
 
-        override fun getPid(): Int = Process.myPid()
+        override fun getPid(): Int {
+            checkCaller()
+            return Process.myPid()
+        }
 
-        override fun getLoadedPlugins(): MutableMap<String, String> =
-            DataManager.getLoadedPlugins().map {
-                it.packageName to it.versionName
-            }.let { mutableMapOf<String, String>().apply { putAll(it) } }
+        override fun getLoadedPlugins(): MutableMap<String, String> {
+            checkCaller()
+            return DataManager.getLoadedPlugins().associateTo(mutableMapOf()) { it.packageName to it.versionName }
+        }
 
         override fun restartFcitx() {
+            checkCaller()
             FcitxDaemon.restartFcitx()
         }
 
         override fun registerClipboardEntryTransformer(transformer: IClipboardEntryTransformer) {
-            val callingPackage = getCallingPackageName()
-            if (!isCallerAllowed(callingPackage)) {
-                Timber.w("Rejected clipboard transformer registration from $callingPackage (allowOriginalPlugins=${AppPrefs.getInstance().advanced.allowOriginalPlugins.getValue()})")
-                throw SecurityException("IPC compatibility mode does not allow access from $callingPackage")
-            }
-            Timber.d("registerClipboardEntryTransformer: ${transformer.desc} from $callingPackage")
-            if (transformer.description.isNullOrBlank()) {
-                Timber.w("Cannot register ClipboardEntryTransformer of null or empty description")
-                return
-            }
-            if (clipboardTransformers.any { it.descEquals(transformer) }) {
-                Timber.w("ClipboardEntryTransformer ${transformer.desc} has already been registered")
-                return
-            }
-            scope.launch {
-                transformer.asBinder().linkToDeath({
-                    unregisterClipboardEntryTransformer(transformer)
-                }, 0)
-                clipboardTransformers.add(transformer)
-                clipboardTransformers.sortByDescending { it.priority }
-                updateClipboardManager()
+            checkCaller()
+            val token = transformer.asBinder()
+            try {
+                val description = transformer.description ?: return
+                clipboardTransformers.register(token, description, transformer.priority, transformer::transform) {
+                    val death = IBinder.DeathRecipient { clipboardTransformers.remove(token) }
+                    token.linkToDeath(death, 0)
+                    val release: () -> Unit = { runCatching { token.unlinkToDeath(death, 0) } }
+                    release
+                }
+            } catch (e: Exception) {
+                Timber.w("Cannot register clipboard plugin (%s)", e.javaClass.simpleName)
             }
         }
 
         override fun unregisterClipboardEntryTransformer(transformer: IClipboardEntryTransformer) {
-            Timber.d("unregisterClipboardEntryTransformer: ${transformer.desc}")
-            scope.launch {
-                clipboardTransformers.remove(transformer)
-                        || clipboardTransformers.removeAll { it.descEquals(transformer) }
-                        || return@launch
-                updateClipboardManager()
-            }
+            checkCaller()
+            clipboardTransformers.remove(transformer.asBinder())
         }
 
         override fun importRemoteClipboardEntry(
@@ -176,12 +91,8 @@ class FcitxRemoteService : Service() {
             timestamp: Long,
             sensitive: Boolean
         ) {
-            val callingPackage = getCallingPackageName()
-            if (!isCallerAllowed(callingPackage)) {
-                Timber.w("Rejected remote clipboard import from $callingPackage (allowOriginalPlugins=${AppPrefs.getInstance().advanced.allowOriginalPlugins.getValue()})")
-                throw SecurityException("IPC compatibility mode does not allow access from $callingPackage")
-            }
-            val filteredText = HostClipboardFilter.transform(text)
+            checkCaller()
+            val filteredText = ClipboardOrigin(remote = true, sensitive = sensitive).transform(text, null)
             runBlocking {
                 ClipboardManager.importRemoteEntry(
                     text = filteredText,
@@ -200,39 +111,26 @@ class FcitxRemoteService : Service() {
         }
 
         override fun reloadPinyinDict() {
+            checkCaller()
             FcitxDaemon.getFirstConnectionOrNull()?.runIfReady { reloadPinyinDict() }
         }
 
         override fun reloadQuickPhrase() {
+            checkCaller()
             FcitxDaemon.getFirstConnectionOrNull()?.runIfReady { reloadQuickPhrase() }
         }
     }
 
     override fun onCreate() {
-        Timber.d("FcitxRemoteService onCreate")
         super.onCreate()
-        runBlocking { updateClipboardManager() }
+        ClipboardManager.transformer = transform
     }
 
-    override fun onBind(intent: Intent): IBinder {
-        val callingPackage = getCallingPackageName()
-        Timber.d("FcitxRemoteService onBind: $intent, callingPackage=$callingPackage")
-        if (!isCallerAllowed(callingPackage)) {
-            Timber.w("Rejected IPC connection from $callingPackage (allowOriginalPlugins=${AppPrefs.getInstance().advanced.allowOriginalPlugins.getValue()})")
-            throw SecurityException("IPC compatibility mode does not allow access from $callingPackage")
-        }
-        return binder
-    }
-
-    override fun onUnbind(intent: Intent): Boolean {
-        Timber.d("FcitxRemoteService onUnbind: $intent")
-        return super.onUnbind(intent)
-    }
+    override fun onBind(intent: Intent): IBinder = binder
 
     override fun onDestroy() {
-        Timber.d("FcitxRemoteService onDestroy")
-        scope.cancel()
+        if (ClipboardManager.transformer === transform) ClipboardManager.transformer = null
         clipboardTransformers.clear()
-        runBlocking { updateClipboardManager() }
+        super.onDestroy()
     }
 }

@@ -1,31 +1,32 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+ */
 package org.fcitx.fcitx5.android.data.clipboard
 
+import org.fcitx.fcitx5.android.common.clearurls.ClearUrlsPluginRuntime
 import org.fcitx.fcitx5.android.common.clearurls.ClearUrlsRuleFilter
-import org.fcitx.fcitx5.android.utils.appContext
 import timber.log.Timber
 
-object HostClipboardFilter {
-    private const val RULES_ASSET = "clearurls/data.min.json"
+/** Load the installed plugin's data in the host so both package variants use the same rules. */
+internal object HostClipboardFilter {
+    @Volatile
+    private var filter: ClearUrlsRuleFilter? = null
 
-    private val filter by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        runCatching {
-            appContext.assets.open(RULES_ASSET).bufferedReader().use { reader ->
-                ClearUrlsRuleFilter(reader.readText())
-            }
-        }.onFailure {
-            Timber.w(it, "Failed to load bundled ClearURLs rules from %s", RULES_ASSET)
-        }.getOrNull()
+    fun owns(packageName: String) = packageName == ClearUrlsPluginRuntime.CURRENT_PACKAGE ||
+        packageName == ClearUrlsPluginRuntime.CURRENT_PACKAGE + ".debug"
+
+    fun replace(rules: ClearUrlsRuleFilter?) {
+        filter = rules
     }
 
-    fun isEnabled(): Boolean = filter != null
-
-    fun description(): String? =
-        filter?.let { "ClearURLs(host)" }
-
     fun transform(text: String): String {
-        val activeFilter = filter ?: return text
-        return runCatching { activeFilter.transform(text) }
-            .onFailure { Timber.w(it, "Failed to transform clipboard text with host-side ClearURLs") }
-            .getOrDefault(text)
+        val active = filter ?: return text
+        return try {
+            active.transform(text)
+        } catch (e: Exception) {
+            Timber.w("Clipboard URL filter unavailable (%s)", e.javaClass.simpleName)
+            text
+        }
     }
 }

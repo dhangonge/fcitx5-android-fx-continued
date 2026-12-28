@@ -6,13 +6,10 @@ package org.fcitx.fcitx5.android.ui.main
 
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -144,6 +141,10 @@ class PluginFragment : PaddingPreferenceFragment() {
                         }
                     })
                 }
+                addPreference(
+                    R.string.plugin_install_help,
+                    getString(R.string.plugin_install_help_summary)
+                ).isSelectable = false
             }
             reloadPreference = addPreference(
                 R.string.plugin_needs_reload,
@@ -178,6 +179,7 @@ class PluginFragment : PaddingPreferenceFragment() {
                     isIconSpaceReserved = false
                     failed.forEach { (packageName, reason) ->
                         val summary = when (reason) {
+                            PluginLoadFailed.InvalidClipboardRules -> getString(R.string.invalid_clipboard_rules)
                             is PluginLoadFailed.DataDescriptorParseError -> {
                                 getString(R.string.invalid_data_descriptor)
                             }
@@ -209,31 +211,11 @@ class PluginFragment : PaddingPreferenceFragment() {
             }
         }
 
-    private fun startPluginAboutActivity(pkg: String): Boolean {
-        val ctx = requireContext()
-        val pm = ctx.packageManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(
-                Intent(DataManager.PLUGIN_INTENT),
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
-            )
-        } else {
-            pm.queryIntentActivities(Intent(DataManager.PLUGIN_INTENT), PackageManager.MATCH_ALL)
-        }.firstOrNull {
-            it.activityInfo.packageName == pkg
-        }?.also {
-            ctx.startActivity(Intent().apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                component = ComponentName(it.activityInfo.packageName, it.activityInfo.name)
-            })
-        } ?: run {
-            // fallback to settings app info page if activity not found
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                data = Uri.fromParts("package", pkg, null)
-            })
+    private fun startPluginAboutActivity(pkg: String) {
+        val component = DataManager.pluginActivities(pkg).firstOrNull { it.packageName == pkg }
+        if (component != null && runCatching { startActivity(Intent().setComponent(component)) }.isSuccess) {
+            return
         }
-        return true
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)))
     }
-
 }

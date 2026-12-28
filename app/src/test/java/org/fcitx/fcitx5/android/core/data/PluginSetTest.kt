@@ -21,6 +21,7 @@ class PluginSetTest {
     fun unchangedRejectedPluginsNeverRequestAnotherReload() {
         val descriptor = extra.descriptor()
         val failures = listOf(
+            PluginLoadFailed.InvalidClipboardRules,
             PluginLoadFailed.MissingPluginDescriptor,
             PluginLoadFailed.PluginDescriptorParseError,
             PluginLoadFailed.PluginAPIIncompatible("0.0"),

@@ -16,13 +16,15 @@ fun Context.bindFcitxRemoteService(
     onConnected: (IFcitxRemoteService) -> Unit
 ): FcitxRemoteConnection {
     val connection = FcitxRemoteConnection(onConnected, onDisconnect)
-    bindService(
-        Intent("$mainApplicationId.IPC").apply {
-            setPackage(mainApplicationId)
-        },
-        connection,
-        Context.BIND_AUTO_CREATE
-    )
+    val intent = Intent("$mainApplicationId.IPC").setPackage(mainApplicationId)
+    try {
+        check(bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
+            "Fcitx remote service unavailable"
+        }
+    } catch (e: Exception) {
+        runCatching { unbindService(connection) }
+        throw e
+    }
     return connection
 }
 

@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.core.data
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
@@ -14,7 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.BuildConfig
+import org.fcitx.fcitx5.android.common.clearurls.ClearUrlsRuleFilter
 import org.fcitx.fcitx5.android.core.data.DataManager.dataDir
+import org.fcitx.fcitx5.android.data.clipboard.HostClipboardFilter
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.utils.FileUtil
 import org.fcitx.fcitx5.android.utils.appContext
@@ -50,7 +53,6 @@ object DataManager {
     }
 
     const val PLUGIN_INTENT = "${BuildConfig.APPLICATION_ID}.plugin.MANIFEST"
-    private const val BUILTIN_ALLOWED_PLUGIN_PREFIX = "org.fcitx.fcitx5.android"
 
     private val lock = ReentrantLock()
 
@@ -86,58 +88,27 @@ object DataManager {
 
     fun getLoadedPlugins(): Set<PluginDescriptor> = pluginState.value?.loaded.orEmpty()
 
+    internal fun pluginActivities(packageName: String? = null): List<ComponentName> {
+        val pm = appContext.packageManager
+        val actions = setOf(
+            PLUGIN_INTENT,
+            BuildConfig.ORIGINAL_PLUGIN_MANIFEST_ACTION,
+            BuildConfig.ORIGINAL_DEBUG_PLUGIN_MANIFEST_ACTION
+        )
+        return actions.flatMap { action ->
+            val intent = Intent(action).setPackage(packageName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()))
+            } else {
+                pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            }
+        }.map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }.distinct()
+    }
+
     fun detectPlugins(): Set<PluginPackage> {
         val pm = appContext.packageManager
-
-        // Query both current app's plugins and original Fcitx5 Android plugins
-        val pluginPackages = mutableSetOf<String>()
-        
-        // Query for current app's plugins
-        val currentPluginIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(
-                Intent(PLUGIN_INTENT),
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
-            )
-        } else {
-            pm.queryIntentActivities(Intent(PLUGIN_INTENT), PackageManager.MATCH_ALL)
-        }.map { it.activityInfo.packageName }
-        
-        // Query for original Fcitx5 Android plugins
-        val originalPluginIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(
-                Intent(BuildConfig.ORIGINAL_PLUGIN_MANIFEST_ACTION),
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
-            )
-        } else {
-            pm.queryIntentActivities(Intent(BuildConfig.ORIGINAL_PLUGIN_MANIFEST_ACTION), PackageManager.MATCH_ALL)
-        }.map { it.activityInfo.packageName }
-
-        // Query for original Fcitx5 Android debug plugins
-        val originalDebugPluginIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(
-                Intent(BuildConfig.ORIGINAL_DEBUG_PLUGIN_MANIFEST_ACTION),
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
-            )
-        } else {
-            pm.queryIntentActivities(Intent(BuildConfig.ORIGINAL_DEBUG_PLUGIN_MANIFEST_ACTION), PackageManager.MATCH_ALL)
-        }.map { it.activityInfo.packageName }
-        
-        pluginPackages.addAll(currentPluginIntent)
-        pluginPackages.addAll(originalPluginIntent)
-        pluginPackages.addAll(originalDebugPluginIntent)
-
-        val allowThirdParty = AppPrefs.getInstance().advanced.allowOriginalPlugins.getValue()
-        val allowedPrefixes = AppPrefs.getInstance().advanced.allowedPluginPrefixes.getValue() +
-                BUILTIN_ALLOWED_PLUGIN_PREFIX
-        val filteredPluginPackages = pluginPackages.filter { packageName ->
-            if (hasSameSignature(packageName)) {
-                true
-            } else if (allowThirdParty) {
-                allowedPrefixes.any { prefix -> packageMatchesPrefix(packageName, prefix) }
-            } else {
-                false
-            }
-        }.toSet()
+        val pluginPackages = pluginActivities().mapTo(linkedSetOf()) { it.packageName }
+        val filteredPluginPackages = pluginPackages.filterTo(linkedSetOf(), ::isPluginAllowed)
 
         val rejectedPackages = pluginPackages - filteredPluginPackages
         if (rejectedPackages.isNotEmpty()) {
@@ -240,26 +211,27 @@ object DataManager {
         return toLoad
     }
 
-    private fun packageMatchesPrefix(packageName: String, prefix: String): Boolean {
-        val normalized = prefix.trim().removeSuffix(".")
-        if (normalized.isEmpty()) return false
-        return packageName == normalized || packageName.startsWith("$normalized.")
+    internal fun isPluginAllowed(packageName: String): Boolean {
+        val prefs = AppPrefs.getInstance().advanced
+        return PluginPolicy.allows(
+            packageName, hasSameSignature(packageName),
+            prefs.allowOriginalPlugins.getValue(), prefs.allowedPluginPrefixes.getValue()
+        )
     }
 
     fun hasSameSignature(packageName: String): Boolean {
         val pm = appContext.packageManager
         return try {
-            val mainSig = pm.getPackageInfo(
-                appContext.packageName,
-                PackageManager.GET_SIGNING_CERTIFICATES
-            )?.signingInfo?.apkContentsSigners ?: return false
-            val callerSig = pm.getPackageInfo(
-                packageName,
-                PackageManager.GET_SIGNING_CERTIFICATES
-            )?.signingInfo?.apkContentsSigners ?: return false
-            mainSig.contentEquals(callerSig)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                pm.checkSignatures(appContext.packageName, packageName) == PackageManager.SIGNATURE_MATCH
+            } else {
+                fun signers(pkg: String) =
+                    pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+                val own = signers(appContext.packageName) ?: return false
+                own.isNotEmpty() && own.contentEquals(signers(packageName))
+            }
         } catch (e: Exception) {
-            Timber.w(e)
+            Timber.w(e, "Failed to compare package signatures")
             false
         }
     }
@@ -289,6 +261,7 @@ object DataManager {
         newHierarchy.install(mainDescriptor, FileSource.Main)
 
         val pluginAssets = mutableMapOf<String, AssetManager>()
+        var clipboardRules: ClearUrlsRuleFilter? = null
 
         // Add plugin's one by one
         for (plugin in parsedDescriptors) {
@@ -307,6 +280,15 @@ object DataManager {
                 Timber.w("Failed to get or decode data descriptor of '${plugin.name}'")
                 Timber.w(it)
             }.getOrNull() ?: continue
+            val rules = if (HostClipboardFilter.owns(plugin.packageName)) {
+                try {
+                    ClearUrlsRuleFilter.fromAssets(assets)
+                } catch (e: Exception) {
+                    failedPlugins[plugin.packageName] = PluginLoadFailed.InvalidClipboardRules
+                    Timber.w("Cannot load clipboard rules (%s)", e.javaClass.simpleName)
+                    continue
+                }
+            } else null
             try {
                 newHierarchy.install(descriptor, FileSource.Plugin(plugin))
             } catch (e: DataHierarchy.PathConflict) {
@@ -319,6 +301,9 @@ object DataManager {
                 failedPlugins[plugin.packageName] =
                     PluginLoadFailed.PathConflict(plugin, e.path, e.src)
                 continue
+            }
+            if (rules != null && (clipboardRules == null || plugin.packageName.endsWith(".debug") == BuildConfig.DEBUG)) {
+                clipboardRules = rules
             }
             pluginAssets[plugin.name] = assets
             loadedPlugins.add(plugin)
@@ -370,6 +355,7 @@ object DataManager {
                 oldDataDir.resolve("usr").deleteRecursively()
             }
         }
+        HostClipboardFilter.replace(clipboardRules)
         syncedPlugins.value = PluginSet(installed, loadedPlugins, failedPlugins)
         Timber.d("Synced")
     }

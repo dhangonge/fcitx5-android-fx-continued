@@ -15,6 +15,7 @@ import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.core.data.PluginDescriptor
 import org.fcitx.fcitx5.android.utils.appContext
+import org.fcitx.fcitx5.android.data.clipboard.HostClipboardFilter
 import timber.log.Timber
 
 object FcitxPluginServices {
@@ -70,7 +71,7 @@ object FcitxPluginServices {
             connections[descriptor.name] = connection
             Timber.d("Bind to plugin: ${descriptor.name}")
         } catch (e: Exception) {
-            appContext.unbindService(connection)
+            runCatching { appContext.unbindService(connection) }
             Timber.w("Cannot bind to plugin: ${descriptor.name}")
             Timber.w(e)
         }
@@ -78,7 +79,7 @@ object FcitxPluginServices {
 
     fun connectAll() {
         DataManager.getLoadedPlugins().forEach {
-            if (it.hasService && !connections.containsKey(it.name)) {
+            if (it.hasService && !HostClipboardFilter.owns(it.packageName) && !connections.containsKey(it.name)) {
                 connectPlugin(it)
             }
         }

@@ -341,6 +341,9 @@
     <string name="missing_plugin_descriptor">缺少插件描述文件</string>
     <string name="invalid_plugin_descriptor">无效的插件描述文件</string>
     <string name="missing_data_descriptor">缺少数据描述文件</string>
+    <string name="plugin_install_help">插件安装与签名</string>
+    <string name="plugin_install_help_summary">建议从同一发布页下载主程序和插件。签名不同时，Android 会拒绝覆盖安装。更换来源前请先备份数据。兼容开关只影响已安装插件的加载。</string>
+    <string name="invalid_clipboard_rules">剪贴板过滤规则缺失或损坏，请从主程序的发布页重新安装过滤插件。</string>
     <string name="invalid_data_descriptor">无效的数据描述文件</string>
     <string name="incompatible_api">不兼容的 API: %1$s</string>
     <string name="path_conflict">路径 \"%1$s\" 已被%2$s占用</string>

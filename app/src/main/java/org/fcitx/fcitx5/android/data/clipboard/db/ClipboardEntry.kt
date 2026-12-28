@@ -11,6 +11,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import org.fcitx.fcitx5.android.common.ClipboardMetadata
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardOrigin
 import org.fcitx.fcitx5.android.utils.timestamp
 
 @Entity(tableName = ClipboardEntry.TABLE_NAME)
@@ -41,47 +42,33 @@ data class ClipboardEntry(
         const val SOURCE_LOCAL = ClipboardMetadata.SOURCE_LOCAL
         const val SOURCE_REMOTE = ClipboardMetadata.SOURCE_REMOTE
 
-        private val IS_SENSITIVE = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ClipDescription.EXTRA_IS_SENSITIVE
-        } else {
-            "android.content.extra.IS_SENSITIVE"
-        }
-
         fun fromClipData(
             clipData: ClipData,
             transformer: ((String) -> String)? = null
         ): ClipboardEntry? {
+            if (clipData.itemCount == 0) return null
             val desc = clipData.description
             // TODO: handle multiple items (when does this happen?)
             val item = clipData.getItemAt(0) ?: return null
             val str = item.text?.toString()
                 ?: item.uri?.toString()
                 ?: return null
-            val sensitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                desc.extras?.getBoolean(IS_SENSITIVE) ?: false
-            } else {
-                false
-            }
-            val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                desc.extras?.getString(ClipboardMetadata.EXTRA_SOURCE)
-                    ?.takeIf { it == SOURCE_REMOTE }
-                    ?: SOURCE_LOCAL
-            } else {
-                SOURCE_LOCAL
-            }
+            val origin = ClipboardOrigin.from(desc)
+            val filtered = origin.transform(str, transformer)
+            val source = if (origin.remote) SOURCE_REMOTE else SOURCE_LOCAL
             val originalRootUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && source == SOURCE_REMOTE) {
                 desc.extras?.getString(ClipboardMetadata.EXTRA_REMOTE_ROOT_URI).orEmpty()
             } else {
                 ""
             }
             return ClipboardEntry(
-                text = if (transformer != null) transformer(str) else str,
-                originalText = "",
+                text = filtered,
+                originalText = if (origin.remote && filtered != str) str else "",
                 originalRootUri = originalRootUri,
                 timestamp = clipData.timestamp(),
                 type = desc.getMimeType(0),
                 source = source,
-                sensitive = sensitive
+                sensitive = origin.sensitive
             )
         }
     }

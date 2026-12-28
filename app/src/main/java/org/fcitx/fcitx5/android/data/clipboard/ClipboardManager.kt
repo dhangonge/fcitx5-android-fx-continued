@@ -55,6 +55,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     private val onUpdateListeners = WeakHashSet<OnClipboardUpdateListener>()
 
+    @Volatile
     var transformer: ((String) -> String)? = null
 
     fun addOnUpdateListener(listener: OnClipboardUpdateListener) {
@@ -455,7 +456,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                 .takeIf { it.startsWith("content://") || it.startsWith("file://") }
                 ?: text.takeIf { it.startsWith("content://") || it.startsWith("file://") }
         }
-        return text.takeIf { it.isNotBlank() }
+        return originalText.ifBlank { text }.takeIf { it.isNotBlank() }
     }
 
 }
