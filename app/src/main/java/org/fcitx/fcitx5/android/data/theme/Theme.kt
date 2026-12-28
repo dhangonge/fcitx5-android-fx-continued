@@ -29,10 +29,10 @@ sealed class Theme : Parcelable {
                 value.byteCount / 1024
         }
 
-        fun getOrPut(key: String, producer: () -> android.graphics.Bitmap): android.graphics.Bitmap {
+        fun getOrPut(key: String, producer: () -> android.graphics.Bitmap?): android.graphics.Bitmap? {
             synchronized(cache) {
                 cache.get(key)?.let { return it }
-                val value = producer()
+                val value = producer() ?: return null
                 cache.put(key, value)
                 return value
             }
@@ -139,46 +139,27 @@ sealed class Theme : Parcelable {
             }
 
             fun loadBlurredBitmapForRendering(): android.graphics.Bitmap? {
-                val bitmap = loadBitmapForRendering() ?: return null
-                return if (blurRadius > 0f) {
-                    BackgroundBlurBitmapCache.getOrPut(blurCacheKey()) {
-                        BitmapBlurUtil.blur(bitmap, blurRadius)
-                    }
-                } else {
-                    bitmap
+                val file = resolveImageFile() ?: return null
+                if (blurRadius <= 0f) return decode(file)
+                val key = "${file.path}|$blurRadius|${file.lastModified()}|${file.length()}"
+                return BackgroundBlurBitmapCache.getOrPut(key) {
+                    decode(file)?.let { BitmapBlurUtil.blur(it, blurRadius) }
                 }
             }
 
-            fun loadBitmapForRendering(): android.graphics.Bitmap? {
-                // Try direct path first (absolute path)
+            fun loadBitmapForRendering(): android.graphics.Bitmap? =
+                resolveImageFile()?.let { decode(it) }
+
+            private fun resolveImageFile(): File? {
                 val cropped = File(croppedFilePath)
-                if (cropped.exists()) {
-                    return runCatching {
-                        BitmapFactory.decodeStream(cropped.inputStream())
-                    }.getOrNull()
-                }
-
-                // Try relative to theme directory
-                return runCatching {
-                    val appFilesDir = appContext.getExternalFilesDir(null)
-                    if (appFilesDir != null) {
-                        val themeDir = File(appFilesDir, "theme")
-                        val relativeFile = File(themeDir, croppedFilePath)
-                        if (relativeFile.exists()) {
-                            relativeFile.inputStream().use { stream ->
-                                return@runCatching BitmapFactory.decodeStream(stream)
-                            }
-                        }
-                    }
-                    null
-                }.getOrNull()
+                if (cropped.isFile) return cropped
+                val files = appContext.getExternalFilesDir(null) ?: return null
+                return File(File(files, "theme"), croppedFilePath).takeIf { it.isFile }
             }
 
-            private fun blurCacheKey(): String {
-                val file = File(croppedFilePath)
-                val mtime = file.takeIf { it.exists() }?.lastModified() ?: 0L
-                return "$croppedFilePath|$blurRadius|$mtime"
-            }
+            private fun decode(file: File) = runCatching {
+                file.inputStream().use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
         }
 
         override fun backgroundDrawable(keyBorder: Boolean): Drawable {

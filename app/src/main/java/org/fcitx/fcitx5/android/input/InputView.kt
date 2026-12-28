@@ -7,22 +7,17 @@ package org.fcitx.fcitx5.android.input
 
 import android.annotation.SuppressLint
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.Paint
-import android.graphics.RenderEffect
-import android.graphics.RenderNode
-import android.graphics.Shader
 import androidx.core.content.ContextCompat
 import android.graphics.Outline
 import android.graphics.Point
@@ -36,7 +31,6 @@ import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsResponse
-import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
@@ -56,7 +50,6 @@ import com.google.android.flexbox.FlexboxLayout
 import com.google.android.flexbox.FlexWrap
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchOverlay
-import org.fcitx.fcitx5.android.utils.DarkenColorFilter
 import org.fcitx.fcitx5.android.input.config.ConfigChangeListener
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcaster
@@ -69,7 +62,6 @@ import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateC
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.BaseKeyboard
-import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.DisplayMetrics
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.RealSize
@@ -90,17 +82,12 @@ import android.util.TypedValue
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.lifecycle.lifecycleScope
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
+import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.utils.unset
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesVirtualKeyboardPosition
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 import org.fcitx.fcitx5.android.utils.windowManager
 import org.mechdancer.dependency.DynamicScope
@@ -120,12 +107,10 @@ import splitties.views.dsl.constraintlayout.startOfParent
 import splitties.views.dsl.constraintlayout.startToEndOf
 import splitties.views.dsl.constraintlayout.topOfParent
 import splitties.views.dsl.core.add
-import splitties.views.dsl.core.imageView
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.view
 import splitties.views.dsl.core.wrapContent
 import splitties.views.backgroundColor
-import splitties.views.imageDrawable
 
 @SuppressLint("ViewConstructor")
 class InputView(
@@ -134,268 +119,15 @@ class InputView(
     theme: Theme
 ) : BaseInputView(service, fcitx, theme) {
 
-    private val keyBorder by ThemeManager.prefs.keyBorder
+    private val keyboardBackground = KeyboardBackgroundView(context)
 
-    private val customBackground = imageView {
-        scaleType = ImageView.ScaleType.CENTER_CROP
-    }
-    private val keyBlurMaskView = KeyBlurMaskView().apply {
-        visibility = GONE
-    }
-
-    private inner class KeyBlurMaskView : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val srcRect = Rect()
-        private val dstRect = Rect()
-        private val clipRect = Rect()
-        private val clipRectF = RectF()
-        private val clipPath = Path()
-        private val selfLoc = IntArray(2)
-        private val keyLoc = IntArray(2)
-        private val blurTargetViews = ArrayList<View>(128)
-        private val keyClipRects = ArrayList<Rect>(96)
-        private val keyClipRadii = ArrayList<Float>(96)
-        private var blurBitmap: Bitmap? = null
-        private var redrawRetryCount = 0
-        private var keyRegionsDirty = true
-        private var keyHierarchyDirty = true
-        private var hasVisibleKey = false
-        /**
-         * RenderNode that records a single drawBitmap(sourceBitmap) and carries the blur RenderEffect.
-         * Drawing this node onto a hardware canvas yields the GPU-blurred full-screen image; clipping
-         * the canvas first then drawing the node produces "blur-then-hard-clip" semantics that match
-         * the pre-GPU CPU path (loadBlurredBitmapForRendering + clipPath + drawBitmap).
-         */
-        private var blurNode: RenderNode? = null
-        private var blurNodeDirty = true
-        private var hasRenderEffect = false
-
-        @RequiresApi(Build.VERSION_CODES.S)
-        private fun obtainBlurNode(): RenderNode {
-            return blurNode ?: RenderNode("keyBlur").also { blurNode = it }
+    private fun bindBlurMask(window: InputWindow) {
+        val mask = when {
+            window is PickerWindow && window.key == PickerWindow.Key.Emoji -> KeyboardBackgroundView.Mask.Full
+            window is StatusAreaWindow -> KeyboardBackgroundView.Mask.Keys
+            else -> KeyboardBackgroundView.Mask.KeysOrPanel
         }
-
-        private fun discardBlurNode() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                blurNode?.discardDisplayList()
-            }
-            blurNode = null
-            blurNodeDirty = true
-        }
-
-        fun setBlurBitmap(
-            bitmap: Bitmap?,
-            brightness: Int = 70,
-            blurRadius: Float = 0f,
-            useRenderEffect: Boolean = false
-        ) {
-            blurBitmap = bitmap
-            paint.colorFilter = bitmap?.let { DarkenColorFilter(100 - brightness) }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // The view itself never carries a RenderEffect; the blur lives on the offscreen node
-                // so we can clip after the blur, not before it.
-                setRenderEffect(null)
-                hasRenderEffect = useRenderEffect && bitmap != null && blurRadius > 0f
-                if (hasRenderEffect) {
-                    val node = obtainBlurNode()
-                    node.setRenderEffect(
-                        RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
-                    )
-                    blurNodeDirty = true
-                } else {
-                    discardBlurNode()
-                }
-            }
-            visibility = if (bitmap == null) GONE else VISIBLE
-            keyRegionsDirty = true
-            keyHierarchyDirty = true
-            invalidate()
-        }
-
-        fun markKeyRegionsDirty(hierarchyChanged: Boolean = false) {
-            keyRegionsDirty = true
-            if (hierarchyChanged) {
-                keyHierarchyDirty = true
-            }
-        }
-
-        fun hasBlurBitmap() = blurBitmap != null
-
-        override fun onDraw(canvas: Canvas) {
-            val bitmap = blurBitmap ?: return
-            if (width <= 0 || height <= 0) return
-            calculateCenterCropSource(bitmap.width, bitmap.height, width, height, srcRect)
-            dstRect.set(0, 0, width, height)
-
-            // No key border => keys have no visible gaps, so use full-layer blur.
-            if (!keyBorder) {
-                canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
-                redrawRetryCount = 0
-                return
-            }
-
-            val currentWindow = windowManager.currentWindowOrNull()
-            if (currentWindow is PickerWindow && currentWindow.key == PickerWindow.Key.Emoji) {
-                // Emoji pager contains large non-key areas; use full-layer blur to avoid transparent gaps.
-                drawFullScreenBlur(canvas, bitmap)
-                redrawRetryCount = 0
-                return
-            }
-
-            if (keyRegionsDirty) {
-                rebuildKeyRegions()
-            }
-
-            var drewKeyRegion = false
-            keyClipRects.forEachIndexed { index, rect ->
-                val saveId = canvas.save()
-                val radius = keyClipRadii.getOrElse(index) { 0f }
-                if (radius > 0f) {
-                    clipRectF.set(rect)
-                    clipPath.reset()
-                    clipPath.addRoundRect(clipRectF, radius, radius, Path.Direction.CW)
-                    canvas.clipPath(clipPath)
-                } else {
-                    canvas.clipRect(rect)
-                }
-                drawFullScreenBlur(canvas, bitmap)
-                canvas.restoreToCount(saveId)
-                drewKeyRegion = true
-            }
-
-            // Keyboard window should normally provide KeyView regions.
-            // If none are available in this frame, fall back to window region to avoid transparent holes.
-            if (keyClipRects.isEmpty() && currentWindow !is StatusAreaWindow && windowManager.view.isShown &&
-                windowManager.view.width > 0 && windowManager.view.height > 0) {
-                clipRect.set(
-                    windowManager.view.left,
-                    windowManager.view.top,
-                    windowManager.view.right,
-                    windowManager.view.bottom
-                )
-                if (clipRect.intersect(0, 0, width, height)) {
-                    val saveId = canvas.save()
-                    canvas.clipRect(clipRect)
-                    drawFullScreenBlur(canvas, bitmap)
-                    canvas.restoreToCount(saveId)
-                }
-            }
-
-            if (kawaiiBar.view.isShown && kawaiiBar.view.width > 0 && kawaiiBar.view.height > 0) {
-                clipRect.set(
-                    kawaiiBar.view.left,
-                    kawaiiBar.view.top,
-                    kawaiiBar.view.right,
-                    kawaiiBar.view.bottom
-                )
-                if (clipRect.intersect(0, 0, width, height)) {
-                    val saveId = canvas.save()
-                    canvas.clipRect(clipRect)
-                    drawFullScreenBlur(canvas, bitmap)
-                    canvas.restoreToCount(saveId)
-                }
-            }
-
-            if (hasVisibleKey && !drewKeyRegion && keyClipRects.isEmpty()) {
-                if (redrawRetryCount < 8) {
-                    redrawRetryCount++
-                    keyRegionsDirty = true
-                    postInvalidateOnAnimation()
-                }
-            } else {
-                redrawRetryCount = 0
-            }
-        }
-
-        /**
-         * Draws the source bitmap onto [canvas], passing it through the GPU blur on API ≥ S
-         * (the bitmap is recorded once into a RenderNode that carries the blur RenderEffect, then
-         * the node is replayed onto [canvas]), or directly on older APIs. Any clipping the caller
-         * set on [canvas] applies AFTER the blur, matching the CPU "blur whole image, then clip"
-         * semantics — so key edges stay sharp without GPU haloing.
-         */
-        private fun drawFullScreenBlur(canvas: Canvas, bitmap: Bitmap) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasRenderEffect && canvas.isHardwareAccelerated) {
-                val node = obtainBlurNode()
-                if (node.setPosition(0, 0, width, height) || blurNodeDirty || !node.hasDisplayList()) {
-                    val rc = node.beginRecording(width, height)
-                    try {
-                        rc.drawBitmap(bitmap, srcRect, dstRect, paint)
-                    } finally {
-                        node.endRecording()
-                    }
-                    blurNodeDirty = false
-                }
-                canvas.drawRenderNode(node)
-            } else {
-                canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
-            }
-        }
-
-        private fun rebuildKeyRegions() {
-            keyRegionsDirty = false
-            hasVisibleKey = false
-            keyClipRects.clear()
-            keyClipRadii.clear()
-            if (keyHierarchyDirty) {
-                blurTargetViews.clear()
-                collectBlurTargets(windowManager.view, blurTargetViews)
-                keyHierarchyDirty = false
-            }
-            getLocationInWindow(selfLoc)
-            fun buildClipRects() {
-                hasVisibleKey = false
-                keyClipRects.clear()
-                keyClipRadii.clear()
-                blurTargetViews.forEach { target ->
-                    if (!target.isShown) return@forEach
-                    hasVisibleKey = true
-                    if (target.width <= 0 || target.height <= 0) return@forEach
-                    target.getLocationInWindow(keyLoc)
-                    val hMargin: Int
-                    val vMargin: Int
-                    val radius: Float
-                    if (target is KeyView) {
-                        hMargin = target.hMargin
-                        vMargin = target.vMargin
-                        radius = target.blurClipRadius(
-                            (target.width - target.hMargin * 2).coerceAtLeast(0),
-                            (target.height - target.vMargin * 2).coerceAtLeast(0)
-                        )
-                    } else {
-                        hMargin = 0
-                        vMargin = 0
-                        radius = (target.getTag(R.id.blur_mask_clip_radius) as? Number)?.toFloat() ?: 0f
-                    }
-                    clipRect.set(
-                        keyLoc[0] - selfLoc[0] + hMargin,
-                        keyLoc[1] - selfLoc[1] + vMargin,
-                        keyLoc[0] - selfLoc[0] + target.width - hMargin,
-                        keyLoc[1] - selfLoc[1] + target.height - vMargin
-                    )
-                    if (!clipRect.intersect(0, 0, width, height)) return@forEach
-                    keyClipRects.add(Rect(clipRect))
-                    keyClipRadii.add(radius.coerceIn(0f, minOf(clipRect.width(), clipRect.height()) * 0.5f))
-                }
-            }
-            buildClipRects()
-            if (!hasVisibleKey && blurTargetViews.isNotEmpty()) {
-                blurTargetViews.clear()
-                collectBlurTargets(windowManager.view, blurTargetViews)
-                buildClipRects()
-            }
-        }
-
-        private fun collectBlurTargets(view: View, out: MutableList<View>) {
-            if (view is KeyView || view.getTag(R.id.blur_mask_clip_radius) is Number) {
-                out.add(view)
-                return
-            }
-            val group = view as? ViewGroup ?: return
-            for (i in 0 until group.childCount) {
-                collectBlurTargets(group.getChildAt(i), out)
-            }
-        }
+        keyboardBackground.bindKeyboard(windowManager.view, kawaiiBar.view, mask)
     }
 
     private val placeholderOnClickListener = OnClickListener { }
@@ -649,102 +381,13 @@ class InputView(
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
-    private fun calculateCenterCropSource(
-        bitmapWidth: Int,
-        bitmapHeight: Int,
-        targetWidth: Int,
-        targetHeight: Int,
-        outRect: Rect
-    ) {
-        if (bitmapWidth <= 0 || bitmapHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) {
-            outRect.set(0, 0, bitmapWidth.coerceAtLeast(0), bitmapHeight.coerceAtLeast(0))
-            return
-        }
-
-        val bitmapRatio = bitmapWidth.toFloat() / bitmapHeight.toFloat()
-        val targetRatio = targetWidth.toFloat() / targetHeight.toFloat()
-        if (bitmapRatio > targetRatio) {
-            val cropWidth = (bitmapHeight * targetRatio).toInt().coerceAtLeast(1)
-            val left = (bitmapWidth - cropWidth) / 2
-            outRect.set(left, 0, left + cropWidth, bitmapHeight)
-        } else {
-            val cropHeight = (bitmapWidth / targetRatio).toInt().coerceAtLeast(1)
-            val top = (bitmapHeight - cropHeight) / 2
-            outRect.set(0, top, bitmapWidth, top + cropHeight)
-        }
-    }
-
-    private val blurUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var blurUpdateJob: Job? = null
-    private var blurUpdateGeneration = 0
-
-    private fun updateBlurMaskThemeData() {
-        blurUpdateGeneration++
-        val generation = blurUpdateGeneration
-        blurUpdateJob?.cancel()
-        val customTheme = theme as? Theme.Custom ?: run {
-            keyBlurMaskView.setBlurBitmap(null)
-            return
-        }
-        val bg = customTheme.backgroundImage
-        if (bg == null || bg.blurRadius <= 0f) {
-            keyBlurMaskView.setBlurBitmap(null)
-            return
-        }
-        val useGpuBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        blurUpdateJob = blurUpdateScope.launch {
-            val bitmap = withContext(Dispatchers.Default) {
-                if (useGpuBlur) {
-                    bg.loadBitmapForRendering()
-                } else {
-                    bg.loadBlurredBitmapForRendering()
-                }
-            }
-            if (generation != blurUpdateGeneration) return@launch
-            if (useGpuBlur) {
-                keyBlurMaskView.setBlurBitmap(
-                    bitmap = bitmap,
-                    brightness = bg.brightness,
-                    blurRadius = bg.blurRadius,
-                    useRenderEffect = true
-                )
-            } else {
-                keyBlurMaskView.setBlurBitmap(bitmap, bg.brightness)
-            }
-            refreshKeyboardBounds()
-        }
-    }
-
-    private fun refreshKeyboardBounds(hierarchyChanged: Boolean = false) {
-        if (!keyBlurMaskView.hasBlurBitmap()) return
+    private fun refreshKeyboardBounds() {
         keyboardWindow.updateBounds()
-        keyBlurMaskView.markKeyRegionsDirty(hierarchyChanged = hierarchyChanged)
-        keyBlurMaskView.invalidate()
+        keyboardBackground.refreshMask()
     }
 
-    private var blurRefreshScheduled = false
-    private var blurRefreshRemainingFrames = 0
-
-    fun requestBlurRefresh(retryFrames: Int = 1, hierarchyChanged: Boolean = false) {
-        if (!keyBlurMaskView.hasBlurBitmap()) return
-        blurRefreshRemainingFrames = maxOf(blurRefreshRemainingFrames, retryFrames)
-        if (blurRefreshScheduled) return
-        blurRefreshScheduled = true
-        postOnAnimation {
-            blurRefreshScheduled = false
-            if (!keyBlurMaskView.hasBlurBitmap()) {
-                blurRefreshRemainingFrames = 0
-                return@postOnAnimation
-            }
-            refreshKeyboardBounds(hierarchyChanged = hierarchyChanged)
-            val remaining = blurRefreshRemainingFrames
-            if (remaining > 0) {
-                blurRefreshRemainingFrames = remaining - 1
-                requestBlurRefresh(0, hierarchyChanged = hierarchyChanged)
-            } else {
-                blurRefreshRemainingFrames = 0
-            }
-        }
+    fun requestBlurRefresh() {
+        keyboardBackground.refreshMask()
     }
 
     private fun updateHandlePosition() {
@@ -1380,7 +1023,7 @@ class InputView(
     }
 
     private fun syncKeyboardBoundsAfterLayout() {
-        requestBlurRefresh(retryFrames = 2)
+        requestBlurRefresh()
     }
 
     private fun switchOneHandSide() {
@@ -2185,10 +1828,6 @@ class InputView(
         }
     }
 
-    private fun updateSplitBackgroundVisibility() {
-        customBackground.visibility = VISIBLE
-    }
-
     private fun applyDockedKeyboardState() {
         val params = keyboardView.layoutParams as ConstraintLayout.LayoutParams
         params.matchConstraintMaxWidth = params.unset
@@ -2754,7 +2393,6 @@ class InputView(
         updateHandlePosition()
         keyboardView.layoutParams = params
         updateOneHandHandleVisibility()
-        updateSplitBackgroundVisibility()
         // Request layout to apply changes to self and children
         keyboardView.invalidateOutline()
         requestLayout()
@@ -2895,7 +2533,13 @@ class InputView(
         windowManager.addEssentialWindow(emoticonPicker)
         // show KeyboardWindow by default
         windowManager.attachWindow(KeyboardWindow)
+        keyboardBackground.applyTheme(theme)
+        bindBlurMask(keyboardWindow)
+        if (theme is Theme.Custom && theme.shouldApplyBlur()) {
+            windowManager.transitionListener = keyboardBackground.transitionListener
+        }
         windowManager.onWindowChanged = {
+            bindBlurMask(it)
             if (isPhysicalCandidateBarMode) {
                 syncPhysicalCandidateBarLayout()
             } else {
@@ -2905,16 +2549,6 @@ class InputView(
 
         broadcaster.onImeUpdate(fcitx.runImmediately { inputMethodEntryCached })
 
-        // Apply blur effect when theme has background image and blurRadius > 0
-        val hasBlur = theme is Theme.Custom && theme.shouldApplyBlur()
-        Timber.d("InputView init: theme=${theme.name}, isCustom=${theme is Theme.Custom}, enableBlur=$hasBlur")
-        if (theme is Theme.Custom) {
-            val bg = theme.backgroundImage
-            Timber.d("InputView: backgroundImage=${bg != null}, blurRadius=${bg?.blurRadius}")
-        }
-        customBackground.imageDrawable = theme.backgroundDrawable(keyBorder)
-        updateBlurMaskThemeData()
-        
         if (windowManager.view.id == View.NO_ID) {
             windowManager.view.id = View.generateViewId()
         }
@@ -2925,13 +2559,7 @@ class InputView(
             // although it should be default for apps targeting Honeycomb (3.0, API 11) and higher,
             // but it's not the case on some devices ... just set it here
             isMotionEventSplittingEnabled = true
-            add(customBackground, lParams(0, 0) {
-                topOfParent()
-                bottomOfParent()
-                startOfParent()
-                endOfParent()
-            })
-            add(keyBlurMaskView, lParams(0, 0) {
+            add(keyboardBackground, lParams(0, 0) {
                 topOfParent()
                 bottomOfParent()
                 startOfParent()
@@ -2973,8 +2601,7 @@ class InputView(
         keyboardView.outlineProvider = keyboardOutlineProvider
         keyboardView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
             view.invalidateOutline()
-            keyBlurMaskView.markKeyRegionsDirty()
-            keyBlurMaskView.invalidate()
+            keyboardBackground.refreshMask()
         }
         windowManager.view.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             val newWidth = right - left
@@ -2987,20 +2614,8 @@ class InputView(
                     scheduleSplitRefresh()
                 }
             }
-            keyBlurMaskView.markKeyRegionsDirty()
-            keyBlurMaskView.invalidate()
+            keyboardBackground.refreshMask()
         }
-        windowManager.view.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View?, child: View?) {
-                keyBlurMaskView.markKeyRegionsDirty(hierarchyChanged = true)
-                keyBlurMaskView.invalidate()
-            }
-
-            override fun onChildViewRemoved(parent: View?, child: View?) {
-                keyBlurMaskView.markKeyRegionsDirty(hierarchyChanged = true)
-                keyBlurMaskView.invalidate()
-            }
-        })
 
         updateKeyboardSize()
 
@@ -3099,7 +2714,6 @@ class InputView(
         }
         updateFloatingHandlesVisibility()
         updateOneHandHandleVisibility()
-        updateSplitBackgroundVisibility()
         kawaiiBar.setFloatingState(isEffectiveFloating)
         kawaiiBar.setOneHandKeyboardState(isOneHanded)
         // Re-broadcast IME once InputView is fully initialized so layout-specific
@@ -3197,7 +2811,7 @@ class InputView(
             if (!isAttachedToWindow) return@postOnAnimation
             keyboardWindow.refreshSplitLayout()
             updateKeyboardSize()
-            requestBlurRefresh(hierarchyChanged = true)
+            requestBlurRefresh()
         }
     }
 
@@ -3626,6 +3240,7 @@ class InputView(
 
     override fun onDetachedFromWindow() {
         windowManager.onWindowChanged = null
+        windowManager.transitionListener = null
         if (clipboardSearchActive) {
             keyboardWindow.cancelPendingInput()
             clipboardSearchOverlay.close()
@@ -3637,8 +3252,6 @@ class InputView(
         candidatesPrefs.unregisterOnChangeListener(onCandidatePreferenceChangeListener)
         ConfigProviders.removeButtonsLayoutListener(onButtonsLayoutChangeListener)
         ConfigProviders.removeIconChangeListener(onIconChangeListener)
-        blurUpdateJob?.cancel()
-        blurUpdateScope.cancel()
         // clear DynamicScope, implies that InputView should not be attached again after detached.
         scope.clear()
         super.onDetachedFromWindow()

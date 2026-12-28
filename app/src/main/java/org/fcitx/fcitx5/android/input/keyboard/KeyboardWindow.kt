@@ -171,7 +171,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         if (composingState == composing) return
         composingState = composing
         currentKeyboard?.onCompositionStateChanged(composing)
-        service.inputView?.requestBlurRefresh(retryFrames = 2, hierarchyChanged = true)
+        service.inputView?.requestBlurRefresh()
     }
 
     private fun reapplyReturnKeyDrawable() {
@@ -726,7 +726,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         keyboardView.post { applyPendingFontRefresh() }
         applyAuxActions(lastAuxActions)
         notifyBarLayoutChanged()
-        service.inputView?.requestBlurRefresh(retryFrames = 8)
+        service.inputView?.requestBlurRefresh()
     }
 
     override fun beforeAttached() {

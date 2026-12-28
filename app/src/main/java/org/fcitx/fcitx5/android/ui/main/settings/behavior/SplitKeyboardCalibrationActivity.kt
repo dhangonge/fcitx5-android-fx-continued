@@ -24,8 +24,8 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.KeyboardBackgroundView
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.preview.PreviewKeyBlurMaskView
 import org.fcitx.fcitx5.android.ui.main.settings.preview.PreviewInputMethodEntry
 import org.fcitx.fcitx5.android.utils.DeviceInfoCollector
 import org.fcitx.fcitx5.android.utils.DeviceType
@@ -52,7 +52,7 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
     private lateinit var toolbar: MaterialToolbar
     private lateinit var previewKeyboardContainer: FrameLayout
     private var previewKeyboard: TextKeyboard? = null
-    private val previewBlurMask by lazy { PreviewKeyBlurMaskView(this) }
+    private val previewBackground by lazy { KeyboardBackgroundView(this) }
 
     private lateinit var thresholdSeekBar: SeekBar
     private lateinit var gapSeekBar: SeekBar
@@ -135,7 +135,7 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
         super.onDestroy()
         previewKeyboard?.onDetach()
         previewKeyboard = null
-        previewBlurMask.bindKeyboard(null)
+        previewBackground.bindKeyboard(null)
         keyboardPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
     }
 
@@ -412,16 +412,13 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
         previewKeyboardContainer.removeAllViews()
         previewKeyboard?.onDetach()
         previewKeyboard = null
-        previewBlurMask.bindKeyboard(null)
+        previewBackground.bindKeyboard(null)
         refreshCurrentKeyboardWidth()
 
         try {
             val theme = ThemeManager.activeTheme
-            val keyBorder = ThemeManager.prefs.keyBorder.getValue()
-            // Match InputView behavior, including custom background images.
-            previewKeyboardContainer.background = theme.backgroundDrawable(keyBorder)
             previewKeyboardContainer.addView(
-                previewBlurMask,
+                previewBackground,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT
@@ -456,9 +453,9 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
                 onAttach()
                 setTextScale(1.0f)
                 onInputMethodUpdate(previewIme)
-                previewBlurMask.applyTheme(theme, keyBorder)
-                previewBlurMask.bindKeyboard(this)
-                post { previewBlurMask.refreshMask(hierarchyChanged = true) }
+                previewBackground.applyTheme(theme)
+                previewBackground.bindKeyboard(this)
+                post { previewBackground.refreshMask() }
 
                 if (shouldEnforceLowercaseAfterRotation) {
                     enforcePreviewLowercase()
@@ -484,7 +481,7 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
             splitRefreshPending = false
             val keyboard = previewKeyboard ?: return@postOnAnimation
             keyboard.refreshSplitLayoutIfNeeded()
-            previewBlurMask.refreshMask(hierarchyChanged = true)
+            previewBackground.refreshMask()
             updateDeviceInfo()
         }
     }

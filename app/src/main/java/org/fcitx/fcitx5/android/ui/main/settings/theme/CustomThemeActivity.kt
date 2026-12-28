@@ -317,7 +317,7 @@ class CustomThemeActivity : AppCompatActivity() {
     }
 
     private fun applyThemePreview(themeForPreview: Theme.Custom, background: BitmapDrawable? = currentBackgroundDrawable(themeForPreview)) {
-        previewUi.setTheme(themeForPreview, background)
+        previewUi.setTheme(themeForPreview, background, blurRadiusSeekBar.progress.toFloat())
         updateSupplementColorPreview(themeForPreview)
     }
 
@@ -1202,7 +1202,7 @@ class CustomThemeActivity : AppCompatActivity() {
         brightnessValue.text = "$progress%"
         filteredDrawable.colorFilter = DarkenColorFilter(100 - progress)
         val blurRadius = blurRadiusSeekBar.progress.toFloat()
-        previewUi.setBackgroundWithBlur(filteredDrawable, croppedBitmap, blurRadius, progress)
+        previewUi.setBackgroundWithBlur(filteredDrawable, blurRadius)
     }
 
     private fun cancel() {

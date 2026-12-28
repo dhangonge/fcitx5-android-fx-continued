@@ -38,6 +38,7 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
     private var currentWindow: InputWindow? = null
     private var currentView: View? = null
 
+    internal var transitionListener: Transition.TransitionListener? = null
     var onWindowChanged: ((InputWindow) -> Unit)? = null
 
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
@@ -54,6 +55,7 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         TransitionManager.beginDelayedTransition(view, TransitionSet().apply {
             enterAnimation?.let { addTransition(it) }
             exitAnimation?.let { addTransition(it) }
+            transitionListener?.let { addListener(it) }
             duration = 155L
             interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
         })

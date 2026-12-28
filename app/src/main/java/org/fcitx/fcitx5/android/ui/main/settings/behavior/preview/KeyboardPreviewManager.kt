@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.KeyboardBackgroundView
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.ui.main.settings.preview.PreviewInputMethodEntry
@@ -36,7 +37,7 @@ class KeyboardPreviewManager(
     private val subModeNameToIdProvider: () -> Map<String, String> = { emptyMap() }
 ) {
     private var previewKeyboard: TextKeyboard? = null
-    private val previewBlurMask by lazy { PreviewKeyBlurMaskView(context) }
+    private val previewBackground by lazy { KeyboardBackgroundView(context) }
 
     /**
      * Update keyboard preview.
@@ -48,23 +49,13 @@ class KeyboardPreviewManager(
         layoutName: String,
         previewSubModeLabel: String?
     ) {
+        clear()
         previewContainer.removeAllViews()
 
         // Try to load submode-specific layout first
         val effectiveSubModeKey = resolveEffectiveSubModeKey(layoutName, previewSubModeLabel)
         val effectiveLayoutKey = effectiveSubModeKey ?: layoutName
         val rows = entries[effectiveLayoutKey] ?: return
-
-        val theme = ThemeManager.activeTheme
-        val keyBorder = ThemeManager.prefs.keyBorder.getValue()
-        previewContainer.background = theme.backgroundDrawable(keyBorder)
-        previewBlurMask.bindKeyboard(null)
-
-        // Remove old keyboard view
-        previewKeyboard?.let {
-            previewContainer.removeView(it)
-            previewKeyboard = null
-        }
 
         // Build submode map with all available submodes for this layout
         val subModeMap = buildSubModeMap(layoutName, effectiveSubModeKey, rows, previewSubModeLabel)
@@ -218,7 +209,7 @@ class KeyboardPreviewManager(
                 keyboardHeight
             )
             previewContainer.addView(
-                previewBlurMask,
+                previewBackground,
                 ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     keyboardHeight
@@ -231,9 +222,9 @@ class KeyboardPreviewManager(
             onInputMethodUpdate(previewIme)
             setTextScale(1.0f)
             updateAuxBarActions(emptyList<AuxBarAction>())
-            previewBlurMask.applyTheme(theme, ThemeManager.prefs.keyBorder.getValue())
-            previewBlurMask.bindKeyboard(this)
-            post { previewBlurMask.refreshMask(hierarchyChanged = true) }
+            previewBackground.applyTheme(theme)
+            previewBackground.bindKeyboard(this)
+            post { previewBackground.refreshMask() }
             requestLayout()
             invalidate()
         }
@@ -296,8 +287,9 @@ class KeyboardPreviewManager(
      * Clear preview keyboard.
      */
     fun clear() {
-        previewBlurMask.bindKeyboard(null)
+        previewBackground.bindKeyboard(null)
         previewKeyboard?.let {
+            it.onDetach()
             previewContainer.removeView(it)
             previewKeyboard = null
         }
@@ -307,7 +299,8 @@ class KeyboardPreviewManager(
      * Get preview keyboard as bitmap.
      * @return Bitmap of the preview keyboard, or null if no preview is available
      */
-    fun getPreviewBitmap(): Bitmap? {
+    suspend fun getPreviewBitmap(): Bitmap? {
+        previewBackground.prepareForCapture()
         val keyboard = previewKeyboard
         val targetView: View = if (previewContainer.width > 0 && previewContainer.height > 0) {
             previewContainer
