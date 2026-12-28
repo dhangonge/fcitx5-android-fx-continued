@@ -1532,7 +1532,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private var lastStartedEditorInfo: EditorInfo? = null
     private var continuingComposition = false
 
-    private fun restoreComposition(previous: EditorInfo, info: EditorInfo): Boolean {
+    private fun restoreComposition(
+        info: EditorInfo,
+        start: Int = info.initialSelStart,
+        end: Int = info.initialSelEnd,
+        previous: EditorInfo = info
+    ): Boolean {
         if (!compatibleTextEditor(previous.inputType, info.inputType, previous.imeOptions, info.imeOptions) ||
             previous.privateImeOptions != info.privateImeOptions ||
             inputView?.clipboardSearchActive == true || pendingSearchReset != null
@@ -1541,7 +1546,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         // Never reapply a stale range just because two WebView fields share an ID.
         return runCatching {
             matchesRestartedComposition(
-                composing, composingText.toString(), selection.latest, info.initialSelStart, info.initialSelEnd,
+                composing, composingText.toString(), selection.latest, start, end,
                 before = { ic.getTextBeforeCursor(it, 0) },
                 after = { ic.getTextAfterCursor(it, 0) }
             ) && ic.setComposingRegion(composing.start, composing.end)
@@ -1565,7 +1570,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             val inputSessionGeneration = ++this.inputSessionGeneration
             MainService.startSyncService(this, "ime-start-input", imeSyncActive = true)
             val hadComposition = sameField && composing.isNotEmpty() && !voiceActive
-            val resume = hadComposition && previous != null && restoreComposition(previous, attribute)
+            val resume = hadComposition && previous != null && restoreComposition(attribute, previous = previous)
             continuingComposition = resume
             if (!resume) {
                 // Some editors keep the old composing span even after restarting. Leaving
@@ -1744,22 +1749,22 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         newComposingEnd: Int,
         updateIndex: Int
     ) {
-        if (selection.consume(newSelStart, newSelEnd)) {
-            // try restore composing range in case it was dropped by InputFilter
-            // but only when prediction matches, since InputFilter can also change editor content
-            // ref:
-            // https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r36/core/java/android/widget/Editor.java#2083
-            // https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r36/core/java/android/widget/TextView.java#7351
-            if (newComposingStart == -1 && newComposingEnd == -1 && composing.isNotEmpty()) {
-                currentInputConnection?.setComposingRegion(composing.start, composing.end)
-            }
-            return // do nothing if prediction matches
-        } else {
-            // cursor update can't match any prediction: it's treated as a user input
-            selection.resetTo(newSelStart, newSelEnd)
-        }
+        val predicted = selection.consume(newSelStart, newSelEnd)
+        if (!predicted) selection.resetTo(newSelStart, newSelEnd)
         // Host cursor changes, including pinned result insertion, must not reset the query.
         if (inputView?.clipboardSearchActive == true) return
+
+        if (newComposingStart == -1 && newComposingEnd == -1 && composing.isNotEmpty()) {
+            // InputFilters can drop the span without changing the text. Web editors can
+            // also clear the field entirely. Never recreate a span over unrelated text.
+            if (!selection.latest.rangeEquals(newSelStart, newSelEnd)) return
+            val info = currentInputEditorInfo
+            if (info == null || !restoreComposition(info, newSelStart, newSelEnd)) {
+                abandonComposition()
+                return
+            }
+        }
+        if (predicted) return
         // skip selection range update, we only care about selection cursor (zero width) here
         if (newSelStart != newSelEnd) return
         // do reset if composing is empty && input panel is not empty
@@ -1788,16 +1793,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 }
             }
         } else {
-            Timber.d("handleCursorUpdate: focus out/in")
-            resetComposingState()
-            // cursor outside composing range, finish composing as-is
-            currentInputConnection?.finishComposingText()
-            // `fcitx.reset()` here would commit preedit after new cursor position
-            // since we have `ClientUnfocusCommit`, focus out and in would do the trick
-            postFcitxJob {
-                focusOutIn()
-            }
+            abandonComposition()
         }
+    }
+
+    private fun abandonComposition() {
+        resetComposingState()
+        currentInputConnection?.finishComposingText()
+        // reset() can commit the old preedit at the new cursor. With ClientUnfocusCommit
+        // the editor owns the text when we give up focus.
+        postFcitxSessionJob(inputSessionGeneration) { focusOutIn() }
     }
 
     // because setComposingText(text, cursor) can only put cursor at end of composing,

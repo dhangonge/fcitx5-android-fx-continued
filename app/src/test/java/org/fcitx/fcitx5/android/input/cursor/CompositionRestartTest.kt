@@ -65,6 +65,18 @@ class CompositionRestartTest {
     }
 
     @Test
+    fun hostClearingOrReplacingPreeditDoesNotResurrectThePreviousWord() {
+        fun matches(rest: String) = matchesRestartedComposition(
+            CursorRange(0, 7), "morning", CursorRange(0, 0), 0, 0,
+            before = { error("nothing before field start") },
+            after = { check(it == 7); rest }
+        )
+        assertFalse(matches(""))
+        assertFalse(matches("evening"))
+        assertTrue(matches("morning"))
+    }
+
+    @Test
     fun changedSelectionAndInvalidRangesDoNotReadTheEditor() {
         fun match(range: CursorRange, start: Int, end: Int, text: String = "data") =
             matchesRestartedComposition(
