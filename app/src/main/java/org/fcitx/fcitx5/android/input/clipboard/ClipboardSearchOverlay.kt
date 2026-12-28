@@ -36,15 +36,19 @@ class ClipboardSearchOverlay(
     private val scope: CoroutineScope,
     private val onClose: () -> Unit,
     private val onCursorPositioned: () -> Unit,
-    private val onEntryClick: (ClipboardEntry, Boolean) -> Unit
+    private val onEntryClick: suspend (ClipboardEntry, Boolean) -> Boolean
 ) {
     private val ui = ClipboardSearchUi(context, theme)
     val root get() = ui.root
     private val inputState = ClipboardSearchInputState()
 
+    private val pasteJob = ClipboardPasteJob(scope)
     private val adapter = ClipboardSearchAdapter(theme, entryRadius, maskSensitive) { entry ->
-        onEntryClick(entry, isPinned)
-        requestDismiss(ClipboardSearchDismissReason.ResultClick)
+        pasteJob.start {
+            if (onEntryClick(entry, isPinned)) {
+                requestDismiss(ClipboardSearchDismissReason.ResultClick)
+            }
+        }
     }
     private var searchJob: Job? = null
     private var selectedCategory = ClipboardCategory.Local
@@ -129,6 +133,7 @@ class ClipboardSearchOverlay(
     }
 
     fun close() {
+        pasteJob.cancel()
         ui.dragHandle.removeCallbacks(activateDrag)
         dragActivated = false
         session++

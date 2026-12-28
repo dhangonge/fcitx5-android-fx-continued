@@ -113,6 +113,8 @@
     <string name="clipboard_category_media">Media</string>
     <string name="clipboard_category_remote">Other Devices</string>
     <string name="clipboard_entry_file">File</string>
+    <string name="clipboard_paste_unsupported">This field does not accept this type of file. You can share it from the clipboard menu.</string>
+    <string name="clipboard_paste_failed">Could not paste this file. It may no longer be available.</string>
     <string name="clipboard_entry_file_named">File · %1$s</string>
     <string name="clipboard_settings">Clipboard settings</string>
     <string name="clipboard_search_title">Search clipboard</string>

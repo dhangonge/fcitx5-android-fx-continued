@@ -106,6 +106,8 @@
     <string name="clipboard_category_media">媒体</string>
     <string name="clipboard_category_remote">其他设备</string>
     <string name="clipboard_entry_file">文件</string>
+    <string name="clipboard_paste_unsupported">此输入框不支持粘贴这类文件，可在剪贴板菜单中选择分享。</string>
+    <string name="clipboard_paste_failed">粘贴失败，文件可能已失效或应用拒绝接收。</string>
     <string name="clipboard_entry_file_named">文件 · %1$s</string>
     <string name="clipboard_settings">剪贴板设置</string>
     <string name="clipboard_search_title">搜索剪贴板</string>

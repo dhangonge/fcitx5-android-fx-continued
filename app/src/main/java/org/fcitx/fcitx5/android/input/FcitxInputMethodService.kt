@@ -6,7 +6,6 @@
 package org.fcitx.fcitx5.android.input
 
 import android.annotation.SuppressLint
-import android.content.ClipDescription
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -40,6 +39,7 @@ import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.FrameLayout
+import android.widget.Toast
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
@@ -49,8 +49,6 @@ import androidx.autofill.inline.common.TextViewStyle
 import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import androidx.core.view.updateLayoutParams
-import androidx.core.view.inputmethod.InputConnectionCompat
-import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -78,12 +76,17 @@ import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.InputFeedbacks
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
+import org.fcitx.fcitx5.android.data.clipboard.clipboardSearchCommitText
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardContentCommitter
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardPasteResult
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchInputRouter
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
@@ -93,7 +96,6 @@ import org.fcitx.fcitx5.android.input.cursor.shouldSendEditorArrow
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
-import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import org.fcitx.fcitx5.android.utils.alpha
 import org.fcitx.fcitx5.android.utils.forceShowSelf
 import org.fcitx.fcitx5.android.utils.inputMethodManager
@@ -123,6 +125,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private var jobs = Channel<Job>(capacity = Channel.UNLIMITED)
     private var inputBindingGeneration = 0
     private var inputSessionGeneration = 0
+    private val clipboardContent = ClipboardContentCommitter(this)
     private var pendingCandidatePagingMode: Int? = null
     private var appliedCandidatePagingMode: Int? = null
     private var candidatePagingModeJob: Job? = null
@@ -796,21 +799,22 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         if (send) sendDownUpKeyEvents(keyCode)
     }
 
-    fun commitText(text: String, cursor: Int = -1) {
-        val ic = currentInputConnection ?: return
+    fun commitText(text: String, cursor: Int = -1): Boolean {
+        val ic = currentInputConnection ?: return false
         // when composing text equals commit content, finish composing text as-is
         if (composing.isNotEmpty() && composingText.toString() == text) {
             val c = if (cursor == -1) text.length else cursor
             val target = composing.start + c
             resetComposingState()
+            var finished = false
             ic.withBatchEdit {
                 if (selection.current.start != target) {
                     selection.predict(target)
                     ic.setSelection(target, target)
                 }
-                ic.finishComposingText()
+                finished = ic.finishComposingText()
             }
-            return
+            return finished
         }
         // committed text should replace composing (if any), replace selected range (if any),
         // or simply prepend before cursor
@@ -818,14 +822,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         resetComposingState()
         if (cursor == -1) {
             selection.predict(start + text.length)
-            ic.commitText(text, 1)
+            return ic.commitText(text, 1)
         } else {
             val target = start + cursor
             selection.predict(target)
+            var committed = false
             ic.withBatchEdit {
-                commitText(text, 1)
-                setSelection(target, target)
+                committed = commitText(text, 1)
+                if (committed) setSelection(target, target)
             }
+            return committed
         }
     }
 
@@ -887,29 +893,34 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
-    fun commitClipboardEntry(text: String): Boolean {
-        return commitUriContent(text) || run {
-            commitText(text)
-            false
-        }
-    }
+    internal fun acceptsClipboardMedia(type: String): Boolean =
+        clipboardContent.accepts(currentInputEditorInfo, type)
 
-    private fun commitUriContent(text: String): Boolean {
-        val staged = ClipboardUriStore.stageForCommit(this, text) ?: return false
-        val editorInfo = currentInputEditorInfo ?: return false
-        val inputConnection = currentInputConnection ?: return false
-        val packageName = editorInfo.packageName
-        if (!packageName.isNullOrEmpty()) {
-            grantUriPermission(packageName, staged.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    internal suspend fun commitClipboardEntry(entry: ClipboardEntry, pinned: Boolean = false): Boolean {
+        val committed = if (entry.isUriEntry()) {
+            val editor = currentInputEditorInfo ?: return false
+            val connection = currentInputConnection ?: return false
+            val generation = inputSessionGeneration
+            val result = clipboardContent.paste(entry.text, editor, connection) {
+                generation == inputSessionGeneration && currentInputConnection === connection &&
+                    currentInputEditorInfo === editor && isInputViewShown && currentInputStarted
+            }
+            when (result) {
+                ClipboardPasteResult.Committed -> true
+                ClipboardPasteResult.Stale -> false
+                else -> {
+                    val message = if (result == ClipboardPasteResult.Unsupported) {
+                        R.string.clipboard_paste_unsupported
+                    } else R.string.clipboard_paste_failed
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                    false
+                }
+            }
+        } else {
+            commitText(clipboardSearchCommitText(entry, pinned))
         }
-        val description = ClipDescription(staged.uri.lastPathSegment ?: "clipboard", arrayOf(staged.mimeType))
-        return InputConnectionCompat.commitContent(
-            inputConnection,
-            editorInfo,
-            InputContentInfoCompat(staged.uri, description, null),
-            InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
-            null
-        )
+        if (committed) lifecycleScope.launch { ClipboardManager.markUsed(entry.id) }
+        return committed
     }
 
     private fun sendDownKeyEvent(eventTime: Long, keyEventCode: Int, metaState: Int = 0) {
@@ -1965,6 +1976,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
+        clipboardContent.finishInput()
         inputView?.closeClipboardSearch()
         lastStartedEditorInfo = null
         if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
@@ -1978,6 +1990,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onUnbindInput() {
+        clipboardContent.finishInput()
         cachedKeyEvents.evictAll()
         cachedKeyEventIndex = 0
         cursorUpdateIndex = 0
@@ -1992,6 +2005,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onDestroy() {
+        clipboardContent.finishInput()
         if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
         MainService.stopSyncService(this)
         recreateInputViewPrefs.forEach {

@@ -91,6 +91,7 @@ class ClipboardWindow(
 
     private var currentCategory = initialCategory ?: ClipboardCategory.All
     private var adapterSubmitJob: Job? = null
+    private val pasteJob by lazy { ClipboardPasteJob(service.lifecycleScope) }
 
     private fun resolveInitialCategory(): ClipboardCategory {
         val saved = sharedPreferences.getString(LAST_OPENED_CATEGORY_KEY, ClipboardCategory.All.name).orEmpty()
@@ -101,7 +102,8 @@ class ClipboardWindow(
         object : ClipboardAdapter(
             theme,
             context.dp(clipboardEntryRadius.toFloat()),
-            clipboardMaskSensitive
+            clipboardMaskSensitive,
+            service::acceptsClipboardMedia
         ) {
             override fun onPin(id: Int) {
                 service.lifecycleScope.launch { ClipboardManager.pin(id) }
@@ -228,11 +230,13 @@ class ClipboardWindow(
             }
 
             override fun onPaste(entry: ClipboardEntry) {
-                service.commitClipboardEntry(entry.text)
-                service.lifecycleScope.launch {
-                    ClipboardManager.markUsed(entry.id)
+                pasteJob.start {
+                    if (service.commitClipboardEntry(entry) && clipboardReturnAfterPaste &&
+                        windowManager.isAttached(this@ClipboardWindow)
+                    ) {
+                        windowManager.attachWindow(KeyboardWindow)
+                    }
                 }
-                if (clipboardReturnAfterPaste) windowManager.attachWindow(KeyboardWindow)
             }
         }
     }
@@ -370,6 +374,7 @@ class ClipboardWindow(
     }
 
     override fun onDetached() {
+        pasteJob.cancel()
         clipboardEnabledPref.unregisterOnChangeListener(clipboardEnabledListener)
         adapter.onDetached()
         adapterSubmitJob?.cancel()

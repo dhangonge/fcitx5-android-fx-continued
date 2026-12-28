@@ -42,7 +42,8 @@ import kotlin.math.min
 abstract class ClipboardAdapter(
     private val theme: Theme,
     private val entryRadius: Float,
-    private val maskSensitive: Boolean
+    private val maskSensitive: Boolean,
+    private val acceptsMedia: (String) -> Boolean
 ) : PagingDataAdapter<ClipboardEntry, ClipboardAdapter.ViewHolder>(diffCallback) {
 
     /**
@@ -190,7 +191,11 @@ abstract class ClipboardAdapter(
                 }
             }
             root.setOnClickListener {
-                if (entry.isUriEntry()) openEntryMenu(root, entry) else onPaste(entry)
+                if (!entry.isUriEntry() || (thumbnailKey != null && acceptsMedia(entry.type))) {
+                    onPaste(entry)
+                } else {
+                    openEntryMenu(root, entry)
+                }
             }
             root.setOnLongClickListener {
                 openEntryMenu(root, entry)
@@ -227,7 +232,7 @@ abstract class ClipboardAdapter(
         val imageUri = entry.viewableImageUri()
 
         val rows = buildList {
-            if (!isUriEntry) {
+            if (!isUriEntry || acceptsMedia(entry.type)) {
                 add(EntryMenuRow(android.R.string.paste, R.drawable.ic_baseline_content_paste_24) { onPaste(entry) })
             }
             if (entry.pinned) {

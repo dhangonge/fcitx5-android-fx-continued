@@ -47,8 +47,6 @@ import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
-import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
-import org.fcitx.fcitx5.android.data.clipboard.clipboardSearchCommitText
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
@@ -1557,17 +1555,7 @@ class InputView(
             scope = service.lifecycleScope,
             onClose = ::closeClipboardSearch,
             onCursorPositioned = service::resetClipboardSearchInput,
-            onEntryClick = { entry, pinned ->
-                val committed = if (entry.isUriEntry()) {
-                    service.commitClipboardEntry(entry.text)
-                } else {
-                    service.commitClipboardEntry(clipboardSearchCommitText(entry, pinned))
-                    true
-                }
-                if (committed) {
-                    service.lifecycleScope.launch { ClipboardManager.markUsed(entry.id) }
-                }
-            }
+            onEntryClick = service::commitClipboardEntry
         ).also { it.root.visibility = GONE }
     }
 

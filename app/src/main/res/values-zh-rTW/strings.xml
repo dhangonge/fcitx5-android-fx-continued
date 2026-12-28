@@ -106,6 +106,8 @@
     <string name="clipboard_category_media">媒體</string>
     <string name="clipboard_category_remote">其他裝置</string>
     <string name="clipboard_entry_file">檔案</string>
+    <string name="clipboard_paste_unsupported">此輸入欄不支援貼上這類檔案，可從剪貼簿選單分享。</string>
+    <string name="clipboard_paste_failed">貼上失敗，檔案可能已失效或應用程式拒絕接收。</string>
     <string name="clipboard_entry_file_named">檔案 · %1$s</string>
     <string name="clipboard_settings">剪貼簿設定</string>
     <string name="clipboard_search_title">搜尋剪貼簿</string>
