@@ -166,4 +166,6 @@
     <string name="keep_alive_notification_capture">抓取并同步</string>
     <string name="manual_capture_empty">当前系统剪贴板为空或不可读</string>
     <string name="manual_capture_success">已读取系统剪贴板并加入同步队列</string>
+    <string name="sync_media_usage">同步图片和文件大小</string>
+    <string name="sync_media_usage_summary">已发送 %1$s，已接收 %2$s。仅统计文件内容，不含网络开销。</string>
 </resources>

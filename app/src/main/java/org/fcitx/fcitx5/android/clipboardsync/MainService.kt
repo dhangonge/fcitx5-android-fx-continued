@@ -30,7 +30,6 @@ import org.fcitx.fcitx5.android.R
 import androidx.core.app.NotificationCompat
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.*
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -55,7 +54,6 @@ import org.fcitx.fcitx5.android.clipboardsync.ui.ClipboardCaptureActivity
 import org.fcitx.fcitx5.android.clipboardsync.ui.StoragePathUtils
 import org.fcitx.fcitx5.android.utils.userManager
 import java.io.IOException
-import android.provider.OpenableColumns
 import java.util.Locale
 
 class MainService : FcitxPluginService() {
@@ -259,10 +257,10 @@ class MainService : FcitxPluginService() {
     @Volatile private var activeEndpointIdentity: String? = null
 
     // Cache to avoid circular updates (Pull -> Local -> Push -> Loop)
-    private var lastLocalContent: String? = null
-    private var lastRemoteContent: String? = null
+    @Volatile private var lastLocalContent: String? = null
+    @Volatile private var lastRemoteContent: String? = null
     private var lastRemoteRevision: String? = null
-    private var lastUploadedContent: String? = null
+    @Volatile private var lastUploadedContent: String? = null
     private var lastSuccessfulRemoteSyncAt = 0L
     private var lastBackendActivityAt = 0L
     private var lastClipboardReadFailureLoggedAt = 0L
@@ -419,9 +417,8 @@ class MainService : FcitxPluginService() {
         if (normalizedContent == lastRemoteContent || normalizedContent == lastUploadedContent) {
             return
         }
-        if (normalizedContent != lastLocalContent) {
-            lastLocalContent = normalizedContent
-        }
+        if (normalizedContent == lastLocalContent) return
+        lastLocalContent = normalizedContent
         scope.launch {
             enqueuePendingUpload(endpoint, normalizedContent) ?: return@launch
             Log.d(TAG, "[Push] Detected local change from $origin, queued for upload")
@@ -717,14 +714,17 @@ class MainService : FcitxPluginService() {
             )
 
             val result = SyncClient.fetchClipboard(
-                context = this,
+                save = { name, bytes, mime ->
+                    saveSyncedFile(endpoint, downloadUri, name, bytes, mime)?.toString()
+                },
                 serverUrl = url,
                 username = user,
                 pass = pass,
                 backend = backend,
                 lastRevision = lastRemoteRevision,
-                downloadDirUri = downloadUri,
-                preDownloadFilter = ::shouldAcceptIncomingMetadata
+                preDownloadFilter = { data ->
+                    !isRecentUploadedFileEcho(endpoint, data) && shouldAcceptIncomingClipboard(data)
+                }
             )
             currentCoroutineContext().ensureActive()
             if (!endpoint.matches(currentEndpoint())) return
@@ -741,7 +741,7 @@ class MainService : FcitxPluginService() {
             val acceptedItems = buildList {
                 for (data in fetchedItems) {
                     if (!shouldAcceptIncomingClipboard(data)) {
-                        Log.d(TAG, "[Pull] Incoming clipboard rejected by receive filter: type=${data.type} name=${data.dataName}")
+                        Log.d(TAG, "[Pull] Incoming clipboard rejected by receive filter: type=${data.type}")
                         continue
                     }
                     if (isSuppressedRemoteClipboard(data)) {
@@ -749,7 +749,7 @@ class MainService : FcitxPluginService() {
                         continue
                     }
                     if (data.text.isBlank() && !data.type.equals("Text", ignoreCase = true)) {
-                        Log.d(TAG, "[Pull] Skipping remote binary clipboard item without a readable local URI: type=${data.type} name=${data.dataName}")
+                        Log.d(TAG, "[Pull] Skipping remote binary clipboard item without a readable local URI: type=${data.type}")
                         continue
                     }
                     val profileId = data.id
@@ -781,7 +781,9 @@ class MainService : FcitxPluginService() {
                 val remoteText = data.text
                 Log.d(TAG, "[Pull] Processed data: type=${data.type}")
                 acknowledgePendingUploads(endpoint, remoteText)
-                if (shouldSkipRemoteImportForLocalEcho(data, remoteText)) {
+                if (data.type.equals("Text", ignoreCase = true) &&
+                    (remoteText == lastLocalContent || remoteText == lastUploadedContent)
+                ) {
                     Log.d(TAG, "[Pull] Skipping echoed local clipboard item in remote history")
                     return@forEach
                 }
@@ -855,14 +857,14 @@ class MainService : FcitxPluginService() {
                 runCatching {
                     grantUriPermission(BuildConfig.APPLICATION_ID, uri, flags)
                 }.onFailure { error ->
-                    Log.w(TAG, "[Pull] Failed to grant remote clipboard URI permission to main app: $uri", error)
+                    Log.w(TAG, "[Pull] Failed to grant remote clipboard URI permission to main app", error)
                 }
             }
         rootUri?.let { uri ->
             runCatching {
                 grantUriPermission(BuildConfig.APPLICATION_ID, uri, flags)
             }.onFailure { error ->
-                Log.w(TAG, "[Pull] Failed to grant remote clipboard root permission to main app: $uri", error)
+                Log.w(TAG, "[Pull] Failed to grant remote clipboard root permission to main app", error)
             }
         }
     }
@@ -934,37 +936,41 @@ class MainService : FcitxPluginService() {
 
         scope.launch {
             if (!endpoint.matches(currentEndpoint())) return@launch
-            when (normalizedType) {
-                "text" -> {
-                    if (!shouldAcceptIncomingText(data.payload)) {
-                        Log.d(TAG, "[ClipCascade] Rejected text payload by receive filter")
-                        return@launch
+            try {
+                when (normalizedType) {
+                    "text" -> {
+                        if (!shouldAcceptIncomingText(data.payload)) {
+                            Log.d(TAG, "[ClipCascade] Rejected text payload by receive filter")
+                            return@launch
+                        }
+                        acknowledgePendingUploads(endpoint, data.payload)
+                        rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
+                        withContext(Dispatchers.Main) {
+                            if (!endpoint.matches(currentEndpoint())) return@withContext
+                            updateSystemClipboard(data.payload)
+                        }
                     }
-                    acknowledgePendingUploads(endpoint, data.payload)
-                    rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
-                    withContext(Dispatchers.Main) {
-                        if (!endpoint.matches(currentEndpoint())) return@withContext
-                        updateSystemClipboard(data.payload)
+
+                    "image" -> handleClipCascadeImage(endpoint, data, payloadFingerprint)
+
+                    "file_eager" -> handleClipCascadeFileEager(endpoint, data, payloadFingerprint)
+
+                    "file_stub" -> {
+                        if (!shouldAcceptIncomingBinary(data.filename, null)) {
+                            Log.d(TAG, "[ClipCascade] Rejected file placeholder by receive filter")
+                            return@launch
+                        }
+                        rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
+                        withContext(Dispatchers.Main) {
+                            if (!endpoint.matches(currentEndpoint())) return@withContext
+                            updateSystemClipboard(buildClipCascadeFileStubSummary(data))
+                        }
                     }
+
+                    else -> Log.w(TAG, "[ClipCascade] Ignoring unsupported payload type: ${data.type}")
                 }
-
-                "image" -> handleClipCascadeImage(endpoint, data, payloadFingerprint)
-
-                "file_eager" -> handleClipCascadeFileEager(endpoint, data, payloadFingerprint)
-
-                "file_stub" -> {
-                    if (!shouldAcceptIncomingBinary(data.filename, null)) {
-                        Log.d(TAG, "[ClipCascade] Rejected file placeholder by receive filter")
-                        return@launch
-                    }
-                    rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
-                    withContext(Dispatchers.Main) {
-                        if (!endpoint.matches(currentEndpoint())) return@withContext
-                        updateSystemClipboard(buildClipCascadeFileStubSummary(data))
-                    }
-                }
-
-                else -> Log.w(TAG, "[ClipCascade] Ignoring unsupported payload type: ${data.type}")
+            } catch (e: IOException) {
+                Log.w(TAG, "[ClipCascade] Could not save received file")
             }
         }
     }
@@ -978,17 +984,11 @@ class MainService : FcitxPluginService() {
         val downloadUri = resolveDownloadUri()
         val fileName = SyncClient.buildClipCascadeImageFileName(data.filename)
         if (!shouldAcceptIncomingBinary(fileName, bytes.size.toLong())) {
-            Log.d(TAG, "[ClipCascade] Rejected image payload by receive filter: $fileName")
+            Log.d(TAG, "[ClipCascade] Rejected image payload by receive filter")
             return
         }
         val mimeType = SyncClient.guessClipCascadeImageMimeType(fileName)
-        val savedUri = SyncClient.saveIncomingBytes(
-            context = this,
-            dirUri = downloadUri,
-            fileName = fileName,
-            bytes = bytes,
-            mimeType = mimeType
-        )
+        val savedUri = saveSyncedFile(endpoint, downloadUri, fileName, bytes, mimeType)
         if (savedUri != null && endpoint.matches(currentEndpoint())) {
             rememberIgnoredRemoteClipboardContent(savedUri.toString())
             rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
@@ -1011,15 +1011,10 @@ class MainService : FcitxPluginService() {
             ?.takeIf { it.isNotBlank() }
             ?: "ClipCascade-${System.currentTimeMillis()}.bin"
         if (!shouldAcceptIncomingBinary(fileName, bytes.size.toLong())) {
-            Log.d(TAG, "[ClipCascade] Rejected file payload by receive filter: $fileName")
+            Log.d(TAG, "[ClipCascade] Rejected file payload by receive filter")
             return
         }
-        val savedUri = SyncClient.saveIncomingBytes(
-            context = this,
-            dirUri = downloadUri,
-            fileName = fileName,
-            bytes = bytes
-        )
+        val savedUri = saveSyncedFile(endpoint, downloadUri, fileName, bytes, "*/*")
         if (savedUri != null && endpoint.matches(currentEndpoint())) {
             rememberIgnoredRemoteClipboardContent(savedUri.toString())
             rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
@@ -1592,32 +1587,33 @@ class MainService : FcitxPluginService() {
         ).normalized()
     }
 
-    private fun shouldAcceptIncomingMetadata(data: ClipboardData): Boolean {
-        if (isRecentUploadedFileEcho(data)) {
-            Log.d(TAG, "[Pull] Skipping echoed uploaded file metadata: name=${data.dataName}")
-            return false
-        }
-        return if (isBinaryClipboardData(data)) {
-            shouldAcceptIncomingBinary(
-                fileName = inferIncomingFileName(data),
-                sizeBytes = data.size.takeIf { it > 0 }
-            )
-        } else {
-            shouldAcceptIncomingText(data.text)
+    private fun isRecentUploadedFileEcho(endpoint: SyncTarget, data: ClipboardData): Boolean {
+        if (!isBinaryClipboardData(data) || data.hash.isBlank()) return false
+        return isRecentUpload(endpoint, data.hash, inferIncomingFileName(data), data.size)
+    }
+
+    private fun isRecentUpload(endpoint: SyncTarget, hash: String, name: String?, size: Long): Boolean {
+        pruneRecentUploadedFiles()
+        return synchronized(recentUploadedFiles) {
+            recentUploadedFiles.any { it.matches(endpoint.identity, hash, name, size) }
         }
     }
 
-    private fun isRecentUploadedFileEcho(data: ClipboardData): Boolean {
-        if (!isBinaryClipboardData(data)) return false
-        val fileName = inferIncomingFileName(data)?.takeIf { it.isNotBlank() } ?: return false
-        val size = data.size.takeIf { it > 0 }
-        pruneRecentUploadedFiles()
-        return synchronized(recentUploadedFiles) {
-            recentUploadedFiles.any { uploaded ->
-                uploaded.fileName == fileName &&
-                    (size == null || uploaded.size == size)
-            }
-        }
+    private fun saveSyncedFile(
+        endpoint: SyncTarget,
+        directory: Uri?,
+        name: String,
+        bytes: ByteArray,
+        mimeType: String
+    ): Uri? {
+        SyncMedia.add(prefs, SyncMedia.RECEIVED, bytes.size.toLong())
+        if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return null
+        if (!shouldAcceptIncomingBinary(name, bytes.size.toLong())) return null
+        if (synchronized(recentUploadedFiles) { recentUploadedFiles.isNotEmpty() } &&
+            isRecentUpload(endpoint, HashUtils.sha256(bytes), null, bytes.size.toLong())
+        ) return null
+        return SyncClient.saveIncomingBytes(this, directory, name, bytes, mimeType)
+            ?: throw IOException("Could not save incoming clipboard file")
     }
 
     private fun shouldAcceptIncomingClipboard(data: ClipboardData): Boolean {
@@ -1719,14 +1715,6 @@ class MainService : FcitxPluginService() {
 
     private fun currentEndpoint() = SyncTarget.read(prefs.all)
 
-    @Serializable
-    private data class RecentUploadedFile(
-        val fileName: String,
-        val size: Long,
-        val hash: String,
-        val uploadedAt: Long = System.currentTimeMillis()
-    )
-
     private fun loadPersistentSyncState() {
         prefs.getString(PREF_PENDING_UPLOADS, null)
             ?.takeIf { it.isNotBlank() }
@@ -1808,7 +1796,7 @@ class MainService : FcitxPluginService() {
 
     private fun persistRecentUploadedFiles() {
         prefs.edit()
-            .putString(PREF_RECENT_UPLOADED_FILES, stateJson.encodeToString(recentUploadedFiles))
+            .putString(PREF_RECENT_UPLOADED_FILES, stateJson.encodeToString(synchronized(recentUploadedFiles) { recentUploadedFiles.toList() }))
             .apply()
     }
 
@@ -1830,37 +1818,10 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private fun shouldSkipRemoteImportForLocalEcho(
-        data: ClipboardData,
-        remoteText: String
-    ): Boolean {
-        if (remoteText.isBlank()) return false
-        if (!data.type.equals("Text", ignoreCase = true)) {
-            return isRecentUploadedFileEcho(data)
-        }
-        return remoteText == lastLocalContent || remoteText == lastUploadedContent
-    }
-
-    private fun rememberUploadedFile(content: String) {
-        val uri = content
-            .takeIf { it.startsWith("content://") || it.startsWith("file://") }
-            ?.let(Uri::parse)
-            ?: return
-        val bytes = runCatching {
-            contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull() ?: return
-        val fileName = queryDisplayName(uri)
-            ?: uri.lastPathSegment?.substringAfterLast('/')
-            ?: return
-        val uploaded = RecentUploadedFile(
-            fileName = fileName,
-            size = bytes.size.toLong(),
-            hash = HashUtils.sha256(bytes)
-        )
+    private fun rememberUploadedFile(uploaded: RecentUploadedFile) {
+        SyncMedia.add(prefs, SyncMedia.SENT, uploaded.size)
         synchronized(recentUploadedFiles) {
-            recentUploadedFiles.removeAll {
-                it.fileName == uploaded.fileName && it.size == uploaded.size && it.hash.equals(uploaded.hash, ignoreCase = true)
-            }
+            recentUploadedFiles.removeAll { it.target == uploaded.target && it.hash == uploaded.hash }
             recentUploadedFiles += uploaded
         }
         pruneRecentUploadedFiles()
@@ -1883,19 +1844,6 @@ class MainService : FcitxPluginService() {
         if (changed) {
             persistRecentUploadedFiles()
         }
-    }
-
-    private fun queryDisplayName(uri: Uri): String? {
-        return runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
-                    } else {
-                        null
-                    }
-                }
-        }.getOrNull()
     }
 
     private fun ensureEndpointState(endpoint: SyncTarget) {
@@ -1950,24 +1898,28 @@ class MainService : FcitxPluginService() {
             throw IOException("Server address is blank")
         }
 
+        var uploaded: RecentUploadedFile? = null
+        val onFileRead: (ByteArray) -> Unit = { bytes ->
+            uploaded = RecentUploadedFile(endpoint.identity, HashUtils.sha256(bytes), bytes.size.toLong())
+        }
         if (backend == ServerBackend.CLIPCASCADE) {
             val activeClient = cascadeSession?.takeIf { it.target.matches(endpoint) }?.client
             if (activeClient?.isConnected() == true) {
-                val outgoing = SyncClient.buildClipCascadeClipboardData(this@MainService, text)
+                val outgoing = SyncClient.buildClipCascadeClipboardData(this@MainService, text, onFileRead)
                 activeClient.sendClipboard(
                     payload = outgoing.payload,
                     type = outgoing.type,
                     filename = outgoing.filename
                 )
             } else {
-                SyncClient.putClipboard(this@MainService, url, user, pass, backend, text)
+                SyncClient.putClipboard(this@MainService, url, user, pass, backend, text, onFileRead)
             }
         } else {
-            SyncClient.putClipboard(this@MainService, url, user, pass, backend, text)
+            SyncClient.putClipboard(this@MainService, url, user, pass, backend, text, onFileRead)
         }
+        uploaded?.let(::rememberUploadedFile)
         if (!endpoint.matches(currentEndpoint())) return
         lastUploadedContent = text
-        rememberUploadedFile(text)
         persistLastSyncedContent(endpoint, text)
         markBackendActivity()
     }

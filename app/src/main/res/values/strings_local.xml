@@ -161,4 +161,6 @@
     <string name="keep_alive_notification_capture">Capture and sync</string>
     <string name="manual_capture_empty">System clipboard is empty or unreadable</string>
     <string name="manual_capture_success">Read system clipboard and added to sync queue</string>
+    <string name="sync_media_usage">Synced image and file sizes</string>
+    <string name="sync_media_usage_summary">Sent %1$s · Received %2$s. Excludes network overhead.</string>
 </resources>

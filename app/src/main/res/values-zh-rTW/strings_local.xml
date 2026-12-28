@@ -163,4 +163,6 @@
     <string name="clipboard_permission_dialog_message">Android 沒有統一的剪貼簿執行階段授權對話框，通常需要在系統的應用程式權限或隱私設定中手動允許本外掛存取系統剪貼簿。若你的系統提供「讀取剪貼簿」「存取剪貼簿」「背景讀取剪貼簿」或類似選項，請為 ClipboardSync 開啟；同時建議保留背景執行權限。注意：Android 10+ 在「非預設輸入法且應用程式不在前景」時會限制讀取系統剪貼簿，這是平台政策而非外掛錯誤。此時可使用通知中的「擷取並同步」進行前景單次擷取。</string>
     <string name="clipboard_permission_open_app_info">開啟應用程式資訊</string>
     <string name="clipboard_permission_open_permissions">開啟權限設定</string>
+    <string name="sync_media_usage">同步圖片和檔案大小</string>
+    <string name="sync_media_usage_summary">已傳送 %1$s，已接收 %2$s。僅統計檔案內容，不含網路額外用量。</string>
 </resources>

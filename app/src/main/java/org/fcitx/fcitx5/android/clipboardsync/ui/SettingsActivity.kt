@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputType
+import android.text.format.Formatter
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
 import android.view.LayoutInflater
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.clipboardsync.SyncFilterPrefs
+import org.fcitx.fcitx5.android.clipboardsync.SyncMedia
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient.ServerBackend
 import org.fcitx.fcitx5.android.clipboardsync.service.QuickSyncTileService
@@ -154,6 +156,9 @@ class SettingsActivity : AppCompatActivity() {
         private var testPushSelectedFileView: TextView? = null
         private var testPushSelectedUri: Uri? = null
         private val quickSyncPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == SyncMedia.SENT || key == SyncMedia.RECEIVED) {
+                updateMediaUsage(prefs)
+            }
             if (key != QUICK_SYNC_KEY && key != QUICK_SYNC_UNREACHABLE_KEY) {
                 return@OnSharedPreferenceChangeListener
             }
@@ -295,6 +300,7 @@ class SettingsActivity : AppCompatActivity() {
             super.onStart()
             val prefs = preferenceManager.sharedPreferences ?: return
             prefs.registerOnSharedPreferenceChangeListener(quickSyncPreferenceListener)
+            updateMediaUsage(prefs)
             syncQuickSyncSwitchState(prefs)
         }
 
@@ -348,6 +354,13 @@ class SettingsActivity : AppCompatActivity() {
             editor.putString("username", storedUsernameForProfile(prefs, resolvedType))
             editor.putString("password", storedPasswordForProfile(prefs, resolvedType))
             editor.apply()
+        }
+
+        private fun updateMediaUsage(prefs: SharedPreferences) {
+            fun size(key: String) = Formatter.formatShortFileSize(requireContext(), prefs.getLong(key, 0L))
+            findPreference<Preference>("sync_media_usage")?.summary = getString(
+                R.string.sync_media_usage_summary, size(SyncMedia.SENT), size(SyncMedia.RECEIVED)
+            )
         }
 
         private fun syncQuickSyncSwitchState(prefs: SharedPreferences?) {

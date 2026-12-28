@@ -13,12 +13,15 @@ object HashUtils {
             .digest(bytes)
             .joinToString("") { "%02x".format(it) }
 
-    fun calculateFileHash(fileName: String, bytes: ByteArray): String {
+    fun calculateFileHash(fileName: String, bytes: ByteArray): String =
+        fileHashFromDigest(fileName, sha256(bytes))
+
+    fun fileHashFromDigest(fileName: String, digest: String): String {
         val normalizedFileName = fileName
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .ifBlank { fileName }
-        val contentHash = sha256(bytes).uppercase(Locale.ROOT)
+        val contentHash = digest.uppercase(Locale.ROOT)
         return sha256("$normalizedFileName|$contentHash")
     }
 }

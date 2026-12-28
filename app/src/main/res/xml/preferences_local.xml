@@ -55,4 +55,9 @@
         app:title="@string/local_test_push"
         app:summary="@string/local_test_push_summary" />
 
+    <Preference
+        app:key="sync_media_usage"
+        app:selectable="false"
+        app:title="@string/sync_media_usage" />
+
 </PreferenceScreen>

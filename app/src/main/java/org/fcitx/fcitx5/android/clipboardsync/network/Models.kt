@@ -89,7 +89,8 @@ data class SyncClipboardHistoryRecord(
 @Serializable
 data class SyncClipboardHistoryCursor(
     val modifiedAfter: String = "",
-    val seenProfileIdsAtModifiedAfter: List<String> = emptyList()
+    val seenProfileIdsAtModifiedAfter: List<String> = emptyList(),
+    val currentRevision: String? = null
 )
 
 @Serializable

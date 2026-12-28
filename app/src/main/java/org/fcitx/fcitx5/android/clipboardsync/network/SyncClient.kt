@@ -17,6 +17,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.encodeUtf8
 import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
@@ -25,6 +27,8 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+internal typealias IncomingFile = (fileName: String, bytes: ByteArray, mimeType: String) -> String?
 
 object SyncClient {
     class StaleClipboardContentException(message: String, cause: Throwable? = null) : IOException(message, cause)
@@ -81,32 +85,29 @@ object SyncClient {
         )
     }
 
-    fun fetchClipboard(
-        context: Context,
+    internal fun fetchClipboard(
+        save: IncomingFile,
         serverUrl: String,
         username: String,
         pass: String,
         backend: ServerBackend,
         lastRevision: String? = null,
-        downloadDirUri: Uri? = null,
         preDownloadFilter: ((ClipboardData) -> Boolean)? = null
     ): FetchResult {
         return when (backend) {
             ServerBackend.SYNCCLIPBOARD -> fetchSyncClipboard(
-                context = context,
+                save = save,
                 serverUrl = serverUrl,
                 username = username,
                 pass = pass,
                 lastRevision = lastRevision,
-                downloadDirUri = downloadDirUri,
                 preDownloadFilter = preDownloadFilter
             )
 
             ServerBackend.ONECLIP -> fetchOneClipClipboard(
-                context = context,
+                save = save,
                 serverUrl = serverUrl,
                 lastRevision = lastRevision,
-                downloadDirUri = downloadDirUri,
                 preDownloadFilter = preDownloadFilter
             )
 
@@ -122,7 +123,8 @@ object SyncClient {
         username: String,
         pass: String,
         backend: ServerBackend,
-        content: String
+        content: String,
+        onFileRead: (ByteArray) -> Unit = {}
     ) {
         when (backend) {
             ServerBackend.SYNCCLIPBOARD -> putSyncClipboard(
@@ -130,13 +132,15 @@ object SyncClient {
                 serverUrl = serverUrl,
                 username = username,
                 pass = pass,
-                content = content
+                content = content,
+                onFileRead = onFileRead
             )
 
             ServerBackend.ONECLIP -> putOneClip(
                 context = context,
                 serverUrl = serverUrl,
-                content = content
+                content = content,
+                onFileRead = onFileRead
             )
 
             ServerBackend.CLIPCASCADE -> runBlocking {
@@ -147,7 +151,7 @@ object SyncClient {
                 )
                 try {
                     client.connect { }
-                    val outgoing = buildClipCascadeClipboardData(context, content)
+                    val outgoing = buildClipCascadeClipboardData(context, content, onFileRead)
                     client.sendClipboard(
                         payload = outgoing.payload,
                         type = outgoing.type,
@@ -170,7 +174,6 @@ object SyncClient {
             val request = when (backend) {
                 ServerBackend.SYNCCLIPBOARD -> {
                     val (_, jsonUrl) = getBaseAndJsonUrl(serverUrl)
-                    Log.d(TAG, "[Test] Testing SyncClipboard connection to $jsonUrl")
                     Request.Builder()
                         .url(jsonUrl)
                         .header("Authorization", Credentials.basic(username, pass))
@@ -180,7 +183,6 @@ object SyncClient {
 
                 ServerBackend.ONECLIP -> {
                     val historyUrl = oneClipUrl(serverUrl, "/api/current")
-                    Log.d(TAG, "[Test] Testing OneClip connection to $historyUrl")
                     Request.Builder()
                         .url(historyUrl)
                         .get()
@@ -210,42 +212,38 @@ object SyncClient {
     }
 
     private fun fetchSyncClipboard(
-        context: Context,
+        save: IncomingFile,
         serverUrl: String,
         username: String,
         pass: String,
         lastRevision: String?,
-        downloadDirUri: Uri?,
         preDownloadFilter: ((ClipboardData) -> Boolean)?
     ): FetchResult {
         fetchSyncClipboardHistory(
-            context = context,
+            save = save,
             serverUrl = serverUrl,
             username = username,
             pass = pass,
             lastRevision = lastRevision,
-            downloadDirUri = downloadDirUri,
             preDownloadFilter = preDownloadFilter
         )?.let { return it }
 
         return fetchSyncClipboardCurrent(
-            context = context,
+            save = save,
             serverUrl = serverUrl,
             username = username,
             pass = pass,
             lastRevision = lastRevision,
-            downloadDirUri = downloadDirUri,
             preDownloadFilter = preDownloadFilter
         )
     }
 
     private fun fetchSyncClipboardCurrent(
-        context: Context,
+        save: IncomingFile,
         serverUrl: String,
         username: String,
         pass: String,
         lastRevision: String?,
-        downloadDirUri: Uri?,
         preDownloadFilter: ((ClipboardData) -> Boolean)?
     ): FetchResult {
         val previousEtag = lastRevision
@@ -257,23 +255,22 @@ object SyncClient {
             val revision = newEtag?.let { REVISION_ETAG_PREFIX + it } ?: lastRevision
             return fetchResult(null, revision)
         }
-        if (preDownloadFilter?.invoke(partialData) == false) {
-            val revision = newEtag?.let { REVISION_ETAG_PREFIX + it } ?: buildRevisionToken(partialData)
-            return fetchResult(null, revision)
-        }
+        val token = buildRevisionToken(partialData)
+        val revision = newEtag?.let { REVISION_ETAG_PREFIX + it } ?: token
+        if (revision != null && revision == lastRevision || token != null && token == lastRevision ||
+            preDownloadFilter?.invoke(partialData) == false
+        ) return fetchResult(null, revision)
 
-        val data = downloadDetails(context, serverUrl, username, pass, partialData, downloadDirUri)
-        val revision = newEtag?.let { REVISION_ETAG_PREFIX + it } ?: buildRevisionToken(data)
+        val data = downloadDetails(save, serverUrl, username, pass, partialData)
         return fetchResult(data, revision)
     }
 
     private fun fetchSyncClipboardHistory(
-        context: Context,
+        save: IncomingFile,
         serverUrl: String,
         username: String,
         pass: String,
         lastRevision: String?,
-        downloadDirUri: Uri?,
         preDownloadFilter: ((ClipboardData) -> Boolean)?
     ): FetchResult? {
         val cursor = decodeSyncClipboardHistoryCursor(lastRevision)
@@ -287,23 +284,17 @@ object SyncClient {
             ) ?: return null
 
             val bootstrapCursor = buildBootstrapHistoryCursor(bootstrapPage)
-            val bootstrapRevision = bootstrapCursor?.let(::encodeSyncClipboardHistoryCursor)
 
             val currentResult = fetchSyncClipboardCurrent(
-                context = context,
+                save = save,
                 serverUrl = serverUrl,
                 username = username,
                 pass = pass,
-                lastRevision = null,
-                downloadDirUri = downloadDirUri,
+                lastRevision = lastRevision,
                 preDownloadFilter = preDownloadFilter
             )
 
-            return if (bootstrapRevision != null) {
-                currentResult.copy(revision = bootstrapRevision)
-            } else {
-                currentResult
-            }
+            return bootstrapCursor?.let { currentResult.withHistory(it) } ?: currentResult
         }
 
         val queriedRecords = mutableListOf<SyncClipboardHistoryRecord>()
@@ -328,63 +319,39 @@ object SyncClient {
 
         val sortedRecords = filterAndSortHistoryRecords(queriedRecords, cursor)
         if (sortedRecords.isEmpty()) {
-            val historyRevision = encodeSyncClipboardHistoryCursor(cursor)
-
-            // SyncClipboard can switch the current clipboard back to an existing
-            // history entry without bumping that entry's LastModified timestamp.
-            // When that happens the history API returns no delta, but
-            // SyncClipboard.json still changes and must be reconciled.
-            val currentResult = fetchSyncClipboardCurrent(
-                context = context,
-                serverUrl = serverUrl,
-                username = username,
-                pass = pass,
-                lastRevision = null,
-                downloadDirUri = downloadDirUri,
-                preDownloadFilter = preDownloadFilter
-            )
-            return if (currentResult.items.isEmpty()) {
-                FetchResult(emptyList(), historyRevision)
-            } else {
-                currentResult.copy(revision = historyRevision)
-            }
+            // Re-selecting a previous item does not necessarily advance history.
+            return fetchSyncClipboardCurrent(
+                save, serverUrl, username, pass, cursor.currentRevision, preDownloadFilter
+            ).withHistory(cursor)
         }
 
         val nextCursor = advanceSyncClipboardHistoryCursor(cursor, sortedRecords)
-        val items = buildList {
-            for (record in sortedRecords) {
-                if (record.isDeleted) {
-                    continue
-                }
-                val metadata = historyRecordToClipboardData(record)
-                if (preDownloadFilter?.invoke(metadata) == false) {
-                    continue
-                }
-                add(
-                    if (record.hasData) {
-                        downloadSyncClipboardHistoryData(
-                            context = context,
-                            serverUrl = serverUrl,
-                            username = username,
-                            pass = pass,
-                            record = record,
-                            metadata = metadata,
-                            downloadDirUri = downloadDirUri
-                        )
-                    } else {
-                        metadata
-                    }
-                )
+        // The IME imports only the last eligible item. Resolve it before fetching any payload.
+        for (record in sortedRecords.asReversed()) {
+            if (record.isDeleted) continue
+            val metadata = historyRecordToClipboardData(record)
+            if (preDownloadFilter?.invoke(metadata) == false) continue
+            val revision = buildRevisionToken(metadata)
+            if (revision != null && revision == cursor.currentRevision) {
+                return fetchResult(null, revision).withHistory(nextCursor)
             }
+            val data = if (record.hasData) {
+                downloadSyncClipboardHistoryData(save, serverUrl, username, pass, record, metadata)
+            } else {
+                metadata
+            }
+            return fetchResult(data, revision).withHistory(nextCursor)
         }
-        return FetchResult(items, encodeSyncClipboardHistoryCursor(nextCursor))
+        return fetchResult(null, cursor.currentRevision).withHistory(nextCursor)
     }
 
+    private fun FetchResult.withHistory(cursor: SyncClipboardHistoryCursor): FetchResult =
+        copy(revision = encodeSyncClipboardHistoryCursor(cursor.copy(currentRevision = revision)))
+
     private fun fetchOneClipClipboard(
-        context: Context,
+        save: IncomingFile,
         serverUrl: String,
         lastRevision: String?,
-        downloadDirUri: Uri?,
         preDownloadFilter: ((ClipboardData) -> Boolean)?
     ): FetchResult {
         val currentRequest = Request.Builder()
@@ -413,11 +380,10 @@ object SyncClient {
             val normalizedType = item.type.lowercase(Locale.ROOT)
             if (normalizedType == "image" || item.hasImage) {
                 val imageData = downloadOneClipImage(
-                    context = context,
+                    save = save,
                     serverUrl = serverUrl,
                     itemId = item.id,
-                    timestamp = item.timestamp,
-                    downloadDirUri = downloadDirUri
+                    timestamp = item.timestamp
                 )
                 return fetchResult(imageData, revision)
             }
@@ -442,7 +408,8 @@ object SyncClient {
         serverUrl: String,
         username: String,
         pass: String,
-        content: String
+        content: String,
+        onFileRead: (ByteArray) -> Unit
     ) {
         val (baseUrl, jsonUrl) = getBaseAndJsonUrl(serverUrl)
         val credential = Credentials.basic(username, pass)
@@ -454,7 +421,7 @@ object SyncClient {
                 val bytes = readClipboardUriBytes(context, uri)
                     ?: throw StaleClipboardContentException("Clipboard URI is no longer readable: $uri")
 
-                Log.d(TAG, "[Push] Uploading file $fileName (${bytes.size} bytes)")
+                Log.d(TAG, "[Push] Uploading file (${bytes.size} bytes)")
                 val fileUrl = "${baseUrl}file/$fileName"
                 val fileBody = bytes.toRequestBody(OCTET_STREAM_TYPE)
                 val fileReq = Request.Builder()
@@ -479,17 +446,9 @@ object SyncClient {
                 )
 
                 uploadSyncClipboardJson(jsonUrl, credential, data)
+                onFileRead(bytes)
             } else {
-                Log.d(TAG, "[Push] Uploading text (${content.length} chars)")
-                val hash = HashUtils.sha256(content)
-                val data = ClipboardData(
-                    type = "Text",
-                    text = content,
-                    hash = hash,
-                    hasData = false,
-                    size = content.toByteArray().size.toLong()
-                )
-                uploadSyncClipboardJson(jsonUrl, credential, data)
+                putSyncClipboardText(serverUrl, username, pass, content)
             }
         } catch (e: Exception) {
             Log.e(TAG, "[Push] Error", e)
@@ -497,10 +456,21 @@ object SyncClient {
         }
     }
 
+    internal fun putSyncClipboardText(serverUrl: String, username: String, pass: String, content: String) {
+        val data = ClipboardData(
+            type = "Text",
+            text = content,
+            hash = HashUtils.sha256(content),
+            size = content.toByteArray().size.toLong()
+        )
+        uploadSyncClipboardJson(getBaseAndJsonUrl(serverUrl).second, Credentials.basic(username, pass), data)
+    }
+
     private fun putOneClip(
         context: Context,
         serverUrl: String,
-        content: String
+        content: String,
+        onFileRead: (ByteArray) -> Unit
     ) {
         val uri = content.toClipboardUriOrNull()
         try {
@@ -509,6 +479,7 @@ object SyncClient {
                 val bytes = readClipboardUriBytes(context, uri)
                     ?: throw StaleClipboardContentException("Clipboard image URI is no longer readable: $uri")
                 uploadOneClipImage(serverUrl, bytes)
+                onFileRead(bytes)
             } else if (uri != null && !isReadableClipboardUri(context, uri)) {
                 throw StaleClipboardContentException("Clipboard URI is no longer readable: $uri")
             } else {
@@ -544,8 +515,7 @@ object SyncClient {
             }
 
             if (!response.isSuccessful) {
-                Log.e(TAG, "[Pull] Failed: ${response.code} ${response.message}")
-                throw IOException("Unexpected code $response")
+                throw IOException("Failed to load current clipboard: ${response.code}")
             }
 
             val newEtag = response.header("ETag")
@@ -558,13 +528,12 @@ object SyncClient {
     }
 
     @Throws(IOException::class)
-    fun downloadDetails(
-        context: Context,
+    private fun downloadDetails(
+        save: IncomingFile,
         serverUrl: String,
         username: String,
         pass: String,
-        data: ClipboardData,
-        downloadDirUri: Uri? = null
+        data: ClipboardData
     ): ClipboardData {
         if (!data.hasData || data.dataName.isEmpty()) {
             return data
@@ -590,11 +559,13 @@ object SyncClient {
                 val calculatedHash = if (data.type.equals("Text", ignoreCase = true)) {
                     HashUtils.sha256(bytes)
                 } else {
-                    HashUtils.calculateFileHash(data.dataName, bytes)
+                    val digest = HashUtils.sha256(bytes)
+                    if (digest.equals(data.hash, ignoreCase = true)) digest
+                    else HashUtils.fileHashFromDigest(data.dataName, digest)
                 }
 
                 if (!calculatedHash.equals(data.hash, ignoreCase = true)) {
-                    val message = "[Pull] Hash mismatch! Expected: ${data.hash}, Got: $calculatedHash"
+                    val message = "[Pull] Hash mismatch"
                     if (data.type.equals("Text", ignoreCase = true)) {
                         Log.w(TAG, "$message; continuing with downloaded text")
                     } else {
@@ -611,19 +582,12 @@ object SyncClient {
                 )
             } else {
                 val mimeType = response.body?.contentType()?.toString().orEmpty()
-                val savedUri = saveIncomingBytes(
-                    context = context,
-                    dirUri = downloadDirUri,
-                    fileName = data.dataName,
-                    bytes = bytes,
-                    mimeType = mimeType.ifBlank { "*/*" }
+                val saved = save(data.dataName, bytes, mimeType.ifBlank { "*/*" })
+                newData = data.copy(
+                    text = saved.orEmpty(),
+                    size = bytes.size.toLong(),
+                    mimeType = mimeType
                 )
-                if (savedUri != null) {
-                    newData = data.copy(
-                        text = savedUri.toString(),
-                        mimeType = mimeType
-                    )
-                }
             }
         }
 
@@ -705,11 +669,10 @@ object SyncClient {
     }
 
     private fun downloadOneClipImage(
-        context: Context,
+        save: IncomingFile,
         serverUrl: String,
         itemId: String,
-        timestamp: Double,
-        downloadDirUri: Uri?
+        timestamp: Double
     ): ClipboardData {
         val request = Request.Builder()
             .url(oneClipUrl(serverUrl, "/api/image/$itemId"))
@@ -724,18 +687,12 @@ object SyncClient {
             val mimeType = response.body?.contentType()?.toString().orEmpty().ifBlank { "image/png" }
             val bytes = response.body?.bytes() ?: ByteArray(0)
             val fileName = buildOneClipImageFileName(itemId, timestamp, mimeType)
-            val savedUri = saveIncomingBytes(
-                context = context,
-                dirUri = downloadDirUri,
-                fileName = fileName,
-                bytes = bytes,
-                mimeType = mimeType
-            )
+            val savedUri = save(fileName, bytes, mimeType)
 
             return ClipboardData(
                 id = itemId,
                 type = "Image",
-                text = savedUri?.toString().orEmpty(),
+                text = savedUri.orEmpty(),
                 hash = itemId,
                 hasData = true,
                 dataName = fileName,
@@ -800,13 +757,15 @@ object SyncClient {
 
     fun buildClipCascadeClipboardData(
         context: Context,
-        content: String
+        content: String,
+        onFileRead: (ByteArray) -> Unit = {}
     ): ClipCascadeClipboardData {
         val uri = content.toClipboardUriOrNull()
         if (uri != null) {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             if (bytes != null) {
                 val fileName = getFileName(context, uri) ?: "clipcascade-file"
+                onFileRead(bytes)
                 val payloadType = if (isImageUri(context, uri)) {
                     "image"
                 } else {
@@ -844,8 +803,9 @@ object SyncClient {
                     mimeType = mimeType
                 )
                 if (targetFile != null) {
-                    writeBytes(context, targetFile.uri, bytes)
-                    waitUntilReadable(context, targetFile.uri, bytes.size)
+                    val (file, created) = targetFile
+                    if (created) writeBytes(context, file.uri, bytes)
+                    waitUntilReadable(context, file.uri, bytes.size)
                 } else {
                     null
                 }
@@ -867,10 +827,7 @@ object SyncClient {
             val cacheRoot = File(context.cacheDir, CLIPBOARD_CACHE_DIR).apply { mkdirs() }
             val normalizedName = sanitizeFileName(fileName)
             val targetFile = resolveWritableCacheTargetFile(cacheRoot, normalizedName, bytes)
-            targetFile.outputStream().use {
-                it.write(bytes)
-                it.flush()
-            }
+            if (!targetFile.exists()) targetFile.outputStream().use { it.write(bytes) }
             val uri = FileProvider.getUriForFile(
                 context,
                 context.packageName + FILE_PROVIDER_SUFFIX,
@@ -919,13 +876,13 @@ object SyncClient {
         fileName: String,
         bytes: ByteArray,
         mimeType: String
-    ): DocumentFile? {
+    ): Pair<DocumentFile, Boolean>? {
         val existingFile = dir.findFile(fileName)?.takeIf { it.isFile }
         if (existingFile == null) {
-            return dir.createFile(mimeType, fileName)
+            return dir.createFile(mimeType, fileName)?.let { it to true }
         }
         if (contentMatchesExisting(context, existingFile.uri, bytes)) {
-            return existingFile
+            return existingFile to false
         }
 
         val contentHash = HashUtils.sha256(bytes).take(8)
@@ -933,11 +890,11 @@ object SyncClient {
             val candidateName = buildCollisionSafeFileName(fileName, contentHash, attempt)
             val candidateFile = dir.findFile(candidateName)?.takeIf { it.isFile }
             if (candidateFile == null) {
-                Log.i(TAG, "[Pull] Avoiding in-place overwrite for $fileName, creating $candidateName instead")
-                return dir.createFile(mimeType, candidateName)
+                Log.i(TAG, "[Pull] Using a separate file for different content")
+                return dir.createFile(mimeType, candidateName)?.let { it to true }
             }
             if (contentMatchesExisting(context, candidateFile.uri, bytes)) {
-                return candidateFile
+                return candidateFile to false
             }
         }
 
@@ -1024,7 +981,7 @@ object SyncClient {
                 Thread.sleep(SAVED_URI_READY_RETRY_DELAY_MS)
             }
         }
-        Log.w(TAG, "[Pull] Saved file is not readable yet: $uri")
+        Log.w(TAG, "[Pull] Saved file is not readable yet")
         return null
     }
 
@@ -1071,7 +1028,6 @@ object SyncClient {
 
         client.newCall(request).execute().use { response ->
             if (response.code == 404 || response.code == 405) {
-                Log.d(TAG, "[Pull] SyncClipboard history API is unavailable on this server")
                 return null
             }
             if (!response.isSuccessful) {
@@ -1159,10 +1115,7 @@ object SyncClient {
 
     private fun encodeSyncClipboardHistoryCursor(cursor: SyncClipboardHistoryCursor): String {
         val serialized = json.encodeToString(cursor)
-        return REVISION_SYNCCLIPBOARD_HISTORY_PREFIX + Base64.encodeToString(
-            serialized.toByteArray(Charsets.UTF_8),
-            Base64.NO_WRAP
-        )
+        return REVISION_SYNCCLIPBOARD_HISTORY_PREFIX + serialized.encodeUtf8().base64()
     }
 
     private fun decodeSyncClipboardHistoryCursor(revision: String?): SyncClipboardHistoryCursor? {
@@ -1171,7 +1124,7 @@ object SyncClient {
             ?.removePrefix(REVISION_SYNCCLIPBOARD_HISTORY_PREFIX)
             ?: return null
         return runCatching {
-            val jsonText = String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
+            val jsonText = encoded.decodeBase64()?.utf8() ?: return null
             json.decodeFromString<SyncClipboardHistoryCursor>(jsonText)
         }.getOrNull()
     }
@@ -1189,13 +1142,12 @@ object SyncClient {
     }
 
     private fun downloadSyncClipboardHistoryData(
-        context: Context,
+        save: IncomingFile,
         serverUrl: String,
         username: String,
         pass: String,
         record: SyncClipboardHistoryRecord,
-        metadata: ClipboardData,
-        downloadDirUri: Uri?
+        metadata: ClipboardData
     ): ClipboardData {
         val (baseUrl, _) = getBaseAndJsonUrl(serverUrl)
         val credential = Credentials.basic(username, pass)
@@ -1228,15 +1180,9 @@ object SyncClient {
                 )
             }
 
-            val savedUri = saveIncomingBytes(
-                context = context,
-                dirUri = downloadDirUri,
-                fileName = fileName,
-                bytes = bytes,
-                mimeType = mimeType
-            )
+            val savedUri = save(fileName, bytes, mimeType)
             return metadata.copy(
-                text = savedUri?.toString().orEmpty(),
+                text = savedUri.orEmpty(),
                 dataName = fileName,
                 size = bytes.size.toLong(),
                 mimeType = mimeType
@@ -1370,8 +1316,14 @@ object SyncClient {
 
     private fun buildRevisionToken(data: ClipboardData): String? {
         return when {
-            data.id.isNotBlank() -> REVISION_ONECLIP_PREFIX + data.id
-            data.hash.isNotBlank() -> REVISION_HASH_PREFIX + data.hash
+            data.hash.isNotBlank() -> REVISION_HASH_PREFIX + data.type + ":" + data.hash.lowercase(Locale.ROOT)
+            data.id.isNotBlank() && !data.hasData -> REVISION_ONECLIP_PREFIX + data.id
+            data.hasData -> {
+                val metadata = HashUtils.sha256(json.encodeToString(data))
+                // Without a validator a file can be replaced in place. Recheck at least once a minute.
+                val window = if (data.timestamp > 0.0) 0L else System.currentTimeMillis() / 60_000L
+                "file:$metadata:$window"
+            }
             data.text.isNotBlank() -> REVISION_TEXT_PREFIX + HashUtils.sha256(data.text)
             else -> null
         }
