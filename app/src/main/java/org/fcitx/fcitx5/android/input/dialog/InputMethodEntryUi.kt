@@ -17,14 +17,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.widget.TextViewCompat
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.utils.alpha
+import org.fcitx.fcitx5.android.utils.styledColorOrDefault
 import splitties.dimensions.dp
 import splitties.resources.resolveThemeAttribute
-import splitties.resources.styledColor
 import splitties.views.dsl.core.Ui
 
 class InputMethodEntryUi(override val ctx: Context) : Ui {
-    private val activatedBgColor = ctx.styledColor(android.R.attr.colorControlActivated)
+    private val activatedBgColor = ctx.styledColorOrDefault(
+        android.R.attr.colorControlActivated, ThemeManager.activeTheme.genericActiveBackgroundColor
+    )
     private val activatedTextColor = if (ColorUtils.calculateLuminance(activatedBgColor) > 0.5) {
         Color.BLACK
     } else {

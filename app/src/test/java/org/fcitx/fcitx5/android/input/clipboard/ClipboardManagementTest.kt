@@ -16,6 +16,15 @@ import org.junit.Test
 
 class ClipboardManagementTest {
     @Test
+    fun storedCategoryUsesTheExistingNamesAndFallsBackToAll() {
+        for (category in ClipboardCategory.entries) {
+            assertEquals(category, ClipboardCategory.fromPreference(category.name))
+        }
+        assertEquals(ClipboardCategory.All, ClipboardCategory.fromPreference(""))
+        assertEquals(ClipboardCategory.All, ClipboardCategory.fromPreference("unknown"))
+    }
+
+    @Test
     fun oldSnackbarCannotConsumeNewDeletions() {
         val pending = ClipboardPendingDeletion<Any>()
         val first = Any()

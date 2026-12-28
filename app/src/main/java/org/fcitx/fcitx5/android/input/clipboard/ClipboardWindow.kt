@@ -6,7 +6,6 @@ package org.fcitx.fcitx5.android.input.clipboard
 
 import android.content.ClipData
 import android.content.ClipDescription
-import androidx.core.content.edit
 import android.app.SearchManager
 import android.content.Intent
 import android.net.Uri
@@ -20,7 +19,6 @@ import androidx.core.text.color
 import androidx.lifecycle.lifecycleScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
-import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
@@ -59,10 +57,6 @@ import splitties.dimensions.dp
 class ClipboardWindow(
     private val initialCategory: ClipboardCategory? = null
 ) : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
-    companion object {
-        private const val LAST_OPENED_CATEGORY_KEY = "clipboard_last_opened_category"
-    }
-
     private val service: FcitxInputMethodService by manager.inputMethodService()
     private val windowManager: InputWindowManager by manager.must()
     private val theme by manager.theme()
@@ -79,9 +73,7 @@ class ClipboardWindow(
     }
 
     private val prefs = AppPrefs.getInstance().clipboard
-    private val sharedPreferences by lazy {
-        PreferenceManager.getDefaultSharedPreferences(context)
-    }
+    private var lastCategory by AppPrefs.getInstance().internal.lastClipboardCategory
 
     private val clipboardEnabledPref = prefs.clipboardListening
     private val clipboardReturnAfterPaste by prefs.clipboardReturnAfterPaste
@@ -92,11 +84,6 @@ class ClipboardWindow(
     private var currentCategory = initialCategory ?: ClipboardCategory.All
     private var adapterSubmitJob: Job? = null
     private val pasteJob by lazy { ClipboardPasteJob(service.lifecycleScope) }
-
-    private fun resolveInitialCategory(): ClipboardCategory {
-        val saved = sharedPreferences.getString(LAST_OPENED_CATEGORY_KEY, ClipboardCategory.All.name).orEmpty()
-        return ClipboardCategory.entries.firstOrNull { it.name == saved } ?: ClipboardCategory.All
-    }
 
     private val adapter: ClipboardAdapter by lazy {
         object : ClipboardAdapter(
@@ -259,7 +246,7 @@ class ClipboardWindow(
     private fun submitCategory(category: ClipboardCategory) {
         if (currentCategory == category && adapterSubmitJob?.isActive == true) return
         currentCategory = category
-        sharedPreferences.edit { putString(LAST_OPENED_CATEGORY_KEY, category.name) }
+        lastCategory = category.name
         ui.setSelectedCategory(category)
         adapterSubmitJob?.cancel()
         adapterSubmitJob = service.lifecycleScope.launch {
@@ -322,7 +309,7 @@ class ClipboardWindow(
 
     override fun onCreateView(): View {
         if (initialCategory == null) {
-            currentCategory = resolveInitialCategory()
+            currentCategory = ClipboardCategory.fromPreference(lastCategory)
         }
         return ui.root
     }

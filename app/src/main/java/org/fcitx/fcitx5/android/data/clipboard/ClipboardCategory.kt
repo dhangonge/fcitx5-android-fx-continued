@@ -12,5 +12,9 @@ enum class ClipboardCategory(@StringRes val titleRes: Int) {
     Favorites(R.string.clipboard_category_favorites),
     Local(R.string.clipboard_category_local),
     Media(R.string.clipboard_category_media),
-    Remote(R.string.clipboard_category_remote)
+    Remote(R.string.clipboard_category_remote);
+
+    companion object {
+        fun fromPreference(name: String) = entries.firstOrNull { it.name == name } ?: All
+    }
 }
