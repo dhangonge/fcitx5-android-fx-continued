@@ -128,40 +128,39 @@ class CustomThemeActivity : AppCompatActivity() {
     private val toolbar by lazy { MaterialToolbar(this) }
 
     private lateinit var previewUi: KeyboardPreviewUi
-    private var previewScale = 1f
-    private val colorPreviewDrawables = mutableMapOf<String, GradientDrawable>()
+    private val colorPreviewDrawables = mutableMapOf<Int, GradientDrawable>()
     private val colorEditItems = listOf(
-        ThemeColorEditItem("Background", { t: Theme.Custom -> t.backgroundColor }, { t: Theme.Custom, c: Int -> t.copy(backgroundColor = c) }),
-        ThemeColorEditItem("Bar", { t: Theme.Custom -> t.barColor }, { t: Theme.Custom, c: Int -> t.copy(barColor = c) }),
-        ThemeColorEditItem("Keyboard", { t: Theme.Custom -> t.keyboardColor }, { t: Theme.Custom, c: Int -> t.copy(keyboardColor = c) }),
-        ThemeColorEditItem("Key Background", { t: Theme.Custom -> t.keyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(keyBackgroundColor = c) }),
-        ThemeColorEditItem("Key Text", { t: Theme.Custom -> t.keyTextColor }, { t: Theme.Custom, c: Int -> t.copy(keyTextColor = c) }),
-        ThemeColorEditItem("Alt Key Background", { t: Theme.Custom -> t.altKeyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(altKeyBackgroundColor = c) }),
-        ThemeColorEditItem("Alt Key Text", { t: Theme.Custom -> t.altKeyTextColor }, { t: Theme.Custom, c: Int -> t.copy(altKeyTextColor = c) }),
-        ThemeColorEditItem("Accent Key Background", { t: Theme.Custom -> t.accentKeyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(accentKeyBackgroundColor = c) }),
-        ThemeColorEditItem("Accent Key Text", { t: Theme.Custom -> t.accentKeyTextColor }, { t: Theme.Custom, c: Int -> t.copy(accentKeyTextColor = c) }),
-        ThemeColorEditItem("Candidate Text", { t: Theme.Custom -> t.candidateTextColor }, { t: Theme.Custom, c: Int -> t.copy(candidateTextColor = c) }),
-        ThemeColorEditItem("Candidate Label", { t: Theme.Custom -> t.candidateLabelColor }, { t: Theme.Custom, c: Int -> t.copy(candidateLabelColor = c) }),
-        ThemeColorEditItem("Candidate Comment", { t: Theme.Custom -> t.candidateCommentColor }, { t: Theme.Custom, c: Int -> t.copy(candidateCommentColor = c) }),
-        ThemeColorEditItem("Key Press Highlight", { t: Theme.Custom -> t.keyPressHighlightColor }, { t: Theme.Custom, c: Int -> t.copy(keyPressHighlightColor = c) }),
-        ThemeColorEditItem("Key Shadow", { t: Theme.Custom -> t.keyShadowColor }, { t: Theme.Custom, c: Int -> t.copy(keyShadowColor = c) }),
-        ThemeColorEditItem("Water Ripple", { t: Theme.Custom -> t.waterRippleColor ?: computeWaterRippleColor(t) }, { t: Theme.Custom, c: Int -> t.copy(waterRippleColor = c) }),
-        ThemeColorEditItem("Popup Background", { t: Theme.Custom -> t.popupBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(popupBackgroundColor = c) }),
-        ThemeColorEditItem("Popup Text", { t: Theme.Custom -> t.popupTextColor }, { t: Theme.Custom, c: Int -> t.copy(popupTextColor = c) }),
-        ThemeColorEditItem("Space Bar", { t: Theme.Custom -> t.spaceBarColor }, { t: Theme.Custom, c: Int -> t.copy(spaceBarColor = c) }),
-        ThemeColorEditItem("Divider", { t: Theme.Custom -> t.dividerColor }, { t: Theme.Custom, c: Int -> t.copy(dividerColor = c) }),
-        ThemeColorEditItem("Clipboard Entry", { t: Theme.Custom -> t.clipboardEntryColor }, { t: Theme.Custom, c: Int -> t.copy(clipboardEntryColor = c) }),
-        ThemeColorEditItem("Generic Active Background", { t: Theme.Custom -> t.genericActiveBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(genericActiveBackgroundColor = c) }),
-        ThemeColorEditItem("Generic Active Foreground", { t: Theme.Custom -> t.genericActiveForegroundColor }, { t: Theme.Custom, c: Int -> t.copy(genericActiveForegroundColor = c) })
+        ThemeColorEditItem(R.string.theme_color_background, { t: Theme.Custom -> t.backgroundColor }, { t: Theme.Custom, c: Int -> t.copy(backgroundColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_bar, { t: Theme.Custom -> t.barColor }, { t: Theme.Custom, c: Int -> t.copy(barColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_keyboard, { t: Theme.Custom -> t.keyboardColor }, { t: Theme.Custom, c: Int -> t.copy(keyboardColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_key_background, { t: Theme.Custom -> t.keyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(keyBackgroundColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_key_text, { t: Theme.Custom -> t.keyTextColor }, { t: Theme.Custom, c: Int -> t.copy(keyTextColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_alt_key_background, { t: Theme.Custom -> t.altKeyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(altKeyBackgroundColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_alt_key_text, { t: Theme.Custom -> t.altKeyTextColor }, { t: Theme.Custom, c: Int -> t.copy(altKeyTextColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_accent_key_background, { t: Theme.Custom -> t.accentKeyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(accentKeyBackgroundColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_accent_key_text, { t: Theme.Custom -> t.accentKeyTextColor }, { t: Theme.Custom, c: Int -> t.copy(accentKeyTextColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_candidate_text, { t: Theme.Custom -> t.candidateTextColor }, { t: Theme.Custom, c: Int -> t.copy(candidateTextColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_candidate_label, { t: Theme.Custom -> t.candidateLabelColor }, { t: Theme.Custom, c: Int -> t.copy(candidateLabelColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_candidate_comment, { t: Theme.Custom -> t.candidateCommentColor }, { t: Theme.Custom, c: Int -> t.copy(candidateCommentColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_key_press_highlight, { t: Theme.Custom -> t.keyPressHighlightColor }, { t: Theme.Custom, c: Int -> t.copy(keyPressHighlightColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_key_shadow, { t: Theme.Custom -> t.keyShadowColor }, { t: Theme.Custom, c: Int -> t.copy(keyShadowColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_water_ripple, { t: Theme.Custom -> t.waterRippleColor ?: computeWaterRippleColor(t) }, { t: Theme.Custom, c: Int -> t.copy(waterRippleColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_popup_background, { t: Theme.Custom -> t.popupBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(popupBackgroundColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_popup_text, { t: Theme.Custom -> t.popupTextColor }, { t: Theme.Custom, c: Int -> t.copy(popupTextColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_space_bar, { t: Theme.Custom -> t.spaceBarColor }, { t: Theme.Custom, c: Int -> t.copy(spaceBarColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_divider, { t: Theme.Custom -> t.dividerColor }, { t: Theme.Custom, c: Int -> t.copy(dividerColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_clipboard_entry, { t: Theme.Custom -> t.clipboardEntryColor }, { t: Theme.Custom, c: Int -> t.copy(clipboardEntryColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_generic_active_background, { t: Theme.Custom -> t.genericActiveBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(genericActiveBackgroundColor = c) }),
+        ThemeColorEditItem(R.string.theme_color_generic_active_foreground, { t: Theme.Custom -> t.genericActiveForegroundColor }, { t: Theme.Custom, c: Int -> t.copy(genericActiveForegroundColor = c) })
     )
     private val colorEditorLauncher =
         registerForActivityResult(ThemeColorEditorActivity.Contract()) { result ->
             result ?: return@registerForActivityResult
-            val item = colorEditItems.firstOrNull { it.name == result.fieldName } ?: return@registerForActivityResult
+            val item = colorEditItems.firstOrNull { it.label.toString() == result.fieldName } ?: return@registerForActivityResult
             if (result.color == null) {
-                if (item.name == "Water Ripple") {
+                if (item.label == R.string.theme_color_water_ripple) {
                     theme = theme.copy(waterRippleColor = null)
-                    colorPreviewDrawables[item.name]?.setColor(computeWaterRippleColor(theme))
+                    colorPreviewDrawables[item.label]?.setColor(computeWaterRippleColor(theme))
                     applyThemePreview(theme)
                     refreshSaveButtonState()
                 }
@@ -171,7 +170,7 @@ class CustomThemeActivity : AppCompatActivity() {
             val originalColor = item.getter(originalTheme)
             if (result.color == originalColor) return@registerForActivityResult
             theme = item.setter(originalTheme, result.color)
-            colorPreviewDrawables[item.name]?.setColor(result.color)
+            colorPreviewDrawables[item.label]?.setColor(result.color)
             applyThemePreview(theme)
             refreshSaveButtonState()
         }
@@ -320,47 +319,6 @@ class CustomThemeActivity : AppCompatActivity() {
     private fun applyThemePreview(themeForPreview: Theme.Custom, background: BitmapDrawable? = currentBackgroundDrawable(themeForPreview)) {
         previewUi.setTheme(themeForPreview, background)
         updateSupplementColorPreview(themeForPreview)
-    }
-
-    private fun updatePreviewScale() {
-        if (!::previewUi.isInitialized) return
-        val contentHeight = ui.height - toolbar.height
-        val currentHeight = previewUi.intrinsicHeight
-        if (contentHeight <= 0 || currentHeight <= 0 || previewScale <= 0f) return
-        val baseHeight = (currentHeight / previewScale).toInt().coerceAtLeast(1)
-        val maxPreviewHeight = (contentHeight * 0.36f).toInt().coerceAtLeast(dp(140))
-        val newScale = (maxPreviewHeight.toFloat() / baseHeight).coerceIn(0.35f, 1f)
-        if (kotlin.math.abs(newScale - previewScale) < 0.01f) return
-        previewScale = newScale
-        previewUi.setSizeScale(previewScale)
-    }
-
-    private var layoutChangeJob: android.view.Choreographer.FrameCallback? = null
-    private fun registerLayoutChangeObserver() {
-        val observer = object : android.view.Choreographer.FrameCallback {
-            private var lastWidth = 0
-            private var lastHeight = 0
-            
-            override fun doFrame(frameTimeNanos: Long) {
-                val w = ui.width
-                val h = ui.height
-                if (w != lastWidth || h != lastHeight) {
-                    lastWidth = w
-                    lastHeight = h
-                    updatePreviewScale()
-                }
-                android.view.Choreographer.getInstance().postFrameCallback(this)
-            }
-        }
-        layoutChangeJob = observer
-        android.view.Choreographer.getInstance().postFrameCallback(observer)
-    }
-    
-    private fun unregisterLayoutChangeObserver() {
-        layoutChangeJob?.let {
-            android.view.Choreographer.getInstance().removeFrameCallback(it)
-        }
-        layoutChangeJob = null
     }
 
     private fun findInlineEditorIndex(parent: ViewGroup): Int {
@@ -719,16 +677,14 @@ class CustomThemeActivity : AppCompatActivity() {
             var inlinePreviewDirty = false
 
             for (item in colorEditItems) {
-                val label = createTextView(null, ripple = true).apply {
-                    text = item.name
-                }
+                val label = createTextView(item.label, ripple = true)
                 val preview = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(4f)
                     setSize(dp(28), dp(28))
                     setColor(item.getter(theme))
                 }
-                colorPreviewDrawables[item.name] = preview
+                colorPreviewDrawables[item.label] = preview
                 label.setCompoundDrawablesWithIntrinsicBounds(null, null, preview, null)
                 label.compoundDrawablePadding = dp(12)
                 label.setOnClickListener {
@@ -736,10 +692,10 @@ class CustomThemeActivity : AppCompatActivity() {
                     if (DeviceUtil.isHMOS) {
                         colorEditorLauncher.launch(
                             ThemeColorEditorActivity.EditorInput(
-                                fieldName = item.name,
-                                titleRes = R.string.edit_color,
+                                fieldName = item.label.toString(),
+                                titleRes = item.label,
                                 initialColor = displayedColor,
-                                allowClear = item.name == "Water Ripple"
+                                allowClear = item.label == R.string.theme_color_water_ripple
                             )
                         )
                         return@setOnClickListener
@@ -768,7 +724,7 @@ class CustomThemeActivity : AppCompatActivity() {
                     val originalColor = displayedColor
                     val editor = createInlineColorEditor(
                         initialColor = originalColor,
-                        allowClear = item.name == "Water Ripple",
+                        allowClear = item.label == R.string.theme_color_water_ripple,
                         onPreview = { c ->
                             val changed = c != originalColor
                             if (changed) {
@@ -1191,7 +1147,7 @@ class CustomThemeActivity : AppCompatActivity() {
         supportActionBar?.title = toThemeLabel(theme.name)
         setContentView(ui)
         bindBackgroundControls()
-        registerLayoutChangeObserver()
+        previewUi.bindEditorSize(ui, toolbar, supplementPreview)
         applyThemePreview(theme)
         whenHasBackground { background ->
             brightnessSeekBar.progress = background.brightness
@@ -1409,11 +1365,6 @@ class CustomThemeActivity : AppCompatActivity() {
         else -> super.onOptionsItemSelected(item)
     }
 
-    override fun onDestroy() {
-        unregisterLayoutChangeObserver()
-        super.onDestroy()
-    }
-
     companion object {
         private const val INLINE_COLOR_EDITOR_TAG = "inline_color_editor"
         const val RESULT = "result"
@@ -1422,7 +1373,7 @@ class CustomThemeActivity : AppCompatActivity() {
 }
 
 data class ThemeColorEditItem(
-    val name: String,
+    @StringRes val label: Int,
     val getter: (Theme.Custom) -> Int,
     val setter: (Theme.Custom, Int) -> Theme.Custom
 )

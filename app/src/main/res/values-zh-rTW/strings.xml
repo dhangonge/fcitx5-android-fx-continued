@@ -793,8 +793,30 @@
     <!-- Monet Theme Editor -->
     <string name="monet_editor_select_color_resource">選擇顏色資源</string>
     <string name="monet_editor_select">選擇</string>
+    <string name="theme_color_background">背景</string>
+    <string name="theme_color_bar">工具列</string>
+    <string name="theme_color_keyboard">鍵盤背景</string>
+    <string name="theme_color_key_background">按鍵背景</string>
+    <string name="theme_color_key_text">按鍵文字</string>
+    <string name="theme_color_alt_key_background">功能鍵背景</string>
+    <string name="theme_color_alt_key_text">功能鍵文字</string>
+    <string name="theme_color_accent_key_background">強調鍵背景</string>
+    <string name="theme_color_accent_key_text">強調鍵文字</string>
+    <string name="theme_color_candidate_text">候選字</string>
+    <string name="theme_color_candidate_label">候選序號</string>
+    <string name="theme_color_candidate_comment">候選註解</string>
+    <string name="theme_color_key_press_highlight">按下時反白</string>
+    <string name="theme_color_key_shadow">按鍵陰影</string>
+    <string name="theme_color_water_ripple">按鍵水波紋</string>
+    <string name="theme_color_popup_background">彈出視窗背景</string>
+    <string name="theme_color_popup_text">彈出視窗文字</string>
+    <string name="theme_color_space_bar">空白鍵</string>
+    <string name="theme_color_divider">分隔線</string>
+    <string name="theme_color_clipboard_entry">剪貼簿項目</string>
+    <string name="theme_color_generic_active_background">選取項目背景</string>
+    <string name="theme_color_generic_active_foreground">選取項目文字</string>
     <string name="monet_editor_color_mapping_title">顏色對應</string>
-    <string name="monet_editor_description">為每個主題顏色對應一個 Material You 動態顏色資源。變更將自動儲存並套用。</string>
+    <string name="monet_editor_description">調整或重設配色後可在上方預覽。點右上角 ✓ 儲存，返回則放棄變更。</string>
     <string name="edit_monet_theme">編輯 Monet 主題</string>
 
     <string name="text_keyboard_layout_add_submode">新增子模式佈局</string>

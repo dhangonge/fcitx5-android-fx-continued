@@ -448,85 +448,82 @@ data class MonetThemeMapping(
         /**
          * 创建默认的 Monet 映射（与原有 ThemeMonet 行为一致）
          */
-        fun createDefault(isDark: Boolean): MonetThemeMapping {
-            // 根据 SDK 版本选择合适的默认映射
-            return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                // SDK 34+ 使用明确 light/dark 资源，避免受当前系统深浅色模式影响
-                if (isDark) {
-                    MonetThemeMapping(
-                        backgroundColor = SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_DARK,
-                        barColor = SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_HIGH_DARK,
-                        keyboardColor = SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_DARK,
-                        keyBackgroundColor = SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_DARK,
-                        keyTextColor = SystemColorResourceId.SYSTEM_ON_SURFACE_DARK,
-                        candidateTextColor = SystemColorResourceId.SYSTEM_ON_SURFACE_DARK,
-                        candidateLabelColor = SystemColorResourceId.SYSTEM_ON_SURFACE_DARK,
-                        candidateCommentColor = SystemColorResourceId.SYSTEM_ON_SURFACE_VARIANT_DARK,
-                        altKeyBackgroundColor = SystemColorResourceId.SYSTEM_SECONDARY_CONTAINER_DARK,
-                        altKeyTextColor = SystemColorResourceId.SYSTEM_ON_SURFACE_VARIANT_DARK,
-                        accentKeyBackgroundColor = SystemColorResourceId.SYSTEM_PRIMARY_DARK,
-                        accentKeyTextColor = SystemColorResourceId.SYSTEM_ON_PRIMARY_DARK,
-                        keyPressHighlightColor = SystemColorResourceId.SYSTEM_ON_SURFACE_DARK,
-                        keyShadowColor = SystemColorResourceId.SYSTEM_NEUTRAL1_0,
-                        popupBackgroundColor = SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_DARK,
-                        popupTextColor = SystemColorResourceId.SYSTEM_ON_SURFACE_DARK,
-                        spaceBarColor = SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_DARK,
-                        dividerColor = SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_DARK,
-                        clipboardEntryColor = SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_DARK,
-                        genericActiveBackgroundColor = SystemColorResourceId.SYSTEM_PRIMARY_DARK,
-                        genericActiveForegroundColor = SystemColorResourceId.SYSTEM_ON_PRIMARY_DARK
-                    )
-                } else {
-                    MonetThemeMapping(
-                        backgroundColor = SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_LIGHT,
-                        barColor = SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_HIGHEST_LIGHT,
-                        keyboardColor = SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_LIGHT,
-                        keyBackgroundColor = SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_LIGHT,
-                        keyTextColor = SystemColorResourceId.SYSTEM_ON_SURFACE_LIGHT,
-                        candidateTextColor = SystemColorResourceId.SYSTEM_ON_SURFACE_LIGHT,
-                        candidateLabelColor = SystemColorResourceId.SYSTEM_ON_SURFACE_LIGHT,
-                        candidateCommentColor = SystemColorResourceId.SYSTEM_ON_SURFACE_VARIANT_LIGHT,
-                        altKeyBackgroundColor = SystemColorResourceId.SYSTEM_SECONDARY_CONTAINER_LIGHT,
-                        altKeyTextColor = SystemColorResourceId.SYSTEM_ON_SURFACE_VARIANT_LIGHT,
-                        accentKeyBackgroundColor = SystemColorResourceId.SYSTEM_PRIMARY_LIGHT,
-                        accentKeyTextColor = SystemColorResourceId.SYSTEM_ON_PRIMARY_LIGHT,
-                        keyPressHighlightColor = SystemColorResourceId.SYSTEM_ON_SURFACE_LIGHT,
-                        keyShadowColor = SystemColorResourceId.SYSTEM_NEUTRAL1_0,
-                        popupBackgroundColor = SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_LIGHT,
-                        popupTextColor = SystemColorResourceId.SYSTEM_ON_SURFACE_LIGHT,
-                        spaceBarColor = SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_LIGHT,
-                        dividerColor = SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_LIGHT,
-                        clipboardEntryColor = SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_LIGHT,
-                        genericActiveBackgroundColor = SystemColorResourceId.SYSTEM_PRIMARY_LIGHT,
-                        genericActiveForegroundColor = SystemColorResourceId.SYSTEM_ON_PRIMARY_LIGHT
-                    )
-                }
+        fun createDefault(
+            isDark: Boolean,
+            sdk: Int = android.os.Build.VERSION.SDK_INT
+        ): MonetThemeMapping {
+            return if (sdk >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                fromPalette(
+                    surface = if (isDark) SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_DARK
+                        else SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_LIGHT,
+                    bar = if (isDark) SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_HIGH_DARK
+                        else SystemColorResourceId.SYSTEM_SURFACE_CONTAINER_HIGHEST_LIGHT,
+                    bright = if (isDark) SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_DARK
+                        else SystemColorResourceId.SYSTEM_SURFACE_BRIGHT_LIGHT,
+                    onSurface = if (isDark) SystemColorResourceId.SYSTEM_ON_SURFACE_DARK
+                        else SystemColorResourceId.SYSTEM_ON_SURFACE_LIGHT,
+                    variant = if (isDark) SystemColorResourceId.SYSTEM_ON_SURFACE_VARIANT_DARK
+                        else SystemColorResourceId.SYSTEM_ON_SURFACE_VARIANT_LIGHT,
+                    secondary = if (isDark) SystemColorResourceId.SYSTEM_SECONDARY_CONTAINER_DARK
+                        else SystemColorResourceId.SYSTEM_SECONDARY_CONTAINER_LIGHT,
+                    primary = if (isDark) SystemColorResourceId.SYSTEM_PRIMARY_DARK
+                        else SystemColorResourceId.SYSTEM_PRIMARY_LIGHT,
+                    onPrimary = if (isDark) SystemColorResourceId.SYSTEM_ON_PRIMARY_DARK
+                        else SystemColorResourceId.SYSTEM_ON_PRIMARY_LIGHT
+                )
             } else {
-                // SDK 31-33 使用近似颜色
-                MonetThemeMapping(
-                    backgroundColor = SystemColorResourceId.SYSTEM_NEUTRAL1_50,
-                    barColor = SystemColorResourceId.SYSTEM_NEUTRAL2_100,
-                    keyboardColor = SystemColorResourceId.SYSTEM_NEUTRAL1_50,
-                    keyBackgroundColor = SystemColorResourceId.SYSTEM_NEUTRAL1_10,
-                    keyTextColor = SystemColorResourceId.SYSTEM_NEUTRAL1_900,
-                    candidateTextColor = SystemColorResourceId.SYSTEM_NEUTRAL1_900,
-                    candidateLabelColor = SystemColorResourceId.SYSTEM_NEUTRAL1_900,
-                    candidateCommentColor = SystemColorResourceId.SYSTEM_ACCENT2_700,
-                    altKeyBackgroundColor = SystemColorResourceId.SYSTEM_ACCENT2_100,
-                    altKeyTextColor = SystemColorResourceId.SYSTEM_ACCENT2_700,
-                    accentKeyBackgroundColor = SystemColorResourceId.SYSTEM_ACCENT1_600,
-                    accentKeyTextColor = SystemColorResourceId.SYSTEM_ACCENT1_0,
-                    keyPressHighlightColor = SystemColorResourceId.SYSTEM_NEUTRAL1_900,
-                    keyShadowColor = SystemColorResourceId.SYSTEM_NEUTRAL1_0,
-                    popupBackgroundColor = SystemColorResourceId.SYSTEM_NEUTRAL1_50,
-                    popupTextColor = SystemColorResourceId.SYSTEM_NEUTRAL1_900,
-                    spaceBarColor = SystemColorResourceId.SYSTEM_NEUTRAL1_10,
-                    dividerColor = SystemColorResourceId.SYSTEM_NEUTRAL1_10,
-                    clipboardEntryColor = SystemColorResourceId.SYSTEM_NEUTRAL1_10,
-                    genericActiveBackgroundColor = SystemColorResourceId.SYSTEM_ACCENT1_600,
-                    genericActiveForegroundColor = SystemColorResourceId.SYSTEM_ACCENT1_0
+                fromPalette(
+                    surface = if (isDark) SystemColorResourceId.SYSTEM_NEUTRAL1_900
+                        else SystemColorResourceId.SYSTEM_NEUTRAL1_50,
+                    bar = if (isDark) SystemColorResourceId.SYSTEM_NEUTRAL2_1000
+                        else SystemColorResourceId.SYSTEM_NEUTRAL2_100,
+                    bright = if (isDark) SystemColorResourceId.SYSTEM_NEUTRAL1_800
+                        else SystemColorResourceId.SYSTEM_NEUTRAL1_10,
+                    onSurface = if (isDark) SystemColorResourceId.SYSTEM_NEUTRAL1_100
+                        else SystemColorResourceId.SYSTEM_NEUTRAL1_900,
+                    variant = if (isDark) SystemColorResourceId.SYSTEM_ACCENT2_200
+                        else SystemColorResourceId.SYSTEM_ACCENT2_700,
+                    secondary = if (isDark) SystemColorResourceId.SYSTEM_ACCENT2_700
+                        else SystemColorResourceId.SYSTEM_ACCENT2_100,
+                    primary = if (isDark) SystemColorResourceId.SYSTEM_ACCENT1_200
+                        else SystemColorResourceId.SYSTEM_ACCENT1_600,
+                    onPrimary = if (isDark) SystemColorResourceId.SYSTEM_ACCENT1_800
+                        else SystemColorResourceId.SYSTEM_ACCENT1_0
                 )
             }
         }
+
+        private fun fromPalette(
+            surface: SystemColorResourceId,
+            bar: SystemColorResourceId,
+            bright: SystemColorResourceId,
+            onSurface: SystemColorResourceId,
+            variant: SystemColorResourceId,
+            secondary: SystemColorResourceId,
+            primary: SystemColorResourceId,
+            onPrimary: SystemColorResourceId
+        ) = MonetThemeMapping(
+            backgroundColor = surface,
+            barColor = bar,
+            keyboardColor = surface,
+            keyBackgroundColor = bright,
+            keyTextColor = onSurface,
+            candidateTextColor = onSurface,
+            candidateLabelColor = onSurface,
+            candidateCommentColor = variant,
+            altKeyBackgroundColor = secondary,
+            altKeyTextColor = variant,
+            accentKeyBackgroundColor = primary,
+            accentKeyTextColor = onPrimary,
+            keyPressHighlightColor = onSurface,
+            keyShadowColor = SystemColorResourceId.SYSTEM_NEUTRAL1_0,
+            popupBackgroundColor = surface,
+            popupTextColor = onSurface,
+            spaceBarColor = bright,
+            dividerColor = bright,
+            clipboardEntryColor = bright,
+            genericActiveBackgroundColor = primary,
+            genericActiveForegroundColor = onPrimary
+        )
     }
 }

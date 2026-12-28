@@ -67,6 +67,19 @@ import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.view
 import splitties.views.imageDrawable
 
+internal fun themePreviewScale(
+    keyboardWidth: Int,
+    keyboardHeight: Int,
+    availableWidth: Int,
+    availableHeight: Int,
+    fixedHeight: Int
+): Float {
+    if (availableWidth <= 0 || availableHeight <= 0 || keyboardWidth <= 0 || keyboardHeight <= 0) return 1f
+    // Only the key rows scale. The bar, padding and navigation area keep their size on rotation.
+    val heightScale = (availableHeight * 0.36f - fixedHeight) / keyboardHeight
+    return minOf(availableWidth.toFloat() / keyboardWidth, heightScale.coerceIn(0.35f, 1f))
+}
+
 class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
 
     var intrinsicWidth: Int = -1
@@ -121,6 +134,8 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
     private var keyboardWidth = -1
     private var keyboardHeight = -1
     private var sizeScale = 1f
+    private var editorHeight = 0
+    private var editorWidth = 0
     private lateinit var fakeKeyboardWindow: TextKeyboard
     private var currentTheme: Theme? = null
     private var isUpdatingTheme = false
@@ -481,6 +496,7 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
         }
 
         override fun onConfigurationChanged(newConfig: Configuration?) {
+            super.onConfigurationChanged(newConfig)
             recalculateSize()
         }
 
@@ -515,9 +531,26 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
         recalculateSize()
     }
 
-    fun recalculateSize() {
+    internal fun bindEditorSize(container: View, toolbar: View, supplement: View? = null) {
+        fun update() {
+            val width = container.width
+            val height = container.height - toolbar.height - (supplement?.height ?: 0)
+            if (height <= 0 || width <= 0 || (editorHeight == height && editorWidth == width)) return
+            editorHeight = height
+            editorWidth = width
+            recalculateSize()
+        }
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
+        container.addOnLayoutChangeListener(listener)
+        toolbar.addOnLayoutChangeListener(listener)
+        supplement?.addOnLayoutChangeListener(listener)
+        update()
+    }
+
+    private fun recalculateSize() {
         val (baseW, baseH) = keyboardWindowAspectRatio()
-        val scale = sizeScale.coerceIn(0.35f, 1f)
+        val fixedHeight = barHeight + keyboardBottomPaddingPx + previewNavigationHeight()
+        val scale = themePreviewScale(baseW, baseH, editorWidth, editorHeight, fixedHeight)
         keyboardWidth = (baseW * scale).toInt().coerceAtLeast(1)
         keyboardHeight = (baseH * scale).toInt().coerceAtLeast(1)
         fakeKeyboardWindow.updateLayoutParams<ConstraintLayout.LayoutParams> {
@@ -525,46 +558,25 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             horizontalMargin = keyboardSidePaddingPx
         }
         intrinsicWidth = keyboardWidth
-        // KawaiiBar height + WindowManager view height
-        intrinsicHeight = barHeight + keyboardHeight
-        // extra bottom padding
-        intrinsicHeight += keyboardBottomPaddingPx
-        // windowInsets navbar padding
-        if (navbarBackground.getValue() == NavbarBackground.Full) {
-            ViewCompat.getRootWindowInsets(root)?.also {
-                // IME window has different navbar height when system navigation in "gesture navigation" mode
-                // thus the inset from Activity root window is unreliable
-                if (it.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom > 0 ||
-                    // in case navigation hint was hidden ...
-                    it.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures()).bottom > 0
-                ) {
-                    intrinsicHeight += ctx.navbarFrameHeight()
-                }
-            }
-        }
-        // fakeInputView size should match the calculated intrinsic size
+        intrinsicHeight = fixedHeight + keyboardHeight
         fakeInputView.updateLayoutParams<FrameLayout.LayoutParams> {
             width = intrinsicWidth
             height = intrinsicHeight
+        }
+        if (sizeScale != scale) {
+            sizeScale = scale
+            fakeKeyboardWindow.setTextScale(scale)
         }
         blurMaskView.markKeyRegionsDirty()
         blurMaskView.invalidate()
     }
 
-    fun setSizeScale(scale: Float) {
-        val clamped = scale.coerceIn(0.35f, 1f)
-        if (sizeScale == clamped) return
-        sizeScale = clamped
-        recalculateSize()
-        // Also adjust text scale to match the keyboard size scale
-        // This ensures text doesn't look too large when keyboard is scaled down
-        if (this::fakeKeyboardWindow.isInitialized) {
-            fakeKeyboardWindow.setTextScale(sizeScale)
-        }
-    }
-
-    fun setBackground(drawable: Drawable) {
-        bkg.imageDrawable = drawable
+    private fun previewNavigationHeight(): Int {
+        if (navbarBackground.getValue() != NavbarBackground.Full) return 0
+        val insets = ViewCompat.getRootWindowInsets(root) ?: return 0
+        val bars = WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.mandatorySystemGestures()
+        // Use the IME navigation height even when the activity only gets a gesture inset.
+        return if (insets.getInsets(bars).bottom > 0) ctx.navbarFrameHeight() else 0
     }
 
     fun setBackgroundWithBlur(drawable: Drawable, sourceBitmap: Bitmap?, blurRadius: Float, brightness: Int) {
