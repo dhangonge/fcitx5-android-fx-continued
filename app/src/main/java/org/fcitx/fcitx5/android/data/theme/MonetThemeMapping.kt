@@ -419,6 +419,7 @@ enum class SystemColorResourceId(val resourceId: String, val minSdk: Int = 31) {
  * Monet 主题颜色映射
  * 将 Theme 的 21 种颜色属性映射到系统动态颜色资源
  */
+@Parcelize
 @Serializable
 data class MonetThemeMapping(
     val backgroundColor: SystemColorResourceId,
@@ -442,7 +443,7 @@ data class MonetThemeMapping(
     val clipboardEntryColor: SystemColorResourceId,
     val genericActiveBackgroundColor: SystemColorResourceId,
     val genericActiveForegroundColor: SystemColorResourceId
-) {
+) : Parcelable {
     companion object {
         /**
          * 创建默认的 Monet 映射（与原有 ThemeMonet 行为一致）

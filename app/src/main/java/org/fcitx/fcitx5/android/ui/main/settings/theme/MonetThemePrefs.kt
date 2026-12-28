@@ -42,14 +42,16 @@ object MonetThemePrefs {
         }
     }
     
-    /**
-     * 保存主题映射配置
-     * @param themeName 主题名称
-     * @param mapping 映射配置
-     */
-    fun saveMapping(themeName: String, mapping: MonetThemeMapping) {
-        val jsonStr = json.encodeToString(mapping)
-        prefs.edit().putString(getKeyForTheme(themeName), jsonStr).apply()
+    fun saveColors(
+        themeName: String,
+        mapping: MonetThemeMapping?,
+        ripple: SystemColorResourceId?
+    ) {
+        // A reset must clear both overrides together and only for the edited palette.
+        prefs.edit()
+            .putString(getKeyForTheme(themeName), mapping?.let { json.encodeToString(it) })
+            .putString(getWaterRippleKeyForTheme(themeName), ripple?.resourceId)
+            .apply()
     }
 
     fun getWaterRippleResource(themeName: String): SystemColorResourceId? {
@@ -65,24 +67,6 @@ object MonetThemePrefs {
         }
     }
 
-    fun saveWaterRippleResource(themeName: String, resourceId: SystemColorResourceId?) {
-        prefs.edit().apply {
-            if (resourceId == null) {
-                remove(getWaterRippleKeyForTheme(themeName))
-            } else {
-                putString(getWaterRippleKeyForTheme(themeName), resourceId.resourceId)
-            }
-        }.apply()
-    }
-    
-    /**
-     * 删除主题映射配置
-     * @param themeName 主题名称
-     */
-    fun deleteMapping(themeName: String) {
-        prefs.edit().remove(getKeyForTheme(themeName)).apply()
-    }
-    
     /**
      * 检查是否存在指定主题的映射配置
      */
