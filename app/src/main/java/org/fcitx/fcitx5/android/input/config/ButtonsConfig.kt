@@ -98,7 +98,11 @@ data class ButtonsLayoutConfig(
      * Supports custom icon, text, and label.
      */
     @SerialName("hideKeyboardButton")
-    val hideKeyboardButton: ConfigurableButton = ConfigurableButton("hide_keyboard")
+    val hideKeyboardButton: ConfigurableButton = ConfigurableButton("hide_keyboard"),
+
+    /** Hidden buttons retain their order, macros and custom icons when either editor saves. */
+    @SerialName("availableButtons")
+    val availableButtons: List<ConfigurableButton> = emptyList()
 ) {
     companion object {
         /**

@@ -21,7 +21,6 @@ import android.widget.inline.InlineContentView
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
-import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -550,13 +549,6 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         val buttonsChanged = newButtons != currentButtonsConfig
         val systemButtonsChanged = newToolbarToggle != currentToolbarToggleConfig ||
             newHideKeyboard != currentHideKeyboardConfig
-        if (buttonsChanged || systemButtonsChanged) {
-            cleanupOrphanedIconFiles(
-                currentButtonsConfig, newButtons,
-                currentToolbarToggleConfig, newToolbarToggle,
-                currentHideKeyboardConfig, newHideKeyboard
-            )
-        }
         if (buttonsChanged) {
             currentButtonsConfig = newButtons
             _idleUi?.buttonsUi?.updateConfig(newButtons)
@@ -574,52 +566,6 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     fun reloadButtonIcons() {
         _idleUi?.buttonsUi?.reloadIcons()
         _idleUi?.reloadSystemButtonIcons()
-    }
-
-    private fun extractIconFileNames(buttons: List<ConfigurableButton>): Set<String> {
-        return buttons
-            .mapNotNull { it.icon }
-            .filter { it.startsWith(ButtonIconFile.PREFIX) }
-            .map { it.removePrefix(ButtonIconFile.PREFIX).substringAfterLast('/') }
-            .toSet()
-    }
-
-    private fun getAllReferencedIconFileNames(): Set<String> {
-        val snapshot = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()
-        if (snapshot == null) return emptySet()
-        val config = snapshot.value
-        val allButtons = config.kawaiiBarButtons + config.statusAreaButtons +
-            listOf(config.toolbarToggleButton, config.hideKeyboardButton)
-        return extractIconFileNames(allButtons)
-    }
-
-    private fun cleanupOrphanedIconFiles(
-        oldKawaiiButtons: List<ConfigurableButton>,
-        newKawaiiButtons: List<ConfigurableButton>,
-        oldToolbarToggle: ConfigurableButton = ConfigurableButton("toolbar_toggle"),
-        newToolbarToggle: ConfigurableButton = ConfigurableButton("toolbar_toggle"),
-        oldHideKeyboard: ConfigurableButton = ConfigurableButton("hide_keyboard"),
-        newHideKeyboard: ConfigurableButton = ConfigurableButton("hide_keyboard")
-    ) {
-        val oldIcons = extractIconFileNames(oldKawaiiButtons) +
-            extractIconFileNames(listOf(oldToolbarToggle, oldHideKeyboard))
-        val newLocalIcons = extractIconFileNames(newKawaiiButtons) +
-            extractIconFileNames(listOf(newToolbarToggle, newHideKeyboard))
-        // Icons that were in the old config but not in the new local config
-        val removed = oldIcons - newLocalIcons
-        if (removed.isEmpty()) return
-        // But don't delete if still referenced by any button in the full config
-        val allNewIcons = getAllReferencedIconFileNames()
-        val orphaned = removed - allNewIcons
-        if (orphaned.isEmpty()) return
-        val extDir = context.getExternalFilesDir(null) ?: return
-        val iconDir = File(extDir, ButtonIconFile.DIR)
-        orphaned.forEach { filename ->
-            val file = File(iconDir, filename)
-            if (file.exists() && file.isFile) {
-                try { file.delete() } catch (_: Exception) { }
-            }
-        }
     }
 
     private fun setupCustomActionListeners(ui: IdleUi) {

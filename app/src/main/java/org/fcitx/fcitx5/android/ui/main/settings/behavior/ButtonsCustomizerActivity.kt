@@ -20,61 +20,56 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import java.io.File
 import kotlinx.serialization.encodeToString
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.theme.Theme
-import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
+import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
+import org.fcitx.fcitx5.android.input.config.ButtonLayoutEditor
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
-import org.fcitx.fcitx5.android.input.config.ConfigProvider
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
 import org.fcitx.fcitx5.android.input.keyboard.KeyRef
 import org.fcitx.fcitx5.android.input.keyboard.MacroStep
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.MacroEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
-import org.fcitx.fcitx5.android.utils.serializable
-import splitties.dimensions.dp
-import splitties.resources.drawable
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
 import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
 import org.fcitx.fcitx5.android.ui.main.settings.design.settingsColor
 import org.fcitx.fcitx5.android.ui.main.settings.design.settingsDialogBuilder
-import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
+import org.fcitx.fcitx5.android.utils.AtomicFileCommit
+import org.fcitx.fcitx5.android.utils.serializable
+import splitties.dimensions.dp
 import splitties.views.backgroundColor
 import splitties.views.dsl.core.Ui
-import splitties.views.dsl.core.add
 import splitties.views.dsl.core.frameLayout
 import splitties.views.dsl.core.imageView
-import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.view
 import splitties.views.dsl.core.wrapContent
 import splitties.views.gravityCenter
 import splitties.views.imageDrawable
-import java.io.File
 
-private val prettyJson = kotlinx.serialization.json.Json { prettyPrint = true }
+internal class ButtonsEditorViewModel : ViewModel() {
+    var saved = ButtonLayoutEditor.load()
+    val grid = ButtonGrid(saved)
+    val importedIcons = mutableSetOf<String>()
+}
 
-private fun ConfigurableButton.normalizedIcon(): ConfigurableButton =
-    if (ButtonIconFile.isFileIcon(icon)) copy(icon = ButtonIconFile.toRelative(icon!!)) else this
-
-/**
- * Unified activity for customizing buttons in both Kawaii Bar and Status Area.
- * Uses a grid layout similar to Status Area for button display.
- */
 class ButtonsCustomizerActivity : AppCompatActivity() {
 
     private val toolbar by lazy {
@@ -124,77 +119,25 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
         }
     }
 
-    private val provider: ConfigProvider = ConfigProviders.provider
-    private val theme: Theme by lazy { ThemeManager.activeTheme }
-
-    // System button configs (not part of the drag-and-drop list)
-    private var toolbarToggleConfig: ConfigurableButton = ConfigurableButton("toolbar_toggle")
-    private var hideKeyboardConfig: ConfigurableButton = ConfigurableButton("hide_keyboard")
-
-    // Combined list: Section headers + buttons
-    private val items = mutableListOf<ListItem>()
-    private var originalItems = listOf<ListItem>()
+    private val editor by lazy { ViewModelProvider(this)[ButtonsEditorViewModel::class.java] }
+    private val grid get() = editor.grid
+    private val builtInButtonIds = ButtonLayoutEditor.builtInIds
     private var saveMenuItem: MenuItem? = null
-    private var adapter: CombinedAdapter? = null
-    private var touchHelper: ItemTouchHelper? = null
-
-    // Available button definitions (all buttons can be used in either section)
-    // Note: input_method_options is fixed at the end of Status Area and not configurable
-    private val availableButtons = listOf(
-        ButtonDefinition("undo", R.drawable.ic_baseline_undo_24, R.string.undo),
-        ButtonDefinition("redo", R.drawable.ic_baseline_redo_24, R.string.redo),
-        ButtonDefinition("cursor_move", R.drawable.ic_cursor_move, R.string.text_editing),
-        ButtonDefinition("floating_toggle", R.drawable.ic_floating_toggle_24, R.string.floating_keyboard),
-        ButtonDefinition("clipboard", R.drawable.ic_clipboard, R.string.clipboard),
-        ButtonDefinition("language_switch", R.drawable.ic_baseline_language_24, R.string.language_switch),
-        ButtonDefinition("theme", R.drawable.ic_baseline_palette_24, R.string.theme),
-        ButtonDefinition("icon_theme", R.drawable.ic_icon_theme_24, R.string.icon_theme),
-        ButtonDefinition("reload_config", R.drawable.ic_baseline_sync_24, R.string.reload_config),
-        ButtonDefinition("virtual_keyboard", R.drawable.ic_baseline_keyboard_24, R.string.virtual_keyboard),
-        ButtonDefinition("one_handed_keyboard", R.drawable.ic_baseline_keyboard_tab_24, R.string.one_handed_keyboard)
-    )
-
-    /**
-     * Set of built-in button IDs that cannot be deleted or have custom labels.
-     * These are the core buttons that are always available in the app.
-     */
-    private val builtInButtonIds = (availableButtons.map { it.id } + listOf("toolbar_toggle", "hide_keyboard")).toSet()
-
-    data class ButtonDefinition(
-        val id: String,
-        val iconRes: Int,
-        val labelRes: Int
-    )
-
-    // Sealed class for list items
-    sealed class ListItem {
-        data class ButtonItem(val button: ConfigurableButton, val section: Section) : ListItem()
-        data class AddButtonItem(val buttonDef: ButtonDefinition) : ListItem()
-        data object AddButtonPlaceholder : ListItem() // "+" button for Kawaii Bar
-        data object StatusAreaAddButtonPlaceholder : ListItem() // "+" button for Status Area
-    }
-
-    enum class Section {
-        SystemBar,
-        KawaiiBar,
-        StatusArea,
-        AddButtons
-    }
+    private val adapter = CombinedAdapter()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SettingsTheme.applyDynamicColors(this)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableEdgeToEdge()
         setContentView(ui)
         bindSettingsToolbar(toolbar, scrollView)
         supportActionBar?.setTitle(R.string.edit_buttons)
 
-        loadState()
         buildUi()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        saveMenuItem = menu.add(Menu.NONE, MENU_SAVE_ID, Menu.NONE, "${getString(R.string.save)}")
+        saveMenuItem = menu.add(Menu.NONE, MENU_SAVE_ID, Menu.NONE, getString(R.string.save))
         saveMenuItem?.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
         updateSaveButtonState()
         return true
@@ -212,57 +155,6 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
         else -> super.onOptionsItemSelected(item)
     }
 
-    private fun loadState() {
-        // Load unified buttons layout config
-        val snapshot = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()
-        val config = snapshot?.value ?: ButtonsLayoutConfig.default()
-
-        // Store system button configs
-        toolbarToggleConfig = config.toolbarToggleButton.normalizedIcon()
-        hideKeyboardConfig = config.hideKeyboardButton.normalizedIcon()
-
-        // Build combined list
-        items.clear()
-        // System buttons section (fixed, not draggable)
-        items.add(ListItem.ButtonItem(toolbarToggleConfig, Section.SystemBar))
-        items.add(ListItem.ButtonItem(hideKeyboardConfig, Section.SystemBar))
-        // Kawaii Bar section buttons
-        config.kawaiiBarButtons.forEach { button ->
-            items.add(ListItem.ButtonItem(button, Section.KawaiiBar))
-        }
-        // Add "+" button for Kawaii Bar
-        items.add(ListItem.AddButtonPlaceholder)
-        
-        // Status Area section buttons
-        // Filter out input_method_options as it's always added automatically at the end
-        config.statusAreaButtons.filter { it.id != "input_method_options" }.forEach { button ->
-            items.add(ListItem.ButtonItem(button, Section.StatusArea))
-        }
-        // Add "+" button for Status Area
-        items.add(ListItem.StatusAreaAddButtonPlaceholder)
-
-        updateAddButtonsSection()
-
-        originalItems = items.toList()
-    }
-
-    private fun updateAddButtonsSection() {
-        // Remove existing AddButtons section
-        items.removeAll { it is ListItem.AddButtonItem }
-
-        // Get all current button IDs
-        val currentIds = items.filterIsInstance<ListItem.ButtonItem>().map { it.button.id }
-
-        // Find buttons that can be added
-        val availableIds = availableButtons.filter { it.id !in currentIds }
-
-        if (availableIds.isNotEmpty()) {
-            availableIds.forEach { buttonDef ->
-                items.add(ListItem.AddButtonItem(buttonDef))
-            }
-        }
-    }
-
     private fun buildUi() {
         mainContainer.removeAllViews()
 
@@ -275,23 +167,13 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
         }
         mainContainer.addView(usageHint)
 
-        // Setup RecyclerView
-        adapter = CombinedAdapter()
         recyclerView.adapter = adapter
         recyclerView.addItemDecoration(object : RecyclerView.ItemDecoration() {
-            override fun getItemOffsets(outRect: android.graphics.Rect, view: android.view.View, parent: RecyclerView, state: RecyclerView.State) {
-                val position = parent.getChildAdapterPosition(view)
-                if (position >= 0 && position < items.size) {
-                    when (items[position]) {
-                        is ListItem.ButtonItem, is ListItem.AddButtonItem,
-                        ListItem.AddButtonPlaceholder, ListItem.StatusAreaAddButtonPlaceholder -> {
-                            outRect.top = dp(4)
-                            outRect.bottom = dp(4)
-                            outRect.left = dp(4)
-                            outRect.right = dp(4)
-                        }
-                    }
-                }
+            override fun getItemOffsets(
+                outRect: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State
+            ) {
+                val gap = dp(4)
+                outRect.set(gap, gap, gap, gap)
             }
         })
 
@@ -310,107 +192,26 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
     }
 
     private fun setupDragAndDrop() {
-        touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+        ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
             0
         ) {
+            override fun getDragDirs(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
+                if (!grid.canDrag(viewHolder.bindingAdapterPosition)) return 0
+                return super.getDragDirs(recyclerView, viewHolder)
+            }
+
+            override fun canDropOver(
+                recyclerView: RecyclerView,
+                current: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ) = target.bindingAdapterPosition >= 2
+
             override fun onMove(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder
-            ): Boolean {
-                val fromPosition = viewHolder.getAbsoluteAdapterPosition()
-                var toPosition = target.getAbsoluteAdapterPosition()
-
-                if (fromPosition == RecyclerView.NO_POSITION || toPosition == RecyclerView.NO_POSITION ||
-                    fromPosition >= items.size || toPosition >= items.size
-                ) {
-                    return false
-                }
-
-                val fromItem = items[fromPosition]
-                val toItem = items[toPosition]
-
-                // Only allow moving ButtonItem
-                if (fromItem !is ListItem.ButtonItem) {
-                    return false
-                }
-
-                // Don't allow moving system buttons or dropping on them
-                if (fromItem.section == Section.SystemBar ||
-                    (toItem is ListItem.ButtonItem && toItem.section == Section.SystemBar)) {
-                    return false
-                }
-
-                val kawaiiBarEndIndex = items.indexOfFirst { it is ListItem.AddButtonPlaceholder }
-                val statusAreaEndIndex = items.indexOfFirst { it is ListItem.StatusAreaAddButtonPlaceholder }
-
-                var insertPosition = toPosition
-                var targetSection: Section
-
-                // Determine target section and insert position based on drop position
-                when {
-                    // Dropping on KawaiiBar "+" placeholder
-                    toItem is ListItem.AddButtonPlaceholder -> {
-                        val dragCenterX = getViewCenterX(viewHolder.itemView)
-                        val plusCenterX = getViewCenterX(target.itemView)
-                        val (position, section) = determineDropPositionOnKawaiiBarPlus(
-                            dragCenterX, plusCenterX, kawaiiBarEndIndex
-                        )
-                        insertPosition = position
-                        targetSection = section
-                    }
-                    // Dropping on StatusArea "+" placeholder -> insert before it (in StatusArea)
-                    toItem is ListItem.StatusAreaAddButtonPlaceholder -> {
-                        val dragCenterX = getViewCenterX(viewHolder.itemView)
-                        val plusCenterX = getViewCenterX(target.itemView)
-                        val (position, section) = determineDropPositionOnStatusAreaPlus(
-                            dragCenterX, plusCenterX, statusAreaEndIndex
-                        )
-                        insertPosition = position
-                        targetSection = section
-                    }
-                    // Dropping on an available item -> move to AddButtons section
-                    toItem is ListItem.AddButtonItem -> {
-                        targetSection = Section.AddButtons
-                        insertPosition = toPosition
-                    }
-                    // Dropping on a regular button - use drag position relative to target button center
-                    else -> {
-                        val dragCenterX = getViewCenterX(viewHolder.itemView)
-                        val targetCenterX = getViewCenterX(target.itemView)
-                        insertPosition = determineInsertPositionOnButton(dragCenterX, targetCenterX, toPosition)
-                        targetSection = determineSectionByPosition(insertPosition)
-                    }
-                }
-
-                // Don't allow dropping before system buttons (first 2 positions)
-                val systemButtonsEndIndex = 1 // system buttons are at positions 0,1
-                if (insertPosition <= systemButtonsEndIndex) {
-                    return false
-                }
-
-                // Don't allow dropping after StatusArea "+" unless target is AddButtons section
-                if (targetSection != Section.AddButtons && statusAreaEndIndex >= 0 && insertPosition > statusAreaEndIndex) {
-                    insertPosition = statusAreaEndIndex
-                }
-
-                // Move item to new position
-                val item = items.removeAt(fromPosition)
-                // Adjust insertPosition if the item was removed from before the target position
-                val adjustedInsertPosition = if (fromPosition < insertPosition) insertPosition - 1 else insertPosition
-                // Update the section if moving to a different section
-                val updatedItem = if (item is ListItem.ButtonItem && item.section != targetSection) {
-                    ListItem.ButtonItem(item.button.copy(), targetSection)
-                } else {
-                    item
-                }
-                items.add(adjustedInsertPosition, updatedItem)
-                adapter?.notifyItemMoved(fromPosition, adjustedInsertPosition)
-
-                updateSaveButtonState()
-                return true
-            }
+            ) = moveButton(viewHolder.bindingAdapterPosition, target.bindingAdapterPosition)
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
                 // Not used
@@ -466,117 +267,50 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Determine which section a position belongs to based on placeholders.
-     * Positions before AddButtonPlaceholder belong to KawaiiBar.
-     * Positions after AddButtonPlaceholder (but before StatusAreaAddButtonPlaceholder) belong to StatusArea.
-     */
-    private fun determineSectionByPosition(position: Int): Section {
-        val kawaiiBarEndIndex = items.indexOfFirst { it is ListItem.AddButtonPlaceholder }
-        val statusAreaEndIndex = items.indexOfFirst { it is ListItem.StatusAreaAddButtonPlaceholder }
-
-        return when {
-            // Before or at KawaiiBar "+" button position -> KawaiiBar
-            position <= kawaiiBarEndIndex -> Section.KawaiiBar
-            // After KawaiiBar "+" but before StatusArea "+" -> StatusArea
-            position < statusAreaEndIndex -> Section.StatusArea
-            // After StatusArea "+" -> AddButtons section
-            else -> Section.AddButtons
-        }
+    private fun moveButton(from: Int, to: Int): Boolean {
+        if (!grid.move(from, to)) return false
+        adapter.notifyItemMoved(from, to)
+        updateSaveButtonState()
+        return true
     }
 
-    /**
-     * Calculate the center X coordinate of a view in window coordinates.
-     */
-    private fun getViewCenterX(view: View): Float {
-        val location = IntArray(2)
-        view.getLocationInWindow(location)
-        return location[0] + view.width / 2f
+    private fun label(button: ConfigurableButton): String = when (button.id) {
+        "toolbar_toggle" -> getString(R.string.expand_toolbar)
+        "hide_keyboard" -> getString(R.string.hide_keyboard)
+        else -> button.label ?: ButtonAction.fromId(button.id)?.let { getString(it.defaultLabelRes) } ?: button.id
     }
 
-    /**
-     * Determine insert position and target section when dropping on KawaiiBar "+" placeholder.
-     * @param dragCenterX Center X of the dragged view
-     * @param plusCenterX Center X of the "+" placeholder
-     * @param kawaiiBarEndIndex Position of KawaiiBar "+" placeholder
-     * @return Pair of (insertPosition, targetSection)
-     */
-    private fun determineDropPositionOnKawaiiBarPlus(
-        dragCenterX: Float,
-        plusCenterX: Float,
-        kawaiiBarEndIndex: Int
-    ): Pair<Int, Section> {
-        return if (dragCenterX < plusCenterX) {
-            // Left of "+" -> KawaiiBar (insert before "+")
-            Pair(kawaiiBarEndIndex, Section.KawaiiBar)
-        } else {
-            // Right of "+" -> StatusArea (insert after "+")
-            Pair(kawaiiBarEndIndex + 1, Section.StatusArea)
-        }
-    }
+    private fun addLabel(add: ButtonGrid.Add) = getString(
+        if (add == ButtonGrid.Add.Toolbar) R.string.kawaii_bar_section else R.string.status_area_section
+    )
 
-    /**
-     * Determine insert position and target section when dropping on StatusArea "+" placeholder.
-     * Left side keeps it in StatusArea; right side moves it to AddButtons section.
-     */
-    private fun determineDropPositionOnStatusAreaPlus(
-        dragCenterX: Float,
-        plusCenterX: Float,
-        statusAreaEndIndex: Int
-    ): Pair<Int, Section> {
-        return if (dragCenterX < plusCenterX) {
-            Pair(statusAreaEndIndex, Section.StatusArea)
-        } else {
-            Pair((statusAreaEndIndex + 1).coerceAtMost(items.size), Section.AddButtons)
-        }
-    }
-
-    /**
-     * Determine insert position when dropping on a regular button.
-     * @param dragCenterX Center X of the dragged view
-     * @param targetCenterX Center X of the target button
-     * @param toPosition Position of the target button
-     * @return Insert position (toPosition if left of center, toPosition + 1 if right of center)
-     */
-    private fun determineInsertPositionOnButton(
-        dragCenterX: Float,
-        targetCenterX: Float,
-        toPosition: Int
-    ): Int {
-        return if (dragCenterX > targetCenterX) {
-            toPosition + 1
-        } else {
-            toPosition
-        }
-    }
-
-    private fun openAddButtonDialog(buttonDef: ButtonDefinition) {
+    private fun chooseSection(position: Int, button: ConfigurableButton) {
+        val sections = ButtonGrid.Add.entries
         settingsDialogBuilder()
-            .setTitle(getString(R.string.add_button_to_section_title))
-            .setItems(arrayOf(getString(R.string.kawaii_bar_section), getString(R.string.status_area_section))) { _, which ->
-                val newButton = ConfigurableButton(
-                    id = buttonDef.id,
-                    icon = null,
-                    label = null,
-                )
-
-                val targetSection = if (which == 0) Section.KawaiiBar else Section.StatusArea
-                // Find the position before the section's "+" placeholder
-                val insertPosition = if (targetSection == Section.KawaiiBar) {
-                    val kawaiiBarEndIndex = items.indexOfFirst { it is ListItem.AddButtonPlaceholder }
-                    if (kawaiiBarEndIndex >= 0) kawaiiBarEndIndex else items.size
-                } else {
-                    val statusAreaEndIndex = items.indexOfFirst { it is ListItem.StatusAreaAddButtonPlaceholder }
-                    if (statusAreaEndIndex >= 0) statusAreaEndIndex else items.size
-                }
-
-                items.add(insertPosition, ListItem.ButtonItem(newButton, targetSection))
-                adapter?.notifyItemInserted(insertPosition)
-                updateAddButtonsSection()
-                adapter?.notifyDataSetChanged() // 更新 AddButtons 区域
-                updateSaveButtonState()
+            .setTitle(label(button))
+            .setItems(sections.map(::addLabel).toTypedArray()) { _, which ->
+                moveButton(position, grid.indexOf(sections[which]))
             }
+            .setNeutralButton(R.string.edit_button_title) { _, _ -> openButtonEditor(button, position) }
             .show()
+    }
+
+    private fun showAddMenu(anchor: View, add: ButtonGrid.Add) {
+        val popup = android.widget.PopupMenu(this, anchor)
+        for (index in grid.availableStart until grid.size) {
+            val button = grid.buttonAt(index) ?: continue
+            popup.menu.add(label(button)).setOnMenuItemClickListener {
+                moveButton(index, grid.indexOf(add))
+            }
+        }
+        popup.menu.add(R.string.edit_button_new_custom).setOnMenuItemClickListener {
+            val ids = grid.ids
+            val id = generateSequence(1) { it + 1 }.map { "custom_$it" }.first { it !in ids }
+            val button = ConfigurableButton(id, macroSteps = listOf(MacroStep.Text("")))
+            openButtonEditor(button, grid.indexOf(add))
+            true
+        }
+        popup.show()
     }
 
     // Macro editor launcher
@@ -609,10 +343,13 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                 contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) {
                         val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (nameIdx >= 0) fileName = cursor.getString(nameIdx)
+                        if (nameIdx >= 0) {
+                            fileName = cursor.getString(nameIdx)?.substringAfterLast('/')
+                                ?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: fileName
+                        }
                     }
                 }
-                val extDir = getExternalFilesDir(null) ?: filesDir
+                val extDir = requireNotNull(getExternalFilesDir(null))
                 val iconDir = File(extDir, ButtonIconFile.DIR)
                 iconDir.mkdirs()
                 // Avoid overwriting existing files with same name
@@ -625,9 +362,10 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                     destFile = File(iconDir, "${baseName}_$counter$ext")
                     counter++
                 }
-                contentResolver.openInputStream(uri)?.use { input ->
-                    destFile.outputStream().use { output -> input.copyTo(output) }
+                requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                    AtomicFileCommit.write(destFile) { output -> input.copyTo(output) }
                 }
+                editor.importedIcons.add(destFile.name)
                 // Store a portable relative path so the config survives export/import
                 // across build variants with different applicationIds.
                 pendingIconCallback?.invoke("${ButtonIconFile.PREFIX}${ButtonIconFile.DIR}/${destFile.name}")
@@ -688,8 +426,9 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
         return editText
     }
 
-    private fun openButtonEditor(button: ConfigurableButton, position: Int, section: Section) {
+    private fun openButtonEditor(button: ConfigurableButton, position: Int) {
         val isBuiltIn = button.id in builtInButtonIds
+        val isNew = grid[position] is ButtonGrid.Add
 
         val dialogView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -801,25 +540,18 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
             dialogView.addView(stepsSummaryText)
         }
 
-        // Delete button (only for non-built-in buttons) - shown as neutral button in dialog
-        if (!isBuiltIn) {
-            dialogView.addView(View(this).apply { layoutParams = ViewGroup.LayoutParams(0, dp(8)) })
-        }
-
         settingsDialogBuilder()
             .setTitle("${getString(R.string.edit_button_title)} ${button.id}")
             .setView(android.widget.ScrollView(this).apply { addView(dialogView) })
             .apply {
-                if (!isBuiltIn) {
+                if (!isBuiltIn && !isNew) {
                     setNeutralButton(R.string.delete) { dialog, _ ->
                         this@ButtonsCustomizerActivity.settingsDialogBuilder()
                             .setTitle(R.string.delete_button_title)
                             .setMessage(R.string.delete_button_confirm)
                             .setPositiveButton(R.string.delete) { _, _ ->
-                                items.removeAt(position)
-                                adapter?.notifyItemRemoved(position)
-                                updateAddButtonsSection()
-                                adapter?.notifyDataSetChanged()
+                                grid.remove(position)
+                                adapter.notifyItemRemoved(position)
                                 updateSaveButtonState()
                                 dialog.dismiss()
                             }
@@ -828,314 +560,110 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                     }
                 }
             }
-            .setPositiveButton(R.string.ok) { _, _ ->
-                val customText = textInput.text?.toString()?.trim()?.ifEmpty { null }
-                val customLabel = if (isBuiltIn) null else labelInput?.text?.toString()?.trim()?.ifEmpty { null }
-
-                val newId = idInput?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: button.id
-                // Validate ID
-                val reservedIds = setOf("more", "input_method_options")
-                if (newId.isEmpty()) {
-                    Toast.makeText(this@ButtonsCustomizerActivity, R.string.edit_button_id_empty, Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                if (newId in reservedIds) {
-                    Toast.makeText(this@ButtonsCustomizerActivity, R.string.edit_button_id_reserved, Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                if (newId != button.id) {
-                    val duplicate = items.filterIsInstance<ListItem.ButtonItem>()
-                        .filterIndexed { idx, _ -> idx != position }
-                        .any { it.button.id == newId }
-                    if (duplicate) {
-                        Toast.makeText(this@ButtonsCustomizerActivity, R.string.edit_button_id_duplicate, Toast.LENGTH_SHORT).show()
-                        return@setPositiveButton
-                    }
-                }
-
-                val updatedButton = ConfigurableButton(
-                    id = newId,
-                    icon = iconPath,
-                    label = customLabel,
-                    text = customText,
-                    macroSteps = currentSteps
-                )
-
-                items[position] = ListItem.ButtonItem(updatedButton, section)
-                adapter?.notifyItemChanged(position)
-                updateSaveButtonState()
-            }
+            .setPositiveButton(R.string.ok, null)
             .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun generateCustomButtonId(): String {
-        val existingCustomIds = items.filterIsInstance<ListItem.ButtonItem>()
-            .map { it.button.id }
-            .filter { it !in builtInButtonIds }
-        var idx = 1
-        while ("custom_$idx" in existingCustomIds) idx++
-        return "custom_$idx"
+            .show().also { dialog ->
+                dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                    val newId = idInput?.text?.toString()?.trim() ?: button.id
+                    val error = when {
+                        newId.isEmpty() -> R.string.edit_button_id_empty
+                        newId != button.id && newId in builtInButtonIds -> R.string.edit_button_id_reserved
+                        newId != button.id && newId in grid.ids -> R.string.edit_button_id_duplicate
+                        else -> null
+                    }
+                    if (error != null) {
+                        idInput?.error = getString(error)
+                        return@setOnClickListener
+                    }
+                    grid.edit(position, button.copy(
+                        id = newId,
+                        icon = iconPath,
+                        label = if (isBuiltIn) button.label else labelInput?.text?.toString()?.trim()?.ifEmpty { null },
+                        text = textInput.text?.toString()?.trim()?.ifEmpty { null },
+                        macroSteps = currentSteps
+                    ))
+                    if (isNew) adapter.notifyItemInserted(position) else adapter.notifyItemChanged(position)
+                    updateSaveButtonState()
+                    dialog.dismiss()
+                }
+            }
     }
 
     private fun saveConfig() {
-        // Extract system button configs from items
-        val systemItems = items.filterIsInstance<ListItem.ButtonItem>()
-            .filter { it.section == Section.SystemBar }
-        toolbarToggleConfig = systemItems.find { it.button.id == "toolbar_toggle" }?.button ?: toolbarToggleConfig
-        hideKeyboardConfig = systemItems.find { it.button.id == "hide_keyboard" }?.button ?: hideKeyboardConfig
-
-        // Extract buttons for each section
-        val kawaiiBarButtons = items.filterIsInstance<ListItem.ButtonItem>()
-            .filter { it.section == Section.KawaiiBar }
-            .map { it.button }
-
-        val statusAreaButtons = items.filterIsInstance<ListItem.ButtonItem>()
-            .filter { it.section == Section.StatusArea }
-            .map { it.button }
-
-        // Save unified config
-        val buttonsLayoutFile = provider.buttonsLayoutConfigFile()
-        if (buttonsLayoutFile != null) {
-            saveUnifiedConfigToFile(buttonsLayoutFile, kawaiiBarButtons, statusAreaButtons, toolbarToggleConfig, hideKeyboardConfig)
-            cleanupOrphanedIconFiles(kawaiiBarButtons, statusAreaButtons, toolbarToggleConfig, hideKeyboardConfig)
-        }
-
-        originalItems = items.toList()
-        updateSaveButtonState()
-    }
-
-    private fun saveUnifiedConfigToFile(file: File, kawaiiBarButtons: List<ConfigurableButton>, statusAreaButtons: List<ConfigurableButton>, toolbarToggleButton: ConfigurableButton, hideKeyboardButton: ConfigurableButton) {
+        val config = grid.snapshot()
         try {
-            // Ensure config directory exists
-            file.parentFile?.mkdirs()
-
-            // Create unified config, normalizing custom icon paths to the portable
-            // relative form so exports remain valid across build variants.
-            val config = ButtonsLayoutConfig(
-                kawaiiBarButtons = kawaiiBarButtons.map { it.normalizedIcon() },
-                statusAreaButtons = statusAreaButtons
-                    .distinctBy { it.id }
-                    .map { it.normalizedIcon() },
-                toolbarToggleButton = toolbarToggleButton.normalizedIcon(),
-                hideKeyboardButton = hideKeyboardButton.normalizedIcon()
-            )
-
-            val jsonContent = prettyJson.encodeToString(config) + "\n"
-            file.writeText(jsonContent)
+            ButtonLayoutEditor.save(config)
         } catch (e: Exception) {
             Toast.makeText(this, "${getString(R.string.save_failed)}: ${e.message}", Toast.LENGTH_LONG).show()
+            return
         }
-    }
-
-    private fun cleanupOrphanedIconFiles(
-        kawaiiBarButtons: List<ConfigurableButton>,
-        statusAreaButtons: List<ConfigurableButton>,
-        toolbarToggle: ConfigurableButton,
-        hideKeyboard: ConfigurableButton
-    ) {
-        val extDir = getExternalFilesDir(null) ?: return
-        val iconDir = File(extDir, ButtonIconFile.DIR)
-        if (!iconDir.exists() || !iconDir.isDirectory) return
-
-        val allButtons = kawaiiBarButtons + statusAreaButtons + listOf(toolbarToggle, hideKeyboard)
-        val referencedNames = allButtons
-            .mapNotNull { it.icon }
-            .filter { it.startsWith(ButtonIconFile.PREFIX) }
-            .map { it.removePrefix(ButtonIconFile.PREFIX).substringAfterLast('/') }
-            .toSet()
-
-        iconDir.listFiles()?.filter { it.isFile }?.forEach { file ->
-            if (file.name !in referencedNames) {
-                try { file.delete() } catch (_: Exception) { }
-            }
-        }
+        val removed = (ButtonLayoutEditor.iconFiles(editor.saved) + editor.importedIcons) -
+            ButtonLayoutEditor.iconFiles(config)
+        editor.saved = config
+        editor.importedIcons.clear()
+        updateSaveButtonState()
+        val dir = getExternalFilesDir(null)?.let { File(it, ButtonIconFile.DIR) } ?: return
+        removed.forEach { name -> runCatching { File(dir, name).takeIf { it.isFile }?.delete() } }
     }
 
     private fun updateSaveButtonState() {
-        saveMenuItem?.isEnabled = items != originalItems
+        saveMenuItem?.isEnabled = grid.snapshot() != editor.saved
     }
 
-    private val VIEW_TYPE_BUTTON_ITEM = 1
-    private val VIEW_TYPE_ADD_BUTTON_ITEM = 2
-    private val VIEW_TYPE_ADD_PLACEHOLDER = 3
+    private inner class CombinedAdapter : RecyclerView.Adapter<ButtonViewHolder>() {
+        override fun getItemCount() = grid.size
 
-    private inner class CombinedAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            ButtonViewHolder(ButtonEntryUi(parent.context))
 
-        override fun getItemViewType(position: Int): Int {
-            return when (items[position]) {
-                is ListItem.ButtonItem -> VIEW_TYPE_BUTTON_ITEM
-                is ListItem.AddButtonItem -> VIEW_TYPE_ADD_BUTTON_ITEM
-                is ListItem.AddButtonPlaceholder, is ListItem.StatusAreaAddButtonPlaceholder -> VIEW_TYPE_ADD_PLACEHOLDER
-            }
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            return when (viewType) {
-                VIEW_TYPE_BUTTON_ITEM -> createButtonViewHolder(parent)
-                VIEW_TYPE_ADD_BUTTON_ITEM -> createAddButtonViewHolder(parent)
-                VIEW_TYPE_ADD_PLACEHOLDER -> createAddPlaceholderViewHolder(parent)
-                else -> throw IllegalArgumentException("Unknown view type: $viewType")
-            }
-        }
-
-        private fun createAddPlaceholderViewHolder(parent: ViewGroup): AddPlaceholderViewHolder {
-            val buttonEntryUi = ButtonEntryUi(this@ButtonsCustomizerActivity, theme, "", 0)
-            return AddPlaceholderViewHolder(buttonEntryUi)
-        }
-
-        private fun createButtonViewHolder(parent: ViewGroup): ButtonViewHolder {
-            val buttonEntryUi = ButtonEntryUi(this@ButtonsCustomizerActivity, theme, "", 0)
-            return ButtonViewHolder(buttonEntryUi)
-        }
-
-        private fun createAddButtonViewHolder(parent: ViewGroup): AddButtonViewHolder {
-            val buttonEntryUi = ButtonEntryUi(this@ButtonsCustomizerActivity, theme, "", 0)
-            return AddButtonViewHolder(buttonEntryUi)
-        }
-
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            // Reset any drag visual feedback that may have been applied
-            holder.itemView.alpha = 1.0f
-            holder.itemView.translationZ = 0f
-            holder.itemView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            
-            val item = items[position]
-            when (holder) {
-                is AddPlaceholderViewHolder -> {
-                    val isKawaiiBar = item is ListItem.AddButtonPlaceholder
-                    // Use empty label, "+" as circle text
-                    holder.ui.setButton("", 0, "+")
-                    holder.ui.root.setOnClickListener {
-                        // Show add button dialog
-                        val currentIds = items.filterIsInstance<ListItem.ButtonItem>().map { it.button.id }.toSet()
-                        val availableIds = availableButtons.filter { button ->
-                            button.id !in currentIds
-                        }.map { it.id }
-                        
-                        // Show a popup menu with available buttons
-                        val popup = android.widget.PopupMenu(this@ButtonsCustomizerActivity, holder.ui.root)
-                        availableIds.forEach { id ->
-                            val buttonDef = availableButtons.find { it.id == id }
-                            popup.menu.add(buttonDef?.let { getString(it.labelRes) } ?: id)
-                        }
-                        val customLabel = getString(R.string.edit_button_new_custom)
-                        popup.menu.add(customLabel)
-                        popup.setOnMenuItemClickListener { menuItem ->
-                            if (menuItem.title == customLabel) {
-                                val customId = generateCustomButtonId()
-                                val targetSection = if (isKawaiiBar) Section.KawaiiBar else Section.StatusArea
-                                val newButton = ConfigurableButton(
-                                    id = customId,
-                                    text = null,
-                                    macroSteps = listOf(MacroStep.Text(""))
-                                )
-                                items.add(position, ListItem.ButtonItem(newButton, targetSection))
-                                adapter?.notifyItemInserted(position)
-                                updateAddButtonsSection()
-                                adapter?.notifyDataSetChanged()
-                                updateSaveButtonState()
-                                // Open editor immediately so user can configure
-                                recyclerView.post {
-                                    openButtonEditor(newButton, position, targetSection)
-                                }
-                            } else {
-                                val buttonDef = availableButtons.find { getString(it.labelRes) == menuItem.title }
-                                if (buttonDef != null) {
-                                    val targetSection = if (isKawaiiBar) Section.KawaiiBar else Section.StatusArea
-                                    val newButton = ConfigurableButton(
-                                        id = buttonDef.id,
-                                        icon = null,
-                                        label = null,
-                                    )
-                                    items.add(position, ListItem.ButtonItem(newButton, targetSection))
-                                    adapter?.notifyItemInserted(position)
-                                    updateAddButtonsSection()
-                                    adapter?.notifyDataSetChanged()
-                                    updateSaveButtonState()
-                                }
-                            }
-                            true
-                        }
-                        popup.show()
-                    }
+        override fun onBindViewHolder(holder: ButtonViewHolder, position: Int) {
+            val ui = holder.ui
+            val item = grid[position]
+            if (item is ButtonGrid.Add) {
+                ui.setButton(addLabel(item), 0, "+", add = true)
+            } else {
+                val button = requireNotNull(grid.buttonAt(position))
+                val icon = button.icon
+                val text = button.text?.takeIf { it.isNotEmpty() }
+                val fileIcon = text == null && ButtonIconFile.isFileIcon(icon)
+                val drawable = if (fileIcon) ButtonIconFile.loadDrawable(requireNotNull(icon)) else null
+                val defaultIcon = when (button.id) {
+                    "toolbar_toggle" -> R.drawable.ic_baseline_expand_more_24
+                    "hide_keyboard" -> R.drawable.ic_baseline_arrow_drop_down_24
+                    else -> ButtonAction.fromId(button.id)?.defaultIcon ?: 0
                 }
-                is ButtonViewHolder -> {
-                    val buttonItem = item as ListItem.ButtonItem
-                    val b = buttonItem.button
-                    val buttonDef = availableButtons.find { it.id == b.id }
-                    val label = when {
-                        buttonItem.section == Section.SystemBar -> when (b.id) {
-                            "toolbar_toggle" -> getString(R.string.expand_toolbar)
-                            "hide_keyboard" -> getString(R.string.hide_keyboard)
-                            else -> b.id
-                        }
-                        else -> b.label ?: buttonDef?.let { getString(it.labelRes) } ?: b.id
-                    }
-                    val displayIconRes = when {
-                        !b.text.isNullOrEmpty() -> 0
-                        b.icon != null && b.icon.startsWith("file:") -> 0
-                        b.icon != null -> {
-                            val resId = resources.getIdentifier(b.icon, "drawable", packageName)
-                            if (resId != 0) resId else (buttonDef?.iconRes ?: when (b.id) {
-                                "toolbar_toggle" -> R.drawable.ic_baseline_expand_more_24
-                                "hide_keyboard" -> R.drawable.ic_baseline_arrow_drop_down_24
-                                else -> 0
-                            })
-                        }
-                        else -> (buttonDef?.iconRes ?: when (b.id) {
-                            "toolbar_toggle" -> R.drawable.ic_baseline_expand_more_24
-                            "hide_keyboard" -> R.drawable.ic_baseline_arrow_drop_down_24
-                            else -> 0
-                        })
-                    }
-                    val drawable = if (b.icon != null && b.icon.startsWith("file:")) {
-                        ButtonIconFile.loadDrawable(b.icon)
-                    } else null
-                    val tintCustomDrawable = ButtonIconFile.shouldTintIcon(b.icon)
-                    val previewText = when {
-                        !b.text.isNullOrEmpty() -> b.text
-                        b.icon != null && b.icon.startsWith("file:") && drawable == null ->
-                            b.icon.removePrefix("file:").substringAfterLast('/').substringBeforeLast('.').take(6)
-                        else -> null
-                    }
-
-                    holder.ui.setButton(label, displayIconRes, previewText, drawable, tintCustomDrawable)
-                    holder.ui.root.setOnClickListener {
-                        openButtonEditor(buttonItem.button, position, buttonItem.section)
-                    }
-                    holder.ui.root.setOnLongClickListener(null)
+                val res = when {
+                    text != null -> 0
+                    icon == null || fileIcon -> defaultIcon
+                    else -> resources.getIdentifier(icon, "drawable", packageName).takeIf { it != 0 } ?: defaultIcon
                 }
-                is AddButtonViewHolder -> {
-                    val addItem = item as ListItem.AddButtonItem
-                    holder.ui.setButton(getString(addItem.buttonDef.labelRes), addItem.buttonDef.iconRes)
-                    holder.ui.root.setOnClickListener {
-                        openAddButtonDialog(addItem.buttonDef)
+                ui.setButton(label(button), res, text, drawable, ButtonIconFile.shouldTintIcon(icon))
+            }
+            ui.root.setOnClickListener {
+                // notifyItemMoved does not rebind the views whose positions changed.
+                val index = holder.bindingAdapterPosition
+                when (val current = grid[index]) {
+                    is ButtonGrid.Add -> showAddMenu(it, current)
+                    is ButtonGrid.Button -> if (index >= grid.availableStart) {
+                        chooseSection(index, current.value)
+                    } else {
+                        openButtonEditor(current.value, index)
                     }
+                    null -> Unit
                 }
             }
         }
-
-        override fun getItemCount(): Int = items.size
     }
 
-    private class AddPlaceholderViewHolder(val ui: ButtonEntryUi) : RecyclerView.ViewHolder(ui.root)
     private class ButtonViewHolder(val ui: ButtonEntryUi) : RecyclerView.ViewHolder(ui.root)
-    private class AddButtonViewHolder(val ui: ButtonEntryUi) : RecyclerView.ViewHolder(ui.root)
 }
 
-/**
- * UI for a button entry in the buttons customizer, similar to StatusAreaEntryUi.
- */
-class ButtonEntryUi(
-    override val ctx: android.content.Context,
-    private val theme: Theme,
-    private var label: String,
-    private var iconRes: Int,
-    private var circleText: String? = null,
-    private var customDrawable: android.graphics.drawable.Drawable? = null,
-    private var tintCustomDrawable: Boolean = true
-) : Ui {
+private class ButtonEntryUi(override val ctx: android.content.Context) : Ui {
+    private var label = ""
+    private var iconRes = 0
+    private var circleText: String? = null
+    private var customDrawable: android.graphics.drawable.Drawable? = null
+    private var tintCustomDrawable = true
 
     private val bkgDrawable = ShapeDrawable(OvalShape())
 
@@ -1180,7 +708,7 @@ class ButtonEntryUi(
 
         android.widget.FrameLayout(ctx).apply {
             addView(content, android.view.ViewGroup.LayoutParams(matchParent, matchParent))
-            layoutParams = android.view.ViewGroup.LayoutParams(ctx.dp(80), ctx.dp(96))
+            layoutParams = RecyclerView.LayoutParams(matchParent, ctx.dp(88))
         }
     }
 
@@ -1194,7 +722,8 @@ class ButtonEntryUi(
         newIconRes: Int,
         newCircleText: String? = null,
         newDrawable: android.graphics.drawable.Drawable? = null,
-        shouldTintCustomDrawable: Boolean = true
+        shouldTintCustomDrawable: Boolean = true,
+        add: Boolean = false
     ) {
         label = newLabel
         iconRes = newIconRes
@@ -1203,16 +732,19 @@ class ButtonEntryUi(
         tintCustomDrawable = shouldTintCustomDrawable
         labelView.text = label
         labelView.visibility = if (label.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
-        updateColors()
+        updateColors(add)
         updateIcon()
     }
 
-    private fun updateColors() {
-        // Use system theme colors for better visibility in light/dark mode
+    private fun updateColors(add: Boolean = false) {
         val contentColor = ctx.settingsColor(android.R.attr.textColorPrimary)
-        val bgColor = ctx.settingsColor(android.R.attr.colorPrimary)
+        val bgColor = ctx.settingsColor(
+            if (add) com.google.android.material.R.attr.colorPrimaryContainer
+            else com.google.android.material.R.attr.colorSurfaceContainerHigh
+        )
 
         bkgDrawable.paint.color = bgColor
+        bkgDrawable.invalidateSelf()
         labelView.setTextColor(contentColor)
         textIcon.setTextColor(contentColor)
     }

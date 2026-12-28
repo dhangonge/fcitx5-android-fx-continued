@@ -22,10 +22,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import kotlinx.serialization.encodeToString
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
@@ -33,10 +34,9 @@ import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
+import org.fcitx.fcitx5.android.input.config.ButtonLayoutEditor
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
-import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import splitties.dimensions.dp
@@ -45,8 +45,6 @@ import splitties.views.dsl.core.add
 import splitties.views.dsl.core.frameLayout
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
-
-private val prettyJson = kotlinx.serialization.json.Json { prettyPrint = true }
 
 private const val DRAG_FEEDBACK_DURATION_MS = 240L
 private const val DRAG_END_DURATION_MS = 280L
@@ -69,8 +67,7 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
     private val topButtons = mutableListOf<ConfigurableButton>()
     private val bottomButtons = mutableListOf<ConfigurableButton>()
     private val availableButtons = mutableListOf<ConfigurableButton>()
-    private var originalTop = listOf<ConfigurableButton>()
-    private var originalBottom = listOf<ConfigurableButton>()
+    private var original = ButtonsLayoutConfig.default()
     private var dragInProgress = false
     private var indicatorSection: Section? = null
     private var indicatorIndex: Int = -1
@@ -130,13 +127,12 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
     }
 
     private fun applySystemButtonConfigToCollapse() {
-        val config = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value
-        val toolbarConfig = config?.toolbarToggleButton
+        val toolbarConfig = original.toolbarToggleButton
         val fromConfig = applyConfiguredCollapseButton(toolbarConfig)
         if (!fromConfig) {
             applyIconThemeToCollapseButton()
         }
-        val label = toolbarConfig?.label
+        val label = toolbarConfig.label
         if (!label.isNullOrEmpty()) {
             collapseButton.contentDescription = label
         }
@@ -296,6 +292,10 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val ui = holder.itemView as StatusButtonUi
             val theme = outer.currentTheme
+            ui.animate().cancel()
+            ui.alpha = 1f
+            ui.scaleX = 1f
+            ui.scaleY = 1f
             if (position < list.size) {
                 val button = list[position]
                 val action = ButtonAction.fromId(button.id)
@@ -349,49 +349,14 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
                         else -> false
                     }
                 } ?: false else false
-                if (themed) {
-                    // Icon theme is used when no configured icon/text is valid.
-                } else if (!configured && button.icon != null) {
-                    if (button.icon.startsWith("file:")) {
-                        val drawable = outer.loadFileIcon(button.icon)
-                        if (drawable != null) {
-                            val tintWithTheme = ButtonIconFile.shouldTintIcon(button.icon)
-                            ui.bindDrawable(drawable, tintWithTheme, label, disabled = false, theme = theme)
-                        } else {
-                            val iconRes = action?.defaultIcon ?: R.drawable.ic_baseline_more_horiz_24
-                            ui.bind(iconRes, label, disabled = false, theme = theme)
-                        }
-                    } else {
-                        val resId = holder.itemView.context.resources.getIdentifier(button.icon, "drawable", holder.itemView.context.packageName)
-                        if (resId != 0) {
-                            ui.bind(resId, label, disabled = false, theme = theme)
-                        } else {
-                            val iconRes = action?.defaultIcon ?: R.drawable.ic_baseline_more_horiz_24
-                            ui.bind(iconRes, label, disabled = false, theme = theme)
-                        }
-                    }
-                } else {
+                if (!configured && !themed) {
                     val iconRes = action?.defaultIcon ?: R.drawable.ic_baseline_more_horiz_24
                     ui.bind(iconRes, label, disabled = false, theme = theme)
                 }
                 ui.setOnLongClickListener {
                     val pos = holder.bindingAdapterPosition
                     if (pos == RecyclerView.NO_POSITION) return@setOnLongClickListener false
-                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    it.animate()
-                        .alpha(0.72f)
-                        .scaleX(0.97f)
-                        .scaleY(0.97f)
-                        .setDuration(DRAG_FEEDBACK_DURATION_MS)
-                        .setInterpolator(feedbackInterpolator)
-                        .start()
-                    val payload = DragPayload(section, pos, it)
-                    it.startDragAndDrop(
-                        ClipData.newPlainText("button", section.name.lowercase()),
-                        View.DragShadowBuilder(it),
-                        payload,
-                        0
-                    )
+                    outer.startButtonDrag(it, section, pos)
                 }
             } else {
                 val action = ButtonAction.fromId("input_method_options")
@@ -468,21 +433,24 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
     }
 
     private fun setupTopButtonDrag(view: View, index: Int) {
-        view.setOnLongClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            it.animate()
+        view.setOnLongClickListener { startButtonDrag(it, Section.Top, index) }
+    }
+
+    private fun startButtonDrag(view: View, section: Section, index: Int): Boolean {
+        val payload = DragPayload(section, index, view)
+        @Suppress("DEPRECATION")
+        val started = ViewCompat.startDragAndDrop(
+            view, ClipData.newPlainText("button", section.name), View.DragShadowBuilder(view), payload, 0
+        )
+        if (started) {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            view.animate()
                 .alpha(0.72f).scaleX(0.97f).scaleY(0.97f)
                 .setDuration(DRAG_FEEDBACK_DURATION_MS)
                 .setInterpolator(feedbackInterpolator)
                 .start()
-            val payload = DragPayload(Section.Top, index, it)
-            it.startDragAndDrop(
-                ClipData.newPlainText("button", "top"),
-                View.DragShadowBuilder(it),
-                payload,
-                0
-            )
         }
+        return started
     }
 
     private fun loadFileIcon(path: String): Drawable? {
@@ -537,22 +505,7 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
                     } else false
                 }
             } else false
-            if (!configured && applyIconThemeToTopButton(this, button.id)) {
-                // Icon theme is used when no configured icon/text is valid.
-            } else if (!configured && button.icon != null) {
-                if (button.icon.startsWith("file:")) {
-                    val drawable = loadFileIcon(button.icon)
-                    if (drawable != null) {
-                        val tintWithTheme = ButtonIconFile.shouldTintIcon(button.icon)
-                        setIconFromDrawable(drawable, tintWithTheme = tintWithTheme)
-                    }
-                } else {
-                    val resId = context.resources.getIdentifier(button.icon, "drawable", context.packageName)
-                    if (resId != 0) {
-                        setIcon(resId)
-                    }
-                }
-            }
+            if (!configured) applyIconThemeToTopButton(this, button.id)
         }
     }
 
@@ -660,19 +613,9 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
             Section.Bottom -> bottomButtons
             Section.Available -> availableButtons
         }
-        if (sourceIndex !in sourceList.indices) return false
-
-        if (sourceList === targetList && sourceIndex == targetIndexRaw.coerceIn(0, targetList.size)) {
-            return false
-        }
-
+        val targetIndex = ButtonLayoutEditor.insertionIndex(sourceList, sourceIndex, targetList, targetIndexRaw)
+            ?: return false
         val moving = sourceList.removeAt(sourceIndex)
-        var targetIndex = targetIndexRaw.coerceIn(0, targetList.size)
-        if (sourceList === targetList && sourceIndex < targetIndex) targetIndex -= 1
-        if (sourceList === targetList && sourceIndex == targetIndex) {
-            sourceList.add(sourceIndex, moving)
-            return false
-        }
         targetList.add(targetIndex, moving)
         payload.section = targetSection
         payload.index = targetIndex
@@ -862,49 +805,28 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
     }
 
     private fun loadState() {
-        val config = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value
-            ?: ButtonsLayoutConfig.default()
-        val reservedIds = setOf("more", "input_method_options")
-        val configurableIds = ButtonAction.allConfigurableActions
-            .map { it.id }
-            .filterNot { it in reservedIds }
-            .toSet()
-        val seen = mutableSetOf<String>()
+        original = ButtonLayoutEditor.load()
         topButtons.clear()
-        config.kawaiiBarButtons.forEach { button ->
-            if ((button.id in configurableIds || button.macroSteps != null) && seen.add(button.id)) topButtons.add(button)
-        }
+        topButtons.addAll(original.kawaiiBarButtons)
         bottomButtons.clear()
-        config.statusAreaButtons.forEach { button ->
-            if (button.id != "input_method_options" && (button.id in configurableIds || button.macroSteps != null) && seen.add(button.id)) {
-                bottomButtons.add(button)
-            }
-        }
+        bottomButtons.addAll(original.statusAreaButtons)
         availableButtons.clear()
-        ButtonAction.allConfigurableActions
-            .filterNot { it.id in reservedIds }
-            .forEach { action ->
-            if (action.id !in seen) availableButtons.add(ConfigurableButton(action.id))
-        }
-        originalTop = topButtons.toList()
-        originalBottom = bottomButtons.toList()
+        availableButtons.addAll(original.availableButtons)
     }
 
     private fun saveConfig() {
-        val file = ConfigProviders.provider.buttonsLayoutConfigFile() ?: return
-        runCatching {
-            file.parentFile?.mkdirs()
-            // Read existing config to preserve toolbarToggleButton and hideKeyboardButton
-            val existing = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value
-            val config = ButtonsLayoutConfig(
-                kawaiiBarButtons = topButtons.toList(),
-                statusAreaButtons = bottomButtons.toList(),
-                toolbarToggleButton = existing?.toolbarToggleButton ?: ConfigurableButton("toolbar_toggle"),
-                hideKeyboardButton = existing?.hideKeyboardButton ?: ConfigurableButton("hide_keyboard")
-            )
-            file.writeText(prettyJson.encodeToString(config) + "\n")
-        }.onFailure {
-            Toast.makeText(context, "${context.getString(R.string.save_failed)}: ${it.message}", Toast.LENGTH_SHORT).show()
+        val config = original.copy(
+            kawaiiBarButtons = topButtons.toList(),
+            statusAreaButtons = bottomButtons.toList(),
+            availableButtons = availableButtons.toList()
+        )
+        if (config == original) return
+        try {
+            ButtonLayoutEditor.save(config)
+            original = config
+            Toast.makeText(context, R.string.saved, Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "${context.getString(R.string.save_failed)}: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1044,9 +966,6 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
         topScroller.setOnDragListener(null)
         bottomList.setOnDragListener(null)
         availableList.setOnDragListener(null)
-        if (topButtons != originalTop || bottomButtons != originalBottom) {
-            saveConfig()
-            Toast.makeText(context, R.string.saved, Toast.LENGTH_SHORT).show()
-        }
+        saveConfig()
     }
 }

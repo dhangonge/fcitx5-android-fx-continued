@@ -356,10 +356,10 @@
     <string name="edit_fontset">字体设定</string>
     <string name="edit_popup_preset">弹出字符设定</string>
     <string name="edit_buttons">编辑按钮</string>
-    <string name="edit_buttons_summary">自定义 Kawaii Bar 和 Status Area 中的按钮</string>
-    <string name="buttons_customizer_hint">拖动按钮重新排序或在 Kawaii Bar（顶行）和 Status Area（菜单）之间移动。长按开始拖动。</string>
-    <string name="kawaii_bar_section">Kawaii Bar（顶行）</string>
-    <string name="status_area_section">Status Area（菜单）</string>
+    <string name="edit_buttons_summary">自定义工具栏和菜单中的按钮</string>
+    <string name="buttons_customizer_hint">长按拖动按钮。第二个加号后面是备用按钮，点按或拖动即可放回。</string>
+    <string name="kawaii_bar_section">工具栏</string>
+    <string name="status_area_section">菜单</string>
     <string name="language_switch">语言切换</string>
     <string name="all_buttons_added">所有可用按钮已添加</string>
     <string name="add_button_to_section_title">添加到区域</string>
