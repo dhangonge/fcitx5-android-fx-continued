@@ -98,7 +98,12 @@ class ThemeSerializationTest {
             }
         """.trimIndent()
         val (decoded, migrated) = raw.toCustomTheme()
-        Assert.assertEquals("Migration shouldn't happen", false, migrated)
-        Assert.assertEquals("Round trip", decoded, decoded.toJson().toCustomTheme().first)
+        Assert.assertTrue("Version 2.1 adds candidate colors", migrated)
+        Assert.assertEquals(decoded.keyTextColor, decoded.candidateTextColor)
+        Assert.assertEquals(decoded.keyTextColor, decoded.candidateLabelColor)
+        Assert.assertEquals(decoded.altKeyTextColor, decoded.candidateCommentColor)
+        val (roundTrip, migratedAgain) = decoded.toJson().toCustomTheme()
+        Assert.assertEquals(decoded, roundTrip)
+        Assert.assertFalse(migratedAgain)
     }
 }
