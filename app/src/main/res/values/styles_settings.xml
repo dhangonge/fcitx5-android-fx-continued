@@ -16,8 +16,9 @@
         <item name="android:background">?attr/colorSurface</item>
         <item name="android:elevation">0dp</item>
         <item name="android:stateListAnimator">@null</item>
-        <item name="liftOnScroll">true</item>
-        <item name="liftOnScrollColor">?attr/colorSurfaceContainer</item>
+        <!-- A collapsing title can still trigger the inherited lift color with liftOnScroll off. -->
+        <item name="liftOnScroll">false</item>
+        <item name="liftOnScrollColor">@null</item>
     </style>
 
     <style name="Widget.FcitxSettings.Toolbar" parent="Widget.Material3Expressive.Toolbar">

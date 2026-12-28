@@ -116,7 +116,7 @@ class ThemeFragment : Fragment() {
                 bottomOfParent()
             })
         }
-        settingsPage(content, liftOnScroll = false)
+        settingsPage(content)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

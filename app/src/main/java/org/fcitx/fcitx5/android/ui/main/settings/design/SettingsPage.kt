@@ -27,8 +27,7 @@ internal val Fragment.settingsToolbar: MaterialToolbar
 /** Keep the app bar and list in one opaque transition group, including on back navigation. */
 internal fun Fragment.settingsPage(
     content: View,
-    title: CharSequence? = null,
-    liftOnScroll: Boolean = true
+    title: CharSequence? = null
 ): View {
     val activity = requireActivity() as MainActivity
     val root = if (this is MainFragment) {
@@ -38,7 +37,6 @@ internal fun Fragment.settingsPage(
     } else {
         val page = FragmentSettingsPageBinding.inflate(layoutInflater)
         page.toolbar.title = title ?: findNavController().currentDestination?.label
-        page.appBar.isLiftOnScroll = liftOnScroll
         page.root
     }
     root.findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener {

@@ -59,7 +59,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginBottom="12dp"
-                android:hint="@string/settings_search_hint" />
+                android:hint="@string/settings_search_hint"
+                app:liftOnScroll="false" />
         </FrameLayout>
 
     </com.google.android.material.appbar.AppBarLayout>
