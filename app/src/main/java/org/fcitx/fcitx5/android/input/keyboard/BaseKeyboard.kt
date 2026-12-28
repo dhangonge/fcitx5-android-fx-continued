@@ -2094,7 +2094,7 @@ abstract class BaseKeyboard(
             is MacroAction -> {
                 // Android keys and edit steps bypass the common listener and target the host directly.
                 if (getService()?.inputView?.handleClipboardSearchKeyAction(action) == true) return
-                executeMacro(preprocessMacroAction(action, source))
+                executeMacro(action, source)
             }
             else -> keyActionListener?.onKeyAction(action, source)
         }
@@ -2128,14 +2128,18 @@ abstract class BaseKeyboard(
         )
     }
 
-    private fun executeMacro(macroAction: MacroAction) {
+    protected open fun virtualMacroLetter(action: MacroAction): Char? = null
+
+    private fun executeMacro(action: MacroAction, source: KeyActionListener.Source) {
         val scope = findViewTreeLifecycleOwner()?.lifecycleScope ?: return
         val listener = keyActionListener
+        val letter = if (source == KeyActionListener.Source.Keyboard) virtualMacroLetter(action) else null
+        val macroAction = if (letter == null) preprocessMacroAction(action, source) else action
         Timber.v("executeMacro: steps=%d", macroAction.steps.size)
         macroRunner.start(
             scope = scope,
             action = macroAction,
-            consumesOneShot = macroAction.hasOneShotLayerConsumingStep(),
+            consumesOneShot = letter == null && macroAction.hasOneShotLayerConsumingStep(),
             onConsumed = {
                 listener?.onKeyAction(
                     KeyAction.MacroConsumedAction,
@@ -2143,6 +2147,11 @@ abstract class BaseKeyboard(
                 )
             },
         ) { step, keys ->
+            if (letter != null) {
+                // The ordinary letter path handles Shift and consumes the one-shot layer itself.
+                onAction(KeyAction.FcitxKeyAction(letter.toString()), source)
+                return@start
+            }
             when (step) {
                 is MacroStep.Down -> {
                     step.keys.forEach { key ->

@@ -1267,6 +1267,9 @@ class TextKeyboard private constructor(
         super.onAction(transformed, source)
     }
 
+    override fun virtualMacroLetter(action: MacroAction) =
+        action.virtualEnglishLetter(layoutState.ime?.uniqueName)
+
     override fun preprocessMacroAction(
         action: MacroAction,
         source: KeyActionListener.Source

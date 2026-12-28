@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import android.view.KeyEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -18,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,6 +30,37 @@ class MacroRunnerTest {
     @get:Rule val timeout = Timeout.seconds(5)
 
     private val key = KeyRef.Fcitx("Ctrl_L")
+
+    @Test
+    fun englishSingleLetterTapsUseVirtualKeysForWordHints() {
+        for (letter in "MORNINGDATAZ") {
+            val android = KeyRef.Android(KeyEvent.KEYCODE_A + (letter - 'A'))
+            for (ref in listOf(KeyRef.Fcitx(letter.toString()), android)) {
+                val tap = MacroAction(listOf(MacroStep.Tap(listOf(ref))))
+                assertEquals(letter, tap.virtualEnglishLetter("keyboard-us"))
+                assertNull(tap.virtualEnglishLetter("rime"))
+                assertNull(tap.virtualEnglishLetter("pinyin"))
+                assertNull(tap.virtualEnglishLetter(null))
+            }
+        }
+    }
+
+    @Test
+    fun shortcutsAndCompositeMacrosRetainPhysicalKeySemantics() {
+        val letter = KeyRef.Fcitx("a")
+        val tap = MacroStep.Tap(listOf(letter))
+        assertEquals('a', MacroAction(listOf(tap)).virtualEnglishLetter("keyboard-us"))
+        listOf(
+            listOf(tap, tap),
+            listOf(MacroStep.Down(listOf(key)), tap, MacroStep.Up(listOf(key))),
+            listOf(MacroStep.Shortcut(listOf(key), letter)),
+            listOf(MacroStep.Tap(listOf(letter, letter))),
+            listOf(MacroStep.Tap(listOf(KeyRef.Android(KeyEvent.KEYCODE_0)))),
+            listOf(MacroStep.Tap(listOf(KeyRef.Fcitx("Shift_L")))),
+            listOf(MacroStep.Tap(listOf(KeyRef.Fcitx("ß")))),
+            listOf(MacroStep.Text("a"))
+        ).forEach { assertNull(MacroAction(it).virtualEnglishLetter("keyboard-us")) }
+    }
 
     // Advance only at explicit boundaries so a replacement can be cancelled before entry.
     private class QueuedDispatcher : CoroutineDispatcher() {

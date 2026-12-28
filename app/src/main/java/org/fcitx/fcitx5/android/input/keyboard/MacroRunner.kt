@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import android.view.KeyEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -113,5 +114,19 @@ internal fun MacroAction.hasOneShotLayerConsumingStep(): Boolean = steps.any { s
         is MacroStep.AppAction -> step.id.isNotBlank()
         is MacroStep.Shortcut -> true
         is MacroStep.LayerSwitch -> false
+    }
+}
+
+// The English engine can disable word hints for physical events. A single letter on
+// a custom keyboard should act like AlphabetKey, while shortcuts and Rime need raw events.
+internal fun MacroAction.virtualEnglishLetter(ime: String?): Char? {
+    if (ime != "keyboard-us") return null
+    val tap = steps.singleOrNull() as? MacroStep.Tap ?: return null
+    return when (val key = tap.keys.singleOrNull()) {
+        is KeyRef.Fcitx -> key.code.singleOrNull()?.takeIf { it in 'a'..'z' || it in 'A'..'Z' }
+        is KeyRef.Android -> if (key.code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) {
+            'A' + (key.code - KeyEvent.KEYCODE_A)
+        } else null
+        null -> null
     }
 }
