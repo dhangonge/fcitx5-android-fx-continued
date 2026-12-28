@@ -8,6 +8,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:id="@+id/settings_home_root"
     android:background="?attr/colorSurface"
     android:transitionGroup="true"
     tools:context=".ui.main.MainFragment">

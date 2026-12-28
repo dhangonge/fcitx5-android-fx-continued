@@ -69,8 +69,10 @@ class SettingsSearchIndex(val entries: List<SettingsSearchEntry>) {
                 "developer" to R.string.settings_search_alias_developer
             ).mapValues { (_, resource) -> text(resource).split('|').filter(String::isNotBlank) }
             fun path(section: String): String {
-                val home = SettingsCatalog.home.firstOrNull { it.id == section || section == "window" && it.id == "candidates" }
-                val group = home?.group ?: "system"
+                if (section == "window") {
+                    return "${path("candidates")} › ${text(SettingsCatalog.sectionTitle(section))}"
+                }
+                val group = SettingsCatalog.home.firstOrNull { it.id == section }?.group ?: "system"
                 return "${text(SettingsCatalog.groupTitles.getValue(group))} › ${text(SettingsCatalog.sectionTitle(section))}"
             }
             val documents = buildList {

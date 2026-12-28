@@ -225,11 +225,11 @@ sealed class SettingsRoute : Parcelable {
 
             fragment<GlobalConfigFragment, GlobalConfig>()
             fragment<InputMethodListFragment, InputMethodList> {
-                label = ctx.getString(R.string.input_methods)
+                label = ctx.getString(R.string.settings_entry_input)
             }
             fragment<InputMethodConfigFragment, InputMethodConfig>()
             fragment<AddonListFragment, AddonList> {
-                label = ctx.getString(R.string.addons)
+                label = ctx.getString(R.string.settings_entry_addons)
             }
             fragment<AddonConfigFragment, AddonConfig>()
 
@@ -240,23 +240,23 @@ sealed class SettingsRoute : Parcelable {
                 label = ctx.getString(R.string.settings_entry_backup)
             }
             fragment<ThemeFragment, Theme> {
-                label = ctx.getString(R.string.theme)
+                label = ctx.getString(R.string.settings_entry_theme)
             }
             fragment<KeyboardSettingsFragment, VirtualKeyboard> {
                 label = ctx.getString(R.string.virtual_keyboard)
             }
             fragment<KeyboardGroupFragment, KeyboardGroup>()
             fragment<CandidatesSettingsFragment, CandidatesWindow> {
-                label = ctx.getString(R.string.candidates_window)
+                label = ctx.getString(R.string.settings_entry_candidates)
             }
             fragment<ClipboardSettingsFragment, Clipboard> {
-                label = ctx.getString(R.string.clipboard)
+                label = ctx.getString(R.string.settings_entry_clipboard)
             }
             fragment<SymbolSettingsFragment, Symbol> {
-                label = ctx.getString(R.string.emoji_and_symbols)
+                label = ctx.getString(R.string.settings_entry_symbols)
             }
             fragment<PluginFragment, Plugin> {
-                label = ctx.getString(R.string.plugins)
+                label = ctx.getString(R.string.settings_entry_plugins)
             }
             fragment<AdvancedSettingsFragment, Advanced> {
                 label = ctx.getString(R.string.advanced)
@@ -268,7 +268,7 @@ sealed class SettingsRoute : Parcelable {
                 label = ctx.getString(R.string.license)
             }
             fragment<AboutFragment, About> {
-                label = ctx.getString(R.string.about)
+                label = ctx.getString(R.string.settings_entry_about)
             }
 
             /* ========== External ========== */

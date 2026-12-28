@@ -156,7 +156,6 @@ class PluginFragment : PaddingPreferenceFragment() {
             if (loaded.isEmpty() && failed.isEmpty()) {
                 // use PreferenceCategory to show a divider below the "reload" preference
                 addCategory(R.string.no_plugins) {
-                    isIconSpaceReserved = false
                     @SuppressLint("PrivateResource")
                     // we can't hide PreferenceCategory's title,
                     // but we can make it looks like a normal preference
@@ -166,7 +165,6 @@ class PluginFragment : PaddingPreferenceFragment() {
             }
             if (loaded.isNotEmpty()) {
                 addCategory(R.string.plugins_loaded) {
-                    isIconSpaceReserved = false
                     loaded.forEach {
                         addPreference(it.name, "${it.versionName}\n${it.description}") {
                             startPluginAboutActivity(it.packageName)
@@ -176,7 +174,6 @@ class PluginFragment : PaddingPreferenceFragment() {
             }
             if (failed.isNotEmpty()) {
                 addCategory(R.string.plugins_failed) {
-                    isIconSpaceReserved = false
                     failed.forEach { (packageName, reason) ->
                         val summary = when (reason) {
                             PluginLoadFailed.InvalidClipboardRules -> getString(R.string.invalid_clipboard_rules)

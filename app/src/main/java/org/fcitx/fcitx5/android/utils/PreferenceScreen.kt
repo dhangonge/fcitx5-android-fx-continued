@@ -18,6 +18,7 @@ import splitties.resources.styledColor
 
 fun PreferenceScreen.addCategory(title: String, block: PreferenceCategory.() -> Unit) {
     val category = PreferenceCategory(context).apply {
+        isIconSpaceReserved = false
         setTitle(title)
     }
     addPreference(category)

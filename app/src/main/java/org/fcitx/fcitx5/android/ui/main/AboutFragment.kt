@@ -50,7 +50,6 @@ class AboutFragment : PaddingPreferenceFragment() {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.licenseUrl)))
             }
             addCategory(R.string.version) {
-                isIconSpaceReserved = false
                 currentVersionPreference = Preference(requireContext()).apply {
                     key = "about_current_version"
                     isPersistent = false

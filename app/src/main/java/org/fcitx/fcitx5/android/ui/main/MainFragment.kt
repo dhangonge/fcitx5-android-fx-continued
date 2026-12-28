@@ -58,7 +58,6 @@ class MainFragment : PaddingPreferenceFragment() {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
             SettingsCatalog.groupTitles.forEach { (group, title) ->
                 addCategory(title) {
-                    isIconSpaceReserved = false
                     SettingsCatalog.home.filter { it.group == group }.forEach { entry ->
                         addPreference(androidx.preference.Preference(context).apply {
                             key = "home_${entry.id}"

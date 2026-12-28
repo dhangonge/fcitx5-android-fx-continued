@@ -93,6 +93,16 @@ class SettingsSearchIndexTest {
         }
     }
 
+    @Test fun independentWindowResultsIncludeTheirParentPage() {
+        listOf("values", "values-zh-rCN", "values-zh-rTW").forEach { locale ->
+            val entries = localizedIndex(locale).entries
+            val page = entries.single { it.id == "home_candidates" }
+            val window = entries.single { it.focusKey == "show_candidates_window" }
+            assertEquals(page.target, window.target)
+            assertTrue(window.breadcrumb.startsWith("${page.breadcrumb} › "))
+        }
+    }
+
     @Test fun numberRowSearchOpensTheToolbarAndFocusesTheSwitch() {
         mapOf(
             "values" to "Always show a number row",
