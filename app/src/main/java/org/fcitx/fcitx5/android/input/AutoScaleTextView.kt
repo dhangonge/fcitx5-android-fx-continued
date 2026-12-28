@@ -23,6 +23,7 @@ import android.graphics.Typeface
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
+import android.text.style.MetricAffectingSpan
 
 @SuppressLint("AppCompatCustomView")
 class AutoScaleTextView @JvmOverloads constructor(
@@ -97,6 +98,15 @@ class AutoScaleTextView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
+    override fun setTypeface(tf: Typeface?) {
+        if (tf === typeface) return
+        super.setTypeface(tf)
+        needsMeasureText = true
+        needsCalculateTransform = true
+        requestLayout()
+        invalidate()
+    }
+
     override fun setTextSize(unit: Int, size: Float) {
         super.setTextSize(unit, size)
         needsMeasureText = true
@@ -146,7 +156,11 @@ class AutoScaleTextView @JvmOverloads constructor(
             val paint = paint
             paint.getFontMetrics(fontMetrics)
             val codePointCount = Character.codePointCount(plainText, 0, plainText.length)
-            if (codePointCount == 1) {
+            val styled = text as? Spanned
+            if (styled != null && styled.getSpans(0, styled.length, MetricAffectingSpan::class.java).isNotEmpty()) {
+                val width = measureStyledText(styled)
+                textBounds.set(0, floor(fontMetrics.top).toInt(), ceil(width).toInt(), ceil(fontMetrics.bottom).toInt())
+            } else if (codePointCount == 1) {
                 // use actual text bounds when there is only one "character",
                 // e.g. full-width punctuation
                 paint.getTextBounds(plainText, 0, plainText.length, textBounds)
@@ -161,6 +175,28 @@ class AutoScaleTextView @JvmOverloads constructor(
             needsMeasureText = false
         }
         return textBounds
+    }
+
+    private fun measureStyledText(styled: Spanned): Float {
+        // Match the runs drawn by drawTextWithSpans so a smaller annotation frees
+        // space for the next candidate and a taller one still fits the bar.
+        val runPaint = TextPaint()
+        val metrics = Paint.FontMetrics()
+        var width = 0f
+        var start = 0
+        while (start < styled.length) {
+            val end = styled.nextSpanTransition(start, styled.length, CharacterStyle::class.java)
+            runPaint.set(paint)
+            styled.getSpans(start, end, MetricAffectingSpan::class.java).forEach {
+                it.updateMeasureState(runPaint)
+            }
+            width += runPaint.measureText(plainText, start, end)
+            runPaint.getFontMetrics(metrics)
+            fontMetrics.top = min(fontMetrics.top, metrics.top)
+            fontMetrics.bottom = max(fontMetrics.bottom, metrics.bottom)
+            start = end
+        }
+        return width
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

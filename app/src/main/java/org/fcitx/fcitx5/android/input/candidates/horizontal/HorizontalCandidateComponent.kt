@@ -297,7 +297,7 @@ class HorizontalCandidateComponent :
     }
 
     override fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {
-        if (data == lastPagedData) return
+        if (data == lastPagedData && adapter.fontsCurrent) return
         swipeListener.cancel()
         lastPagedData = data
         val candidates = data.candidates

@@ -68,6 +68,10 @@ class FontsetEditorActivity : AppCompatActivity() {
             FontEntry("key_main_font", R.string.fontset_entry_key_main, getString(R.string.fontset_sample_main), 23f),
             FontEntry("key_alt_font", R.string.fontset_entry_key_alt, getString(R.string.fontset_sample_alt), 10.67f),
             FontEntry("cand_font", R.string.fontset_entry_candidate, getString(R.string.fontset_sample_candidate), 20f),
+            FontEntry(
+                FontProviders.KEY_COMMENT_FONT, R.string.fontset_entry_comment,
+                getString(R.string.fontset_sample_comment), FontProviders.DEFAULT_COMMENT_FONT_SIZE
+            ),
             FontEntry("popup_key_font", R.string.fontset_entry_popup_key, getString(R.string.fontset_sample_popup), 18f),
             FontEntry("preedit_font", R.string.fontset_entry_preedit, getString(R.string.fontset_sample_preedit), 18f)
         )
@@ -293,13 +297,21 @@ class FontsetEditorActivity : AppCompatActivity() {
                 selected.joinToString(", ")
             }
             row.value.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
-            row.preview.typeface = buildTypeface(selected)
+            row.preview.typeface = previewTypeface(entry.key)
             
             // Update font size display
             val fontSizeView = fontSizeViews[entry.key]
             val fontSize = selectedFontSizes[entry.key] ?: entry.defaultFontSize
+            row.preview.textSize = fontSize
             fontSizeView?.text = getString(R.string.font_size_value, fontSize.toInt())
         }
+    }
+
+    private fun previewTypeface(key: String): Typeface? {
+        val paths = selectedFonts[key].orEmpty().ifEmpty {
+            if (key == FontProviders.KEY_COMMENT_FONT) selectedFonts["cand_font"].orEmpty() else emptyList()
+        }.ifEmpty { selectedFonts["font"].orEmpty() }
+        return buildTypeface(paths)
     }
 
     private fun openFontPicker(entry: FontEntry) {
@@ -489,7 +501,7 @@ class FontsetEditorActivity : AppCompatActivity() {
             textSize = currentSize
             gravity = android.view.Gravity.CENTER
             setPadding(0, dp(16), 0, dp(8))
-            typeface = buildTypeface(selectedFonts[entry.key].orEmpty())
+            typeface = previewTypeface(entry.key)
         }
         
         val hint = TextView(this).apply {

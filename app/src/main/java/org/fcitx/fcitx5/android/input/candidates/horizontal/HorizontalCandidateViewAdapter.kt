@@ -6,7 +6,6 @@
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
 import android.annotation.SuppressLint
-import android.graphics.Typeface
 import android.view.ViewGroup
 import androidx.annotation.CallSuper
 import androidx.recyclerview.widget.RecyclerView
@@ -24,16 +23,8 @@ import splitties.views.setPaddingDp
 open class HorizontalCandidateViewAdapter(val theme: Theme) :
     RecyclerView.Adapter<CandidateViewHolder>() {
 
-    // Cache candidate font and refresh only when font configuration changes.
-    private var candFont: Typeface? = FontProviders.resolveTypeface("cand_font", null)
-
-    private fun refreshCandidateFontIfNeeded(): Boolean {
-        if (FontProviders.needsRefresh()) {
-            candFont = FontProviders.resolveTypeface("cand_font", null)
-            return true
-        }
-        return false
-    }
+    private var fontGeneration = FontProviders.fontGeneration
+    internal val fontsCurrent get() = fontGeneration == FontProviders.fontGeneration
 
     var candidates: Array<CandidateWord> = arrayOf()
         private set
@@ -54,9 +45,8 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
         activeIndex: Int = this.activeIndex,
         indexOffset: Int = this.indexOffset,
     ) {
-        val fontChanged = refreshCandidateFontIfNeeded()
         if (
-            !fontChanged &&
+            fontsCurrent &&
             this.total == total &&
             this.activeIndex == activeIndex &&
             this.indexOffset == indexOffset &&
@@ -64,6 +54,7 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
         ) {
             return
         }
+        fontGeneration = FontProviders.fontGeneration
         this.candidates = data
         this.total = total
         this.activeIndex = activeIndex
@@ -87,7 +78,7 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
 
     @CallSuper
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
-        val ui = CandidateItemUi(parent.context, theme, candFont)
+        val ui = CandidateItemUi(parent.context, theme)
         ui.root.apply {
             minimumWidth = dp(40)
             setPaddingDp(10, 0, 10, 0)
@@ -98,8 +89,7 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
 
     @CallSuper
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
-        refreshCandidateFontIfNeeded()
-        holder.ui.applyConfiguredTypeface(candFont)
+        holder.ui.refreshFonts()
         holder.ui.setActive(position == activeIndex)
         holder.update(position + indexOffset, candidates[position])
     }

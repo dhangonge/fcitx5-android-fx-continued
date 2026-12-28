@@ -6,6 +6,9 @@ package org.fcitx.fcitx5.android.input.font
 import android.graphics.Typeface
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 
+internal fun <T> Map<String, T?>.fontFor(key: String): T? =
+    get(key) ?: (if (key == FontProviders.KEY_COMMENT_FONT) get("cand_font") else null) ?: get("font")
+
 interface FontProviderApi {
     fun clearCache()
     val fontTypefaceMap: MutableMap<String, Typeface?>
@@ -20,14 +23,14 @@ interface FontProviderApi {
         get() = 0L
 
     fun resolveTypeface(key: String, current: Typeface? = null): Typeface {
-        return fontTypefaceMap[key]
-            ?: fontTypefaceMap["font"]
-            ?: current
-            ?: Typeface.DEFAULT
+        return fontTypefaceMap.fontFor(key) ?: current ?: Typeface.DEFAULT
     }
 }
 
 object FontProviders {
+    const val KEY_COMMENT_FONT = "comment_font"
+    const val DEFAULT_COMMENT_FONT_SIZE = 14f
+
     @Volatile
     var provider: FontProviderApi = DefaultFontProvider()
         set(value) {

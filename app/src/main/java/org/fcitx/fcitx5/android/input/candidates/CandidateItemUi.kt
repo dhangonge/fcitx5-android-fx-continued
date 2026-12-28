@@ -6,7 +6,6 @@
 package org.fcitx.fcitx5.android.input.candidates
 
 import android.content.Context
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
@@ -26,26 +25,17 @@ import splitties.views.gravityCenter
 
 class CandidateItemUi(
     override val ctx: Context,
-    val theme: Theme,
-    // Optional: external font for batch setting (avoids repeated FontProviders access)
-    private val font: Typeface? = null
+    val theme: Theme
 ) : Ui {
 
     private val text = view(::AutoScaleTextView) {
         scaleMode = AutoScaleTextView.Mode.Proportional
-        // Use configured font size with fallback to default (20f)
-        val fontSize = org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
-            "cand_font", 20f
-        )
-        textSize = fontSize
         isSingleLine = true
         gravity = gravityCenter
         setTextColor(theme.candidateTextColor)
     }
 
-    init {
-        applyConfiguredTypeface()
-    }
+    private var fontGeneration = Long.MIN_VALUE
 
     private val normalBackground = pressHighlightDrawable(theme.keyPressHighlightColor)
 
@@ -57,12 +47,13 @@ class CandidateItemUi(
     private var active = false
     private var candidate = CandidateWord.Empty
 
-    fun applyConfiguredTypeface(fontOverride: Typeface? = font) {
-        // Priority: explicit override > constructor font > cand_font > font > current/system default
-        val resolved = fontOverride ?: FontProviders.resolveTypeface("cand_font", text.typeface)
-        if (text.typeface !== resolved) {
-            text.typeface = resolved
-        }
+    fun refreshFonts() {
+        val generation = FontProviders.fontGeneration
+        if (generation == fontGeneration) return
+        fontGeneration = generation
+        text.typeface = FontProviders.resolveTypeface("cand_font")
+        text.textSize = FontProviders.getFontSize("cand_font", 20f)
+        if (candidate.comment.isNotBlank()) renderCandidate()
     }
 
     fun setActive(active: Boolean) {
@@ -98,14 +89,7 @@ class CandidateItemUi(
             color(fg) {
                 append(candidate.text)
             }
-            if (candidate.comment.isNotBlank()) {
-                if (candidate.spaceBetweenComment) {
-                    append(" ")
-                }
-                color(altFg) {
-                    append(candidate.comment)
-                }
-            }
+            appendCandidateComment(candidate, ctx, altFg)
         }
     }
 }
