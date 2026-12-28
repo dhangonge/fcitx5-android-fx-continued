@@ -86,11 +86,13 @@ class SettingsPreferenceDecoration(
     }
 
     override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
-        if (state.isPreLayout) return
+        // RecyclerView caches pre-layout offsets for unchanged rows when a switch rebinds
+        // its dependents. Returning empty offsets here makes those cards jump to the edges.
         bindAdapter()
         resolveShapes()
-        val position = parent.getChildAdapterPosition(view)
-        if (position == RecyclerView.NO_POSITION) return
+        val position = parent.getChildAdapterPosition(view).let {
+            if (it == RecyclerView.NO_POSITION && state.isPreLayout) parent.getChildLayoutPosition(view) else it
+        }
         val shape = shapes.getOrNull(position) ?: return
         val heading = shape == PreferenceShapeResolver.Shape.NONE
         val newSection = shape == PreferenceShapeResolver.Shape.FIRST || shape == PreferenceShapeResolver.Shape.SINGLE
