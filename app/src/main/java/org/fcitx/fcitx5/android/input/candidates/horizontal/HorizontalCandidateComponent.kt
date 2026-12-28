@@ -50,6 +50,7 @@ class HorizontalCandidateComponent :
     private val bar: KawaiiBarComponent by manager.must()
 
     private val fillStyle by AppPrefs.getInstance().keyboard.horizontalCandidateStyle
+    private val highlightFirst by AppPrefs.getInstance().keyboard.highlightFirstCandidate
     private val swipePages by AppPrefs.getInstance().keyboard.swipeCandidatePages
     private val maxSpanCountPref get() =
         AppPrefs.getInstance().keyboard.run {
@@ -106,9 +107,9 @@ class HorizontalCandidateComponent :
         when (move) {
             is CandidatePaging.Move.Row -> {
                 val offset = move.offset
-                val active = if (highlightMovedInCurrentComposition || lastPagedCursor > 0) {
-                    (lastPagedCursor - offset).coerceAtLeast(-1)
-                } else -1
+                val active = CandidatePaging.activeIndex(
+                    lastPagedCursor, offset, candidates.size, highlightMovedInCurrentComposition, highlightFirst
+                )
                 adapter.updateCandidates(
                     candidates.copyOfRange(offset, candidates.size), -1,
                     active, offset
@@ -287,7 +288,8 @@ class HorizontalCandidateComponent :
     override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
         swipeListener.cancel()
         resetPage()
-        updateCandidates(data.candidates, data.total, -1)
+        val active = if (highlightFirst && data.candidates.isNotEmpty()) 0 else -1
+        updateCandidates(data.candidates, data.total, active)
     }
 
     override fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {
@@ -307,7 +309,6 @@ class HorizontalCandidateComponent :
         val isNewFirstPageSnapshot =
             !data.hasPrev && candidates.asList() != lastPagedCandidatesSnapshot
         if (isNewFirstPageSnapshot) {
-            // New composing snapshot on the first page; keep it unhighlighted until moved.
             highlightMovedInCurrentComposition = false
             // Reset movement baseline for the new snapshot to avoid false positive move detection.
             lastPagedCursor = normalizedCursor
@@ -322,11 +323,9 @@ class HorizontalCandidateComponent :
             }
         }
 
-        val effectiveActiveIndex = if (!highlightMovedInCurrentComposition && normalizedCursor == 0) {
-            -1
-        } else {
-            normalizedCursor
-        }
+        val effectiveActiveIndex = CandidatePaging.activeIndex(
+            normalizedCursor, 0, candidates.size, highlightMovedInCurrentComposition, highlightFirst
+        )
 
         lastPagedCandidatesSnapshot = candidates.asList()
         lastPagedCursor = normalizedCursor

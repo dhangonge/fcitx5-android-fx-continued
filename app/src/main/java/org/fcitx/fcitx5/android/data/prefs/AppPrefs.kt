@@ -360,6 +360,10 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "horizontal_candidate_style",
             HorizontalCandidateMode.AutoFillWidth
         )
+        val highlightFirstCandidate = switch(
+            R.string.highlight_first_candidate, "highlight_first_candidate", false,
+            R.string.highlight_first_candidate_summary
+        )
         val swipeCandidatePages = switch(
             R.string.swipe_candidate_pages, "swipe_candidate_pages", false,
             R.string.swipe_candidate_pages_summary

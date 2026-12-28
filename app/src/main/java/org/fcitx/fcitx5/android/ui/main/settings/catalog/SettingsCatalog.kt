@@ -67,6 +67,7 @@ object SettingsCatalog {
         Item("show_number_row", R.string.show_number_row, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
         Item("toolbar_num_row_on_password", R.string.toolbar_num_row_on_password, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
         Item("horizontal_candidate_style", R.string.horizontal_candidate_style, "keyboard", "candidates", SettingsTarget.Route("candidates")),
+        Item("highlight_first_candidate", R.string.highlight_first_candidate, "keyboard", "candidates", SettingsTarget.Route("candidates")),
         Item("swipe_candidate_pages", R.string.swipe_candidate_pages, "keyboard", "candidates", SettingsTarget.Route("candidates")),
         Item("expanded_candidate_style", R.string.expanded_candidate_style, "keyboard", "candidates", SettingsTarget.Route("candidates")),
         Item("expanded_candidate_grid_span_count_portrait", R.string.expanded_candidate_grid_span_count, "keyboard", "candidates", SettingsTarget.Route("candidates"), secondaryKeys = listOf("expanded_candidate_grid_span_count_landscape")),

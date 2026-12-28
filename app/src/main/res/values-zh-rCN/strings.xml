@@ -316,6 +316,8 @@
     <string name="space_key_label_mode_compact_when_submode">子模式激活时紧凑显示</string>
     <string name="space_key_label_mode_submode_only">仅显示子模式</string>
     <string name="show_lang_switch_key">显示语言切换键</string>
+    <string name="highlight_first_candidate">默认高亮第一个候选词</string>
+    <string name="highlight_first_candidate_summary">尚未移动选择时，在候选栏中突出显示第一个候选词。</string>
     <string name="swipe_candidate_pages">候选栏滑动翻页</string>
     <string name="swipe_candidate_pages_summary">在候选栏左滑查看更多候选词，右滑返回。</string>
     <string name="candidate_page_help">为什么每页只有几个候选词？</string>

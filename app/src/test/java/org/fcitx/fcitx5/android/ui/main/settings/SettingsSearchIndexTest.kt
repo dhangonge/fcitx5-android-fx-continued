@@ -55,6 +55,12 @@ class SettingsSearchIndexTest {
         }
     }
 
+    @Test fun highlightFirstCandidateIsSearchable() {
+        val result = localizedIndex("values-zh-rCN").search("高亮第一个候选").first().entry
+        assertEquals("highlight_first_candidate", result.focusKey)
+        assertEquals(SettingsTarget.Route("candidates"), result.target)
+    }
+
     @Test fun swipeSearchFocusesTheCandidateBarSwitch() {
         val row = localizedIndex("values-zh-rCN").search("滑动翻页").first().entry
         assertEquals(SettingsTarget.Route("candidates"), row.target)

@@ -41,6 +41,21 @@ internal class CandidatePaging {
     }
 
     companion object {
+        fun activeIndex(
+            cursor: Int,
+            offset: Int,
+            count: Int,
+            moved: Boolean,
+            highlightFirst: Boolean
+        ): Int {
+            val selected = when {
+                cursor > 0 || (cursor == 0 && moved) -> cursor
+                highlightFirst -> 0
+                else -> return -1
+            }
+            return if (selected in offset until count) selected - offset else -1
+        }
+
         fun horizontal(dx: Float, dy: Float, threshold: Int) =
             abs(dx) >= threshold && abs(dx) > abs(dy) * 1.5f
     }

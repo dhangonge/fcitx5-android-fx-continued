@@ -38,6 +38,19 @@ class CandidatePagingTest {
         assertEquals(Move.Row(0), paging.move(false, 1, 3, 4, true, false))
     }
 
+    @Test fun highlightingDoesNotChangeSelectionOrFollowTheFirstVisibleRow() {
+        fun active(cursor: Int, offset: Int = 0, moved: Boolean = false, enabled: Boolean = true) =
+            CandidatePaging.activeIndex(cursor, offset, 7, moved, enabled)
+        assertEquals(-1, active(0, enabled = false))
+        assertEquals(0, active(0, moved = true, enabled = false))
+        assertEquals(0, active(-1))
+        assertEquals(0, active(0))
+        assertEquals(-1, active(0, offset = 3))
+        assertEquals(1, active(4, offset = 3))
+        assertEquals(2, active(2, enabled = false))
+        assertEquals(-1, CandidatePaging.activeIndex(0, 0, 0, false, true))
+    }
+
     @Test fun diagonalDragsAndSmallMovementsAreNotPageSwipes() {
         assertFalse(CandidatePaging.horizontal(20f, 2f, 32))
         assertFalse(CandidatePaging.horizontal(33f, 26f, 32))

@@ -328,6 +328,8 @@
     <string name="space_key_label_mode_compact_when_submode">Compact when submode is active</string>
     <string name="space_key_label_mode_submode_only">Submode only</string>
     <string name="show_lang_switch_key">Show language switch key</string>
+    <string name="highlight_first_candidate">Highlight the first candidate</string>
+    <string name="highlight_first_candidate_summary">Highlight the default selection in the candidate bar before you move it.</string>
     <string name="swipe_candidate_pages">Swipe to page through candidates</string>
     <string name="swipe_candidate_pages_summary">Swipe left on the candidate bar for more results, or right to go back.</string>
     <string name="candidate_page_help">How many candidates fit on a page?</string>
