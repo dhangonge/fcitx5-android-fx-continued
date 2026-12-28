@@ -65,3 +65,30 @@ internal object ButtonLayoutEditor {
             .toSet()
     }
 }
+
+/** Only a drop inside the keyboard commits a preview. Closing mid-drag keeps prior drops. */
+internal class ButtonLayoutDraft(initial: ButtonsLayoutConfig) {
+    var confirmed = initial
+        private set
+    val toolbar = initial.kawaiiBarButtons.toMutableList()
+    val menu = initial.statusAreaButtons.toMutableList()
+    val available = initial.availableButtons.toMutableList()
+
+    fun drop() {
+        confirmed = confirmed.copy(
+            kawaiiBarButtons = toolbar.toList(),
+            statusAreaButtons = menu.toList(),
+            availableButtons = available.toList()
+        )
+    }
+
+    fun cancel() {
+        fun MutableList<ConfigurableButton>.restore(saved: List<ConfigurableButton>) {
+            clear()
+            addAll(saved)
+        }
+        toolbar.restore(confirmed.kawaiiBarButtons)
+        menu.restore(confirmed.statusAreaButtons)
+        available.restore(confirmed.availableButtons)
+    }
+}

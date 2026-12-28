@@ -207,6 +207,21 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                 target: RecyclerView.ViewHolder
             ) = target.bindingAdapterPosition >= 2
 
+            override fun chooseDropTarget(
+                selected: RecyclerView.ViewHolder,
+                dropTargets: MutableList<RecyclerView.ViewHolder>,
+                curX: Int,
+                curY: Int
+            ): RecyclerView.ViewHolder? {
+                // ItemTouchHelper normally waits for the dragged edge to pass the entire target.
+                val x = curX + selected.itemView.width / 2
+                val y = curY + selected.itemView.height / 2
+                return dropTargets.firstOrNull {
+                    val cell = it.itemView
+                    x in cell.left until cell.right && y in cell.top until cell.bottom
+                }
+            }
+
             override fun onMove(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,

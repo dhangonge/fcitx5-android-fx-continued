@@ -34,6 +34,7 @@ import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
+import org.fcitx.fcitx5.android.input.config.ButtonLayoutDraft
 import org.fcitx.fcitx5.android.input.config.ButtonLayoutEditor
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
@@ -64,11 +65,12 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
 
     private data class DragPayload(var section: Section, var index: Int, val sourceView: View)
 
-    private val topButtons = mutableListOf<ConfigurableButton>()
-    private val bottomButtons = mutableListOf<ConfigurableButton>()
-    private val availableButtons = mutableListOf<ConfigurableButton>()
     private var original = ButtonsLayoutConfig.default()
-    private var dragInProgress = false
+    private var draft = ButtonLayoutDraft(original)
+    private val topButtons get() = draft.toolbar
+    private val bottomButtons get() = draft.menu
+    private val availableButtons get() = draft.available
+    private var activeDrag: DragPayload? = null
     private var indicatorSection: Section? = null
     private var indicatorIndex: Int = -1
     private var lastKnownOrientation = Configuration.ORIENTATION_UNDEFINED
@@ -737,59 +739,61 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
         indicatorIndex = -1
     }
 
+    private fun previewDrop(view: View, event: DragEvent, payload: DragPayload) {
+        val section: Section
+        val index: Int
+        when (view) {
+            topScroller -> {
+                section = Section.Top
+                index = findTopInsertIndex(event.x)
+            }
+            bottomList -> {
+                section = Section.Bottom
+                index = findRecyclerInsertIndex(bottomList, bottomButtons.size, event.x, event.y)
+            }
+            availableList -> {
+                section = Section.Available
+                index = findRecyclerInsertIndex(availableList, availableButtons.size, event.x, event.y)
+            }
+            else -> return
+        }
+        if (move(payload, section, index)) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        } else {
+            updateInsertionIndicator(section, payload.index)
+        }
+    }
+
     private val dragListener = View.OnDragListener { v, event ->
-        val payload = event.localState as? DragPayload ?: return@OnDragListener true
-        when (event.action) {
-            DragEvent.ACTION_DRAG_STARTED -> {
-                dragInProgress = true
-                setDragTargetState(topActive = false, bottomActive = false, availableActive = false)
+        val payload = event.localState as? DragPayload ?: return@OnDragListener false
+        if (event.action == DragEvent.ACTION_DRAG_STARTED) {
+            // All three drop targets receive the same start and end events.
+            if (activeDrag == null) {
+                activeDrag = payload
                 updateInsertionIndicator(payload.section, payload.index)
             }
+            return@OnDragListener activeDrag === payload
+        }
+        if (activeDrag !== payload) return@OnDragListener false
+        when (event.action) {
+            DragEvent.ACTION_DRAG_ENTERED -> setDragTargetState(
+                topActive = v === topScroller,
+                bottomActive = v === bottomList,
+                availableActive = v === availableList
+            )
 
-            DragEvent.ACTION_DRAG_ENTERED -> {
-                when (v) {
-                    topScroller -> setDragTargetState(topActive = true, bottomActive = false, availableActive = false)
-                    bottomList -> setDragTargetState(topActive = false, bottomActive = true, availableActive = false)
-                    availableList -> setDragTargetState(topActive = false, bottomActive = false, availableActive = true)
-                }
-            }
-
-            DragEvent.ACTION_DRAG_EXITED -> {
+            DragEvent.ACTION_DRAG_EXITED ->
                 setDragTargetState(topActive = false, bottomActive = false, availableActive = false)
-            }
 
-            DragEvent.ACTION_DRAG_LOCATION -> {
-                val index = when (v) {
-                    topScroller -> findTopInsertIndex(event.x)
-                    bottomList -> findRecyclerInsertIndex(bottomList, bottomButtons.size, event.x, event.y)
-                    availableList -> findRecyclerInsertIndex(availableList, availableButtons.size, event.x, event.y)
-                    else -> payload.index
-                }
-                when (v) {
-                    topScroller -> updateInsertionIndicator(Section.Top, index)
-                    bottomList -> updateInsertionIndicator(Section.Bottom, index)
-                    availableList -> updateInsertionIndicator(Section.Available, index)
-                    else -> {}
-                }
-                val changed = when (v) {
-                    topScroller -> move(payload, Section.Top, index)
-                    bottomList -> move(payload, Section.Bottom, index)
-                    availableList -> move(payload, Section.Available, index)
-                    else -> false
-                }
-                if (changed) {
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                }
-            }
+            DragEvent.ACTION_DRAG_LOCATION -> previewDrop(v, event, payload)
 
             DragEvent.ACTION_DROP -> {
-                // Final drop is already previewed during ACTION_DRAG_LOCATION.
-                setDragTargetState(topActive = false, bottomActive = false, availableActive = false)
-                clearInsertionIndicator()
+                previewDrop(v, event, payload)
+                draft.drop()
             }
 
             DragEvent.ACTION_DRAG_ENDED -> {
-                dragInProgress = false
+                activeDrag = null
                 setDragTargetState(topActive = false, bottomActive = false, availableActive = false)
                 clearInsertionIndicator()
                 payload.sourceView.animate()
@@ -799,27 +803,19 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
                     .setDuration(DRAG_END_DURATION_MS)
                     .setInterpolator(feedbackInterpolator)
                     .start()
+                if (!event.result) {
+                    draft.cancel()
+                    renderTopButtons()
+                    bottomAdapter.notifyDataSetChanged()
+                    availableAdapter.notifyDataSetChanged()
+                }
             }
         }
         true
     }
 
-    private fun loadState() {
-        original = ButtonLayoutEditor.load()
-        topButtons.clear()
-        topButtons.addAll(original.kawaiiBarButtons)
-        bottomButtons.clear()
-        bottomButtons.addAll(original.statusAreaButtons)
-        availableButtons.clear()
-        availableButtons.addAll(original.availableButtons)
-    }
-
     private fun saveConfig() {
-        val config = original.copy(
-            kawaiiBarButtons = topButtons.toList(),
-            statusAreaButtons = bottomButtons.toList(),
-            availableButtons = availableButtons.toList()
-        )
+        val config = draft.confirmed
         if (config == original) return
         try {
             ButtonLayoutEditor.save(config)
@@ -938,7 +934,8 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
         val orientationChanged = currentOrientation != lastKnownOrientation
         lastKnownOrientation = currentOrientation
         refreshThemeUi()
-        loadState()
+        original = ButtonLayoutEditor.load()
+        draft = ButtonLayoutDraft(original)
         applySystemButtonConfigToCollapse()
         if (topScroller.width > 0) {
             lastTopScrollerWidth = topScroller.width
@@ -962,6 +959,11 @@ data object ButtonsAdjustingWindow : InputWindow.SimpleInputWindow<ButtonsAdjust
     }
 
     override fun onDetached() {
+        if (activeDrag != null) {
+            activeDrag = null
+            clearInsertionIndicator()
+            setDragTargetState(topActive = false, bottomActive = false, availableActive = false)
+        }
         topScroller.removeOnLayoutChangeListener(topScrollerLayoutListener)
         topScroller.setOnDragListener(null)
         bottomList.setOnDragListener(null)

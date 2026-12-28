@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import kotlinx.serialization.json.Json
+import org.fcitx.fcitx5.android.input.config.ButtonLayoutDraft
 import org.fcitx.fcitx5.android.input.config.ButtonLayoutEditor
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
@@ -112,6 +113,35 @@ class ButtonGridTest {
         assertNull(ButtonLayoutEditor.insertionIndex(source, -1, source, 2))
         assertEquals(3, ButtonLayoutEditor.insertionIndex(source, 1, source.toMutableList(), source.size))
         assertEquals(0, ButtonLayoutEditor.insertionIndex(source, 1, emptyList(), 2))
+    }
+
+    @Test
+    fun cancellingAcrossSectionsRestoresTheLastDropAndKeepsEarlierChanges() {
+        val draft = ButtonLayoutDraft(original)
+        draft.toolbar.add(draft.menu.removeAt(0))
+        draft.drop()
+        val saved = draft.confirmed
+        assertEquals(keyboard, saved.kawaiiBarButtons.last())
+        draft.menu.add(draft.available.removeAt(0))
+        draft.toolbar.add(0, draft.menu.removeAt(0))
+        assertEquals(saved, draft.confirmed)
+        draft.cancel()
+        assertEquals(saved.availableButtons, draft.available)
+        assertEquals(saved.statusAreaButtons, draft.menu)
+        assertEquals(saved.kawaiiBarButtons, draft.toolbar)
+        assertEquals(saved, saveAndReopen(draft.confirmed))
+    }
+
+    @Test
+    fun closingMidDragCannotPersistAReorderPreview() {
+        val draft = ButtonLayoutDraft(original)
+        draft.available.add(draft.toolbar.removeAt(0))
+        assertEquals(original, saveAndReopen(draft.confirmed))
+        draft.drop()
+        draft.available.reverse()
+        draft.cancel()
+        assertEquals(listOf("language_switch", "undo"), draft.available.map { it.id })
+        assertTrue(draft.toolbar.isEmpty())
     }
 
     @Test
