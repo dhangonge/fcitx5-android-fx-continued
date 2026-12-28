@@ -527,6 +527,9 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val clipboardReturnAfterPaste = switch(
             R.string.clipboard_return_after_paste, "clipboard_return_after_paste", false
         ) { clipboardListening.getValue() }
+        val clipboardKeepOrder = switch(
+            R.string.clipboard_keep_order, "clipboard_keep_order", false, R.string.clipboard_keep_order_summary
+        ) { clipboardListening.getValue() }
         val clipboardMaskSensitive = switch(
             R.string.clipboard_mask_sensitive, "clipboard_mask_sensitive", true
         ) { clipboardListening.getValue() }

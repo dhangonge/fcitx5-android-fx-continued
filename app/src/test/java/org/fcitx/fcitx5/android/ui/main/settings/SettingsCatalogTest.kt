@@ -25,16 +25,16 @@ class SettingsCatalogTest {
             virtual_keyboard_candidates_position candidates_window_min_width candidates_window_padding candidates_window_font_size
             candidates_window_radius candidate_highlight_radius candidates_item_padding_vertical
             clipboard_enable clipboard_limit_local clipboard_limit_remote clipboard_limit_media clipboard_suggestion
-            clipboard_item_timeout clipboard_return_after_paste clipboard_mask_sensitive hide_unsupported_emojis default_emoji_skin_tone
+            clipboard_item_timeout clipboard_return_after_paste clipboard_keep_order clipboard_mask_sensitive hide_unsupported_emojis default_emoji_skin_tone
             key_border key_border_stroke special_key_oval_shape key_ripple_effect key_horizontal_margin key_vertical_margin
             key_radius text_editing_button_radius clipboard_entry_radius punctuation_position navbar_background
             follow_system_dark_mode light_mode_theme dark_mode_theme ignore_system_cursor hide_key_config disable_animation
             vivo_keypress_workaround ignore_system_window_insets allow_original_plugins allowed_plugin_prefixes keyboard_height_percent_base
         """.trimIndent().split(Regex("\\s+")).toSet()
-        assertEquals(75, expected.size)
+        assertEquals(76, expected.size)
         assertEquals(expected, SettingsCatalog.items.map { it.key }.toSet())
-        assertEquals(75, SettingsCatalog.items.size)
-        assertEquals(mapOf("keyboard" to 33, "candidates" to 10, "clipboard" to 8, "symbols" to 2, "theme" to 14, "advanced" to 8), SettingsCatalog.items.groupingBy { it.provider }.eachCount())
+        assertEquals(76, SettingsCatalog.items.size)
+        assertEquals(mapOf("keyboard" to 33, "candidates" to 10, "clipboard" to 9, "symbols" to 2, "theme" to 14, "advanced" to 8), SettingsCatalog.items.groupingBy { it.provider }.eachCount())
     }
 
     @Test fun secondaryStorageKeysResolveToTheirVisiblePrimaryRow() {

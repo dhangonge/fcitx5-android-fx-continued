@@ -88,6 +88,7 @@ object SettingsCatalog {
         Item("clipboard_suggestion", R.string.clipboard_suggestion, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
         Item("clipboard_item_timeout", R.string.clipboard_suggestion_timeout, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
         Item("clipboard_return_after_paste", R.string.clipboard_return_after_paste, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
+        Item("clipboard_keep_order", R.string.clipboard_keep_order, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
         Item("clipboard_mask_sensitive", R.string.clipboard_mask_sensitive, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
         Item("hide_unsupported_emojis", R.string.hide_unsupported_emojis, "symbols", "symbols", SettingsTarget.Route("symbols")),
         Item("default_emoji_skin_tone", R.string.default_emoji_skin_tone, "symbols", "symbols", SettingsTarget.Route("symbols")),

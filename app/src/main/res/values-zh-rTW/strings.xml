@@ -351,6 +351,8 @@
     <string name="button_sound">按鍵音</string>
     <string name="button_sound_volume">按鍵音音量</string>
     <string name="clipboard_return_after_paste">貼上後返回</string>
+    <string name="clipboard_keep_order">保持剪貼簿原順序</string>
+    <string name="clipboard_keep_order_summary">重複複製或貼上現有項目時保留原位，新內容仍排在前面。</string>
     <string name="theme_message_follow_system_day_night_mode_enabled">已設定「依據系統設定主題色調」，無法手動切換主題。</string>
     <string name="disable_it">停用此項</string>
     <string name="reset_keyboard_on_focus_change">焦點改變時切換回鍵盤</string>

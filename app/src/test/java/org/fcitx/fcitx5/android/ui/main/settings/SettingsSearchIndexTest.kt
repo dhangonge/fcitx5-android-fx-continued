@@ -67,6 +67,18 @@ class SettingsSearchIndexTest {
         }
     }
 
+    @Test fun keepingClipboardOrderIsDiscoverableInAllLocales() {
+        mapOf(
+            "values" to "Keep clipboard history in order",
+            "values-zh-rCN" to "保持剪贴板原顺序",
+            "values-zh-rTW" to "保持剪貼簿原順序"
+        ).forEach { (locale, title) ->
+            val row = localizedIndex(locale).search(title).first().entry
+            assertEquals(SettingsTarget.Route("clipboard"), row.target)
+            assertEquals("clipboard_keep_order", row.focusKey)
+        }
+    }
+
     @Test fun dangerousActionsOnlyDescribeNavigationAndFocus() {
         val index = localizedIndex("values-zh-rCN")
         val dangerous = setOf("tool_web_editor_bridge", "action_browse_user_data", "action_export_user_data", "action_import_user_data", "action_restart_fcitx", "action_rebuild_data", "action_clear_clipboard", "action_heap_dump")

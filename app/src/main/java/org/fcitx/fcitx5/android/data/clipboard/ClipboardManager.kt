@@ -69,6 +69,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     }
 
     private val enabledPref = AppPrefs.getInstance().clipboard.clipboardListening
+    private val keepOrder by AppPrefs.getInstance().clipboard.clipboardKeepOrder
 
     @Keep
     private val enabledListener = ManagedPreference.OnChangeListener<Boolean> { _, value ->
@@ -193,7 +194,8 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                 if (notifyListeners) {
                     updateLastEntry(updated)
                 }
-                clbDao.updateTime(it.id, normalizedEntry.timestamp)
+                // The suggestion above still gets the new copy time, even with fixed history order.
+                markUsed(it.id, normalizedEntry.timestamp)
                 updated
             } ?: run {
                 val insertedEntry = clbDb.withTransaction {
@@ -305,7 +307,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
             ?.let { resolveClipboardUriFileName(appContext, it) }
 
     suspend fun markUsed(id: Int, timestamp: Long = System.currentTimeMillis()) {
-        clbDao.updateTime(id, timestamp)
+        if (!keepOrder) clbDao.updateTime(id, timestamp)
     }
 
     suspend fun updateText(id: Int, text: String) {
