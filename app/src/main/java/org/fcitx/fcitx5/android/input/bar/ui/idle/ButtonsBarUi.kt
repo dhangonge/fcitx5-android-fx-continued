@@ -8,10 +8,8 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import androidx.annotation.DrawableRes
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.flexbox.FlexboxLayoutManager
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
@@ -25,16 +23,12 @@ import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.view
-import kotlin.math.max
 
 class ButtonsBarUi(
     override val ctx: Context,
     private val theme: Theme,
     private var buttons: List<ConfigurableButton> = ButtonsLayoutConfig.default().kawaiiBarButtons
 ) : Ui {
-
-    @DrawableRes
-    private val floatingIcon = R.drawable.ic_floating_toggle_24
 
     override val root = view(::KawaiiBarRecyclerView) {
         // Set fixed height to match KawaiiBar height
@@ -221,14 +215,10 @@ class ButtonsBarUi(
                 tag = config.id
                 // Ensure button always fills KawaiiBar height
                 minimumHeight = ctx.dp(KawaiiBarComponent.HEIGHT)
-                layoutParams = FlexboxLayoutManager.LayoutParams(
+                layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
-                ).apply {
-                    // Add horizontal margin for spacing between buttons
-                    marginStart = ctx.dp(2)
-                    marginEnd = ctx.dp(2)
-                }
+                )
 
                 // Apply click listeners
                 clickListeners[config.id]?.let { setOnClickListener(it) }
@@ -240,60 +230,11 @@ class ButtonsBarUi(
         }
 
         override fun onBindViewHolder(holder: ButtonViewHolder, position: Int) {
-            val recyclerView = root
-            val kawaiiBarLayout = recyclerView.layoutManager as KawaiiBarLayout
-            val parentWidth = recyclerView.width
-            val childCount = itemCount
             val button = holder.button
             val config = buttons[position]
             buttonMap[config.id] = button
             applyIconAndText(button, config)
 
-            val params = holder.button.layoutParams as FlexboxLayoutManager.LayoutParams
-
-            // Calculate ideal width for even distribution
-            if (parentWidth > 0 && childCount > 0) {
-                val idealWidth = kawaiiBarLayout.calculateEvenDistributedWidth(childCount, parentWidth)
-
-                // Switch to scroll mode if ideal width is less than minimum
-                if (idealWidth < kawaiiBarLayout.minButtonWidth) {
-                    if (kawaiiBarLayout.isEvenDistributionMode) {
-                        kawaiiBarLayout.setScrollMode()
-                        recyclerView.isHorizontalScrollBarEnabled = true
-                        // Request relayout on next frame
-                        if (position == 0) {
-                            recyclerView.post {
-                                notifyDataSetChanged()
-                            }
-                            return
-                        }
-                    }
-                    // Scroll mode: WRAP_CONTENT with minimum width ensures buttons don't shrink
-                    params.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                    params.minWidth = kawaiiBarLayout.minButtonWidth
-                    button.image.scaleType = ImageView.ScaleType.CENTER_INSIDE
-                } else {
-                    // Switch to even distribution mode if not already
-                    if (!kawaiiBarLayout.isEvenDistributionMode) {
-                        kawaiiBarLayout.setEvenDistributionMode()
-                        recyclerView.isHorizontalScrollBarEnabled = false
-                        if (position == 0) {
-                            recyclerView.post {
-                                notifyDataSetChanged()
-                            }
-                            return
-                        }
-                    }
-                    // Even distribution mode: Set fixed width for each button
-                    params.width = max(idealWidth, kawaiiBarLayout.minButtonWidth)
-                    params.minWidth = 0
-                    button.image.scaleType = ImageView.ScaleType.CENTER_INSIDE
-                }
-            } else {
-                // Fallback to scroll mode
-                params.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                params.minWidth = kawaiiBarLayout.minButtonWidth
-            }
             button.setActive(buttonActiveMap[config.id] == true)
         }
 

@@ -3213,17 +3213,6 @@ class InputView(
         }
     }
 
-    private var barLayoutPending = false
-
-    private fun refreshBarAfterResize() {
-        if (barLayoutPending) return
-        barLayoutPending = true
-        kawaiiBar.view.doOnNextLayout {
-            barLayoutPending = false
-            kawaiiBar.refreshButtonsLayout()
-        }
-    }
-
     private fun updateKeyboardSize() {
         applyStoredOneHandSideIfNeeded()
 
@@ -3294,7 +3283,6 @@ class InputView(
                 0
             )
             kawaiiBar.view.setPadding(0, 0, 0, 0)
-            refreshBarAfterResize()
             syncOneHandHandleUi()
             updateHandlePosition()
             syncKeyboardBoundsAfterLayout()
@@ -3336,7 +3324,6 @@ class InputView(
         }
         preedit.ui.root.setPadding(sidePadding, 0, sidePadding, 0)
         kawaiiBar.view.setPadding(sidePadding, 0, sidePadding, 0)
-        refreshBarAfterResize()
         if (isEffectiveFloating) {
             keyboardView.post {
                 clampFloatingPosition()

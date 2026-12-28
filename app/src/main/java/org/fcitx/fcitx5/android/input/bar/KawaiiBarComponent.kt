@@ -126,10 +126,6 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         idleUi.buttonsUi.setOneHandKeyboardState(isOneHanded)
     }
 
-    fun refreshButtonsLayout() {
-        idleUi.buttonsUi.refreshLayout()
-    }
-
     /**
      * Macro-simulated key events can move focus out of touch mode. Clear any
      * stale focus from toolbar descendants before Android renders a focus highlight.
