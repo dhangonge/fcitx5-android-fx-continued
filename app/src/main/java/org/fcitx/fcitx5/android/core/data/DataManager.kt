@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
+import android.content.res.Resources
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +22,6 @@ import org.fcitx.fcitx5.android.data.clipboard.HostClipboardFilter
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.utils.FileUtil
 import org.fcitx.fcitx5.android.utils.appContext
-import org.fcitx.fcitx5.android.utils.isJavaIdentifier
 import org.xmlpull.v1.XmlPullParser
 import timber.log.Timber
 import java.io.File
@@ -155,34 +155,35 @@ object DataManager {
                 failedPlugins[packageName] = PluginLoadFailed.MissingPluginDescriptor
                 continue
             }
-            val parser = res.getXml(resId)
-            var eventType = parser.eventType
-            var domain: String? = null
-            var apiVersion: String? = null
-            var description: String? = null
-            var hasService = false
-            var text: String? = null
-            while ((eventType != XmlPullParser.END_DOCUMENT)) {
-                when (eventType) {
-                    XmlPullParser.TEXT -> text = parser.text
-                    XmlPullParser.END_TAG -> when (parser.name) {
-                        "apiVersion" -> apiVersion = text
-                        "domain" -> domain = text
-                        "description" -> description = text
-                        "hasService" -> hasService = text?.lowercase() == "true"
+            val fields = try {
+                res.getXml(resId).use { parser ->
+                    buildMap<String, String> {
+                        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                            if (parser.eventType == XmlPullParser.START_TAG && parser.depth == 2) {
+                                val tag = parser.name
+                                when (tag) {
+                                    "apiVersion", "description", "domain", "hasService" ->
+                                        put(tag, parser.nextText().trim())
+                                }
+                            }
+                        }
                     }
                 }
-                eventType = parser.next()
+            } catch (e: Exception) {
+                Timber.w("Cannot parse plugin descriptor of $packageName (%s)", e.javaClass.simpleName)
+                failedPlugins[packageName] = PluginLoadFailed.PluginDescriptorParseError
+                continue
             }
-            parser.close()
-
-            if (description?.startsWith("@string/") == true) {
-                // Replace "@string/" with string resource
-                val s = description.substring(8)
-                if (s.isJavaIdentifier()) {
+            val apiVersion = fields["apiVersion"]
+            val description = fields["description"]?.let { raw ->
+                PluginDescriptor.resolveDescription(raw, packageName) { key ->
                     @SuppressLint("DiscouragedApi")
-                    val id = res.getIdentifier(s, "string", packageName)
-                    if (id != 0) description = res.getString(id)
+                    val id = res.getIdentifier(key, "string", packageName)
+                    try {
+                        if (id == 0) null else res.getString(id)
+                    } catch (_: Resources.NotFoundException) {
+                        null
+                    }
                 }
             }
 
@@ -192,9 +193,9 @@ object DataManager {
                         PluginDescriptor(
                             packageName,
                             apiVersion,
-                            domain,
+                            fields["domain"],
                             description,
-                            hasService,
+                            fields["hasService"].toBoolean(),
                             pkg.versionName,
                             pkg.nativeLibraryDir
                         )
@@ -305,7 +306,7 @@ object DataManager {
             if (rules != null && (clipboardRules == null || plugin.packageName.endsWith(".debug") == BuildConfig.DEBUG)) {
                 clipboardRules = rules
             }
-            pluginAssets[plugin.name] = assets
+            pluginAssets[plugin.packageName] = assets
             loadedPlugins.add(plugin)
             Timber.d("Merged data hierarchy of ${plugin.name}")
         }
@@ -319,7 +320,7 @@ object DataManager {
             when (it) {
                 is FileAction.CreateFile -> {
                     val assets = if (it.src is FileSource.Plugin)
-                        pluginAssets.getValue(it.src.descriptor.name)
+                        pluginAssets.getValue(it.src.descriptor.packageName)
                     else appContext.assets
                     assets.copyFile(it.path)
                 }
@@ -331,7 +332,7 @@ object DataManager {
                 }
                 is FileAction.UpdateFile -> {
                     val assets = if (it.src is FileSource.Plugin)
-                        pluginAssets.getValue(it.src.descriptor.name)
+                        pluginAssets.getValue(it.src.descriptor.packageName)
                     else appContext.assets
                     assets.copyFile(it.path)
                 }

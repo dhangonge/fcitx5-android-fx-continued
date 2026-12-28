@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.core.data
 
 import org.fcitx.fcitx5.android.core.data.DataManager.PluginPackage
 import org.fcitx.fcitx5.android.core.data.DataManager.PluginSet
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -16,6 +17,18 @@ class PluginSetTest {
     private val extra = PluginPackage("plugin.extra", "1", 20, "/lib/extra")
     private fun PluginPackage.descriptor() =
         PluginDescriptor(packageName, "0.1", null, "description", false, versionName, nativeLibraryDir)
+
+    @Test
+    fun descriptionsUseThePluginLocaleOrItsAppLabelForOlderShrunkPackages() {
+        val strings = mapOf("description" to "语音识别引擎", "app_name" to "语音引擎")
+        fun resolve(key: String, values: Map<String, String>) =
+            PluginDescriptor.resolveDescription(key, voice.packageName, values::get)
+        assertEquals("语音识别引擎", resolve("@string/description", strings))
+        assertEquals("语音引擎", resolve("@string/description", strings - "description"))
+        assertEquals("语音引擎", resolve("@string/description", strings + ("description" to " ")))
+        assertEquals(voice.packageName, resolve("@string/description", emptyMap()))
+        assertEquals("Offline engine", resolve("Offline engine", strings))
+    }
 
     @Test
     fun unchangedRejectedPluginsNeverRequestAnotherReload() {

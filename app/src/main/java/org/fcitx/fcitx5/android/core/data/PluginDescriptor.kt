@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.core.data
 
 import org.fcitx.fcitx5.android.BuildConfig
+import org.fcitx.fcitx5.android.utils.isJavaIdentifier
 import org.fcitx.fcitx5.android.core.data.PluginDescriptor.Companion.pluginPackagePrefix
 
 /**
@@ -40,5 +41,14 @@ data class PluginDescriptor(
         const val pluginPackagePrefix = "org.fcitx.fcitx5.android.plugin."
         const val pluginPackageSuffix = ".${BuildConfig.BUILD_TYPE}"
         const val pluginAPI = "0.1"
+
+        internal fun resolveDescription(raw: String, packageName: String, lookup: (String) -> String?): String {
+            if (!raw.startsWith("@string/")) return raw
+            val key = raw.removePrefix("@string/")
+            // Older engine APKs lost strings referenced only by name during resource shrinking.
+            return key.takeIf { it.isJavaIdentifier() }?.let(lookup)?.takeIf { it.isNotBlank() }
+                ?: lookup("app_name")?.takeIf { it.isNotBlank() }
+                ?: packageName
+        }
     }
 }

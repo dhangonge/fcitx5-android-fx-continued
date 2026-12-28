@@ -4,6 +4,7 @@
     package reads @integer/voice_engine_api at runtime: the host reads it out of the
     package's resources by name. Without this keep rule the shrinker drops it, the
     host reads 0, and every installed engine looks like a version mismatch.
+    The host also resolves the description in plugin.xml by name.
 -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@integer/voice_engine_api" />
+    tools:keep="@integer/voice_engine_api,@string/description" />
