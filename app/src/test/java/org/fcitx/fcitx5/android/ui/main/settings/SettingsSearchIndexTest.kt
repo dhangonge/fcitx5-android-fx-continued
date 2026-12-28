@@ -67,6 +67,21 @@ class SettingsSearchIndexTest {
         assertEquals("swipe_candidate_pages", row.focusKey)
     }
 
+    @Test fun swipeDirectionSearchFindsBothVisibleAndHiddenSymbolControls() {
+        mapOf(
+            "values" to listOf("Swipe up", "Swipe down"),
+            "values-zh-rCN" to listOf("上滑", "下划", "符号位置"),
+            "values-zh-rTW" to listOf("下滑", "上划", "符號位置")
+        ).forEach { (locale, terms) ->
+            val index = localizedIndex(locale)
+            for (term in terms) {
+                val targets = index.search(term).associate { it.entry.focusKey to it.entry.target }
+                assertEquals(SettingsTarget.Section("keys"), targets["swipe_symbol_behavior"])
+                assertEquals(SettingsTarget.Route("theme"), targets["punctuation_position"])
+            }
+        }
+    }
+
     @Test fun rimePageSizeSearchFindsTheExplanationInAllLocales() {
         for (locale in listOf("values", "values-zh-rCN", "values-zh-rTW")) {
             val index = localizedIndex(locale)

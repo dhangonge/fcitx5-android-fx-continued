@@ -23,4 +23,5 @@
     <string name="settings_search_prompt">Search by setting name or keyword</string>
     <string name="settings_search_matched">Related setting</string>
     <string name="settings_search_dangerous">Locate setting · action requires confirmation on its page</string>
+    <string name="settings_search_alias_swipe_symbols">Swipe up|Swipe down|Swipe for symbols|Swipe for numbers|Symbol position</string>
 </resources>

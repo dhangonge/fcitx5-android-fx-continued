@@ -54,11 +54,12 @@ abstract class ManagedPreferenceCategory(
         entryValues: List<T>,
         @StringRes
         entryLabels: List<Int>,
+        @StringRes description: Int? = null,
         enableUiOn: (() -> Boolean)? = null
     ): ManagedPreference.PStringLike<T> {
         val pref = ManagedPreference.PStringLike(sharedPreferences, key, defaultValue, codec)
         val ui = ManagedPreferenceUi.StringList(
-            title, key, defaultValue, codec, entryValues, entryLabels, enableUiOn
+            title, key, defaultValue, codec, entryValues, entryLabels, description, enableUiOn
         )
         pref.register()
         ui.registerUi()
@@ -70,6 +71,7 @@ abstract class ManagedPreferenceCategory(
         title: Int,
         key: String,
         defaultValue: T,
+        @StringRes description: Int? = null,
         noinline enableUiOn: (() -> Boolean)? = null
     ): ManagedPreference.PStringLike<T> where T : Enum<T>, T : ManagedPreferenceEnum {
         val codec = object : ManagedPreference.StringLikeCodec<T> {
@@ -77,7 +79,7 @@ abstract class ManagedPreferenceCategory(
         }
         val entryValues = enumValues<T>().toList()
         val entryLabels = entryValues.map { it.stringRes }
-        return list(title, key, defaultValue, codec, entryValues, entryLabels, enableUiOn)
+        return list(title, key, defaultValue, codec, entryValues, entryLabels, description, enableUiOn)
     }
 
     protected fun voiceInputPreference(

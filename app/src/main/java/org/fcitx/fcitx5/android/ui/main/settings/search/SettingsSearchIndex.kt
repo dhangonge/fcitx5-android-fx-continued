@@ -78,7 +78,12 @@ class SettingsSearchIndex(val entries: List<SettingsSearchEntry>) {
                     add(SettingsSearchEntry("home_${it.id}", text(it.title), path(it.id), aliases[it.id].orEmpty(), it.target))
                 }
                 SettingsCatalog.items.forEach {
-                    add(SettingsSearchEntry(it.key, text(it.title), path(it.section), aliases[it.section].orEmpty() + it.secondaryKeys, it.target, it.key))
+                    val extra = when (it.key) {
+                        "swipe_symbol_behavior", "punctuation_position" ->
+                            text(R.string.settings_search_alias_swipe_symbols).split('|')
+                        else -> emptyList()
+                    }
+                    add(SettingsSearchEntry(it.key, text(it.title), path(it.section), aliases[it.section].orEmpty() + it.secondaryKeys + extra, it.target, it.key))
                 }
                 SettingsCatalog.actions.forEach {
                     val extra = when (it.key) {

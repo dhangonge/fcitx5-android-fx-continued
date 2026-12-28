@@ -934,4 +934,6 @@
     <string name="keyboard_height_percent_base">鍵盤高度百分比基準</string>
     <string name="display_metrics">顯示指標 (Resources.getDisplayMetrics)</string>
     <string name="real_size">實際大小 (Display.getRealSize)</string>
+    <string name="swipe_symbol_behavior_summary">符號在上方時向上滑動輸入，在下方時向下滑動輸入。可在「主題 → 配置 → 標點符號的位置」調整。</string>
+    <string name="punctuation_position_summary">按鍵較矮時，符號會移至右上角或隱藏。隱藏時的滑動方向可在「按鍵與手勢」設定。</string>
 </resources>

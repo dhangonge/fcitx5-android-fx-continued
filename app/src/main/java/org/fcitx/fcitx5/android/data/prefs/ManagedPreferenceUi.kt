@@ -75,6 +75,7 @@ abstract class ManagedPreferenceUi<T : Preference>(
         val entryValues: List<T>,
         @StringRes
         val entryLabels: List<Int>,
+        @StringRes private val description: Int? = null,
         enableUiOn: (() -> Boolean)? = null
     ) : ManagedPreferenceUi<ListPreference>(key, enableUiOn) {
         override fun createUi(context: Context) = ListPreference(context).apply {
@@ -82,7 +83,12 @@ abstract class ManagedPreferenceUi<T : Preference>(
             isIconSpaceReserved = false
             isSingleLineTitle = false
             entryValues = this@StringList.entryValues.map { codec.encode(it) }.toTypedArray()
-            summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
+            val selection = ListPreference.SimpleSummaryProvider.getInstance()
+            summaryProvider = if (description == null) selection else {
+                Preference.SummaryProvider<ListPreference> { pref ->
+                    "${selection.provideSummary(pref)}\n${context.getString(description)}"
+                }
+            }
             setDefaultValue(codec.encode(defaultValue))
             setTitle(this@StringList.title)
             entries = this@StringList.entryLabels.map { context.getString(it) }.toTypedArray()

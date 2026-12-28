@@ -516,17 +516,10 @@ class AltTextKeyView(
     horizontalGapScale: Float = 1f
 ) :
     TextKeyView(ctx, theme, def, horizontalGapScale), SwipeHintAwareKeyView {
-    private enum class AltTextLayoutMode {
-        TopRight,
-        TopCenter,
-        Bottom,
-        Hidden
-    }
-
     private val baseAltTextSizeSp = org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
         "key_alt_font", 10.666667f
     )
-    private var lastLayoutMode: AltTextLayoutMode? = null
+    private var lastLayoutMode: PunctuationPosition? = null
 
     val altText = view(::AutoScaleTextView) {
         isClickable = false
@@ -657,43 +650,17 @@ class AltTextKeyView(
         altText.gravity = Gravity.CENTER
     }
 
-    private fun resolveLayoutMode(keyHeight: Int): AltTextLayoutMode {
-        if (altText.text.isNullOrBlank()) return AltTextLayoutMode.Hidden
+    private fun resolveLayoutMode(keyHeight: Int): PunctuationPosition {
+        if (altText.text.isNullOrBlank()) return PunctuationPosition.None
         val pref = ThemeManager.prefs.punctuationPosition.getValue()
-        if (pref == PunctuationPosition.None) return AltTextLayoutMode.Hidden
+        if (pref == PunctuationPosition.None) return PunctuationPosition.None
 
-        val preferred = when (pref) {
-            PunctuationPosition.TopRight -> AltTextLayoutMode.TopRight
-            PunctuationPosition.TopCenter -> AltTextLayoutMode.TopCenter
-            PunctuationPosition.Bottom -> AltTextLayoutMode.Bottom
-            PunctuationPosition.None -> AltTextLayoutMode.Hidden
-        }
-        if (keyHeight <= 0) return preferred
+        if (keyHeight <= 0) return pref
 
         val contentHeight = keyHeight - vMargin * 2
         val mainHeight = mainText.paint.run { fontMetrics.bottom - fontMetrics.top }
         val altHeight = altText.paint.run { fontMetrics.bottom - fontMetrics.top }
-        // Keep a small guard gap but avoid over-conservative fallback to top-right.
-        val compactMinHeight = max(mainHeight, altHeight + cornerLabelTopSafeInset)
-        val stackedMinHeight = mainHeight + altHeight + dp(1)
-
-        return when (preferred) {
-            AltTextLayoutMode.Bottom -> when {
-                contentHeight >= stackedMinHeight -> AltTextLayoutMode.Bottom
-                contentHeight >= compactMinHeight -> AltTextLayoutMode.TopRight
-                else -> AltTextLayoutMode.Hidden
-            }
-            AltTextLayoutMode.TopCenter -> when {
-                contentHeight >= stackedMinHeight -> AltTextLayoutMode.TopCenter
-                contentHeight >= compactMinHeight -> AltTextLayoutMode.TopRight
-                else -> AltTextLayoutMode.Hidden
-            }
-            AltTextLayoutMode.TopRight -> when {
-                contentHeight >= compactMinHeight -> AltTextLayoutMode.TopRight
-                else -> AltTextLayoutMode.Hidden
-            }
-            AltTextLayoutMode.Hidden -> AltTextLayoutMode.Hidden
-        }
+        return pref.fitToKey(contentHeight, mainHeight, altHeight, cornerLabelTopSafeInset)
     }
 
     private fun applyLayout(keyHeight: Int = appearanceView.height) {
@@ -701,10 +668,10 @@ class AltTextKeyView(
         if (mode == lastLayoutMode) return
         lastLayoutMode = mode
         when (mode) {
-            AltTextLayoutMode.Bottom -> applyBottomAltTextPosition()
-            AltTextLayoutMode.TopRight -> applyTopRightAltTextPosition()
-            AltTextLayoutMode.TopCenter -> applyTopCenterAltTextPosition()
-            AltTextLayoutMode.Hidden -> applyNoAltTextPosition()
+            PunctuationPosition.Bottom -> applyBottomAltTextPosition()
+            PunctuationPosition.TopRight -> applyTopRightAltTextPosition()
+            PunctuationPosition.TopCenter -> applyTopCenterAltTextPosition()
+            PunctuationPosition.None -> applyNoAltTextPosition()
         }
     }
 
@@ -714,12 +681,8 @@ class AltTextKeyView(
     }
 
     override fun shouldTriggerAltBySwipe(totalY: Int, fallback: SwipeSymbolDirection): Boolean {
-        if (totalY == 0) return false
-        return when (lastLayoutMode ?: resolveLayoutMode(appearanceView.height)) {
-            AltTextLayoutMode.Bottom -> totalY > 0
-            AltTextLayoutMode.TopRight, AltTextLayoutMode.TopCenter -> totalY < 0
-            AltTextLayoutMode.Hidden -> fallback.checkY(totalY)
-        }
+        val position = lastLayoutMode ?: resolveLayoutMode(appearanceView.height)
+        return position.acceptsSwipe(totalY, fallback)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -754,18 +717,11 @@ class ImageAltTextKeyView(
     horizontalGapScale: Float = 1f,
     private val iconSlot: String? = null
 ) : KeyView(ctx, theme, def, horizontalGapScale), SwipeHintAwareKeyView {
-    private enum class AltTextLayoutMode {
-        TopRight,
-        TopCenter,
-        Bottom,
-        Hidden
-    }
-
     private val baseAltTextSizeSp = org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
         "key_alt_font", 10.666667f
     )
     private var currentMainTextScale = 1f
-    private var lastLayoutMode: AltTextLayoutMode? = null
+    private var lastLayoutMode: PunctuationPosition? = null
     private var iconThemeTintWithTheme: Boolean? = null
 
     // Reused for measuring main-text height in resolveLayoutMode().
@@ -949,18 +905,12 @@ class ImageAltTextKeyView(
         altText.gravity = Gravity.CENTER
     }
 
-    private fun resolveLayoutMode(keyHeight: Int): AltTextLayoutMode {
-        if (altText.text.isNullOrBlank()) return AltTextLayoutMode.Hidden
+    private fun resolveLayoutMode(keyHeight: Int): PunctuationPosition {
+        if (altText.text.isNullOrBlank()) return PunctuationPosition.None
         val pref = ThemeManager.prefs.punctuationPosition.getValue()
-        if (pref == PunctuationPosition.None) return AltTextLayoutMode.Hidden
+        if (pref == PunctuationPosition.None) return PunctuationPosition.None
 
-        val preferred = when (pref) {
-            PunctuationPosition.TopRight -> AltTextLayoutMode.TopRight
-            PunctuationPosition.TopCenter -> AltTextLayoutMode.TopCenter
-            PunctuationPosition.Bottom -> AltTextLayoutMode.Bottom
-            PunctuationPosition.None -> AltTextLayoutMode.Hidden
-        }
-        if (keyHeight <= 0) return preferred
+        if (keyHeight <= 0) return pref
 
         val contentHeight = keyHeight - vMargin * 2
         val measuredIconHeight = img.measuredHeight.takeIf { it > 0 } ?: 0
@@ -987,27 +937,7 @@ class ImageAltTextKeyView(
             cachedAltTextHeight = h
             h
         }
-        val normalizedMainHeight = max(iconHeight, mainHeight)
-        val compactMinHeight = max(normalizedMainHeight, altHeight + cornerLabelTopSafeInset)
-        val stackedMinHeight = normalizedMainHeight + altHeight + dp(1)
-
-        return when (preferred) {
-            AltTextLayoutMode.Bottom -> when {
-                contentHeight >= stackedMinHeight -> AltTextLayoutMode.Bottom
-                contentHeight >= compactMinHeight -> AltTextLayoutMode.TopRight
-                else -> AltTextLayoutMode.Hidden
-            }
-            AltTextLayoutMode.TopCenter -> when {
-                contentHeight >= stackedMinHeight -> AltTextLayoutMode.TopCenter
-                contentHeight >= compactMinHeight -> AltTextLayoutMode.TopRight
-                else -> AltTextLayoutMode.Hidden
-            }
-            AltTextLayoutMode.TopRight -> when {
-                contentHeight >= compactMinHeight -> AltTextLayoutMode.TopRight
-                else -> AltTextLayoutMode.Hidden
-            }
-            AltTextLayoutMode.Hidden -> AltTextLayoutMode.Hidden
-        }
+        return pref.fitToKey(contentHeight, max(iconHeight, mainHeight), altHeight, cornerLabelTopSafeInset)
     }
 
     private fun applyLayout(keyHeight: Int = appearanceView.height) {
@@ -1015,10 +945,10 @@ class ImageAltTextKeyView(
         if (mode == lastLayoutMode) return
         lastLayoutMode = mode
         when (mode) {
-            AltTextLayoutMode.Bottom -> applyBottomAltTextPosition()
-            AltTextLayoutMode.TopRight -> applyTopRightAltTextPosition()
-            AltTextLayoutMode.TopCenter -> applyTopCenterAltTextPosition()
-            AltTextLayoutMode.Hidden -> applyNoAltTextPosition()
+            PunctuationPosition.Bottom -> applyBottomAltTextPosition()
+            PunctuationPosition.TopRight -> applyTopRightAltTextPosition()
+            PunctuationPosition.TopCenter -> applyTopCenterAltTextPosition()
+            PunctuationPosition.None -> applyNoAltTextPosition()
         }
     }
 
@@ -1028,12 +958,8 @@ class ImageAltTextKeyView(
     }
 
     override fun shouldTriggerAltBySwipe(totalY: Int, fallback: SwipeSymbolDirection): Boolean {
-        if (totalY == 0) return false
-        return when (lastLayoutMode ?: resolveLayoutMode(appearanceView.height)) {
-            AltTextLayoutMode.Bottom -> totalY > 0
-            AltTextLayoutMode.TopRight, AltTextLayoutMode.TopCenter -> totalY < 0
-            AltTextLayoutMode.Hidden -> fallback.checkY(totalY)
-        }
+        val position = lastLayoutMode ?: resolveLayoutMode(appearanceView.height)
+        return position.acceptsSwipe(totalY, fallback)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

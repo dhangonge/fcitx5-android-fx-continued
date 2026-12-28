@@ -937,4 +937,6 @@
     <string name="voice_error_audio_construct">AudioRecord construct denied: %s</string>
     <string name="voice_error_audio_not_init">AudioRecord not initialized</string>
     <string name="voice_error_audio_start_failed">startRecording failed: %s</string>
+    <string name="swipe_symbol_behavior_summary">Swipe toward the symbol shown on the key. Change its position under Theme → Configure → Punctuation position.</string>
+    <string name="punctuation_position_summary">Short keys may move the symbol to the top right or hide it. Set the swipe direction for hidden symbols under Keys and gestures.</string>
 </resources>

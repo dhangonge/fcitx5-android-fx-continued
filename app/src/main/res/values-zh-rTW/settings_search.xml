@@ -23,4 +23,5 @@
     <string name="settings_search_prompt">輸入設定名稱或關鍵字</string>
     <string name="settings_search_matched">相關設定</string>
     <string name="settings_search_dangerous">定位設定 · 操作需在頁面內確認</string>
+    <string name="settings_search_alias_swipe_symbols">上滑|下滑|上划|下划|滑動輸入數字|滑動輸入標點|符號位置|標點符號的位置|符號滑動方向</string>
 </resources>

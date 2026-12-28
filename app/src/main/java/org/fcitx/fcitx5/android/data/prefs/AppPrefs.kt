@@ -223,7 +223,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val swipeSymbolDirection = enumList(
             R.string.swipe_symbol_behavior,
             "swipe_symbol_behavior",
-            SwipeSymbolDirection.Down
+            SwipeSymbolDirection.Down,
+            R.string.swipe_symbol_behavior_summary
         )
         val longPressDelay = int(
             R.string.keyboard_long_press_delay,
