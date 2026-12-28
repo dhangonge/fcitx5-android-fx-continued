@@ -60,6 +60,7 @@ import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.BuildConfig
+import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
@@ -86,6 +87,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchInputRouter
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
+import org.fcitx.fcitx5.android.input.cursor.shouldSendEditorArrow
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
@@ -770,28 +772,25 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
-    private fun handleArrowKey(keyCode: Int) {
-        val ic = currentInputConnection ?: run {
-            sendDownUpKeyEvents(keyCode)
-            return
+    internal fun handleArrowKey(keyCode: Int) {
+        val ic = currentInputConnection ?: return
+        val info = currentInputEditorInfo ?: return
+        val type = info.inputType and InputType.TYPE_MASK_CLASS
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        val rawKeys = type == InputType.TYPE_NULL ||
+            (type == InputType.TYPE_CLASS_TEXT && variation == InputType.TYPE_TEXT_VARIATION_URI) ||
+            (capabilityFlags.flags and CapabilityFlag.PasswordOrSensitive.flag) != 0UL
+        val backward = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> true
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> false
+            else -> return
         }
-        val editorInfo = currentInputEditorInfo
-        val type = editorInfo.inputType and InputType.TYPE_MASK_CLASS
-        val variation = editorInfo.inputType and InputType.TYPE_MASK_VARIATION
-        if (type == InputType.TYPE_NULL ||
-            type == InputType.TYPE_CLASS_TEXT && variation == InputType.TYPE_TEXT_VARIATION_URI
-        ) {
-            sendDownUpKeyEvents(keyCode)
-            return
+        // Editors may use an unhandled DPAD at the edge to focus another view.
+        val horizontal = keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        val send = shouldSendEditorArrow(selection.latest, backward, horizontal, rawKeys) { before ->
+            if (before) ic.getTextBeforeCursor(2, 0) else ic.getTextAfterCursor(2, 0)
         }
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                sendDownUpKeyEvents(keyCode)
-            }
-        }
+        if (send) sendDownUpKeyEvents(keyCode)
     }
 
     fun commitText(text: String, cursor: Int = -1) {

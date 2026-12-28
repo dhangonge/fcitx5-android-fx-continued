@@ -42,7 +42,13 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
     }
 
     private fun sendDirectionKey(keyEventCode: Int) {
-        service.sendCombinationKeyEvents(keyEventCode, shift = hasSelection || userSelection)
+        if (!hasSelection && !userSelection &&
+            keyEventCode != KeyEvent.KEYCODE_MOVE_HOME && keyEventCode != KeyEvent.KEYCODE_MOVE_END
+        ) {
+            service.handleArrowKey(keyEventCode)
+        } else {
+            service.sendCombinationKeyEvents(keyEventCode, shift = hasSelection || userSelection)
+        }
     }
 
     private val ui by lazy {
