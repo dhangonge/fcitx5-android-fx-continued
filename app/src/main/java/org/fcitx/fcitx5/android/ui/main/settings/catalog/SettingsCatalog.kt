@@ -117,6 +117,7 @@ object SettingsCatalog {
     )
     val actions = listOf(
         Action("split_keyboard_calibration", R.string.split_keyboard_calibration_title, "layout", SettingsTarget.Section("layout"), Kind.TOOL, false),
+        Action("custom_key_sound", R.string.custom_key_sound, "feedback", SettingsTarget.Section("feedback"), Kind.TOOL),
         Action("tool_edit_buttons", R.string.edit_buttons, "toolbar", SettingsTarget.Section("toolbar"), Kind.TOOL, false),
         Action("tool_voice_models", R.string.voice_model_manage_title, "voice", SettingsTarget.Section("voice"), Kind.TOOL, false),
         Action("tool_fontset_editor", R.string.edit_fontset, "icons", SettingsTarget.Section("icons"), Kind.TOOL, false),

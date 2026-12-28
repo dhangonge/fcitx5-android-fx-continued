@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
@@ -13,6 +14,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.InputFeedbacks
+import org.fcitx.fcitx5.android.data.KeySounds
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
@@ -33,11 +36,17 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
     protected open val selectedKeys: Set<String> get() = KEYS_BY_GROUP[group] ?: emptySet()
     protected open val selectedTools: Set<String> get() = when (group) {
         GROUP_LAYOUT -> setOf(CALIBRATION_PREF_KEY)
-        GROUP_EDITORS -> setOf("tool_fontset_editor", "tool_popup_editor", "tool_text_layout_editor", TEXT_LAYOUT_FILE_SELECT_PREF_KEY, "tool_numeric_layout_override", "tool_web_editor_bridge")
+        GROUP_FEEDBACK -> setOf(KEY_SOUND_PREF_KEY)
+        GROUP_EDITORS -> EDITOR_TOOLS
         GROUP_TOOLBAR -> setOf("tool_edit_buttons", "tool_voice_models")
         else -> emptySet()
     }
     override fun getPageTitle() = getString(groupTitleRes(group))
+
+    private val soundPref get() = AppPrefs.getInstance().keyboard.customKeySound
+    private val pickKeySound = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) changeKeySound { KeySounds.import(uri) }
+    }
 
     private var calibrationPreference: Preference? = null
     private var textLayoutFileSelectPreference: Preference? = null
@@ -90,8 +99,14 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
             AppPrefs.getInstance().keyboard.registerOnChangeListener(onSplitEnabledChangeListener)
         }
 
+        if (KEY_SOUND_PREF_KEY in selectedTools) {
+            addTool(screen, KEY_SOUND_PREF_KEY, R.string.custom_key_sound, keySoundSummary()) {
+                showKeySounds()
+            }
+        }
+
         // Tools retain their original dialogs and preference keys.
-        if (selectedTools.isNotEmpty()) {
+        if (selectedTools.any { it in EDITOR_TOOLS }) {
             addTool(screen, "tool_fontset_editor",
                 R.string.edit_fontset, ""
             ) { startActivity(Intent(requireContext(), FontsetEditorActivity::class.java)) }
@@ -176,6 +191,70 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
         screen: PreferenceScreen, key: String, titleRes: Int, summaryRes: Int,
         onClick: () -> Unit
     ): Preference? = addTool(screen, key, titleRes, getString(summaryRes), onClick)
+
+    private fun keySoundSummary() =
+        soundPref.getValue().ifBlank { getString(R.string.system_default) } +
+            "\n" + getString(R.string.key_sound_limits)
+
+    private fun changeKeySound(change: suspend () -> String) {
+        val row = findPreference<Preference>(KEY_SOUND_PREF_KEY) ?: return
+        if (!row.isEnabled) return
+        row.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                soundPref.setValue(change())
+                row.summary = keySoundSummary()
+                InputFeedbacks.syncSystemPrefs()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toast(getString(R.string.key_sound_error))
+            } finally {
+                row.isEnabled = true
+            }
+        }
+    }
+
+    private fun showKeySounds() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val names = try {
+                KeySounds.names()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toast(getString(R.string.key_sound_error))
+                return@launch
+            }
+            val current = soundPref.getValue()
+            val selected = names.indexOf(current) + 1
+            val labels = listOf(getString(R.string.system_default)) + names
+            val dialog = MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.custom_key_sound)
+                .setSingleChoiceItems(labels.toTypedArray(), selected) { d, index ->
+                    changeKeySound { if (index == 0) "" else names[index - 1] }
+                    d.dismiss()
+                }
+                .setNeutralButton(R.string.import_key_sound) { _, _ ->
+                    pickKeySound.launch(arrayOf("audio/*"))
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+            if (selected > 0) {
+                dialog.setPositiveButton(R.string.delete) { _, _ ->
+                    MaterialAlertDialogBuilder(requireContext())
+                        .setMessage(getString(R.string.delete_key_sound, current))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.delete) { _, _ ->
+                            changeKeySound {
+                                check(KeySounds.remove(current))
+                                ""
+                            }
+                        }
+                        .show()
+                }
+            }
+            dialog.show()
+        }
+    }
 
     private fun buildCurrentTextLayoutFileSummary() = getString(
         R.string.text_keyboard_layout_file_select_summary,
@@ -324,8 +403,14 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
     }
 
     companion object {
+        private const val KEY_SOUND_PREF_KEY = "custom_key_sound"
         private const val CALIBRATION_PREF_KEY = "split_keyboard_calibration"
         private const val TEXT_LAYOUT_FILE_SELECT_PREF_KEY = "text_keyboard_layout_file_select"
+
+        private val EDITOR_TOOLS = setOf(
+            "tool_fontset_editor", "tool_popup_editor", "tool_text_layout_editor",
+            TEXT_LAYOUT_FILE_SELECT_PREF_KEY, "tool_numeric_layout_override", "tool_web_editor_bridge"
+        )
 
         const val GROUP_LAYOUT = 0
         const val GROUP_BEHAVIOR = 1

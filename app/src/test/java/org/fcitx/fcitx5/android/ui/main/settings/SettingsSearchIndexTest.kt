@@ -79,6 +79,12 @@ class SettingsSearchIndexTest {
         }
     }
 
+    @Test fun customSoundOpensFeedbackWithoutLaunchingAFilePicker() {
+        val row = localizedIndex("values-zh-rCN").search("自定义按键音").first().entry
+        assertEquals(SettingsTarget.Section("feedback"), row.target)
+        assertEquals("custom_key_sound", row.focusKey)
+    }
+
     @Test fun dangerousActionsOnlyDescribeNavigationAndFocus() {
         val index = localizedIndex("values-zh-rCN")
         val dangerous = setOf("tool_web_editor_bridge", "action_browse_user_data", "action_export_user_data", "action_import_user_data", "action_restart_fcitx", "action_rebuild_data", "action_clear_clipboard", "action_heap_dump")

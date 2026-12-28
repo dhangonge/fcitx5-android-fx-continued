@@ -31,6 +31,7 @@ object InputFeedbacks {
 
     fun syncSystemPrefs() {
         systemSoundEffects = getSystemSettings<Int>(Settings.System.SOUND_EFFECTS_ENABLED) == 1
+        KeySounds.select(if (soundEnabled()) customKeySound else "")
         // it says "Replaced by using android.os.VibrationAttributes.USAGE_TOUCH"
         // but gives no clue about how to use it, and this one still works
         @Suppress("DEPRECATION")
@@ -40,6 +41,7 @@ object InputFeedbacks {
     private val keyboardPrefs = AppPrefs.getInstance().keyboard
 
     private val soundOnKeyPress by keyboardPrefs.soundOnKeyPress
+    private val customKeySound by keyboardPrefs.customKeySound
     private val soundOnKeyPressVolume by keyboardPrefs.soundOnKeyPressVolume
     private val hapticOnKeyPress by keyboardPrefs.hapticOnKeyPress
     private val hapticOnKeyUp by keyboardPrefs.hapticOnKeyUp
@@ -141,11 +143,21 @@ object InputFeedbacks {
 
     private val audioManager = appContext.audioManager
 
+    private fun soundEnabled() = when (soundOnKeyPress) {
+        InputFeedbackMode.Enabled -> true
+        InputFeedbackMode.Disabled -> false
+        InputFeedbackMode.FollowingSystem -> systemSoundEffects
+    }
+
     fun soundEffect(effect: SoundEffect) {
-        when (soundOnKeyPress) {
-            InputFeedbackMode.Enabled -> {}
-            InputFeedbackMode.Disabled -> return
-            InputFeedbackMode.FollowingSystem -> if (!systemSoundEffects) return
+        if (!soundEnabled()) return
+        val volume = soundOnKeyPressVolume
+        val sound = customKeySound
+        if (sound.isNotEmpty()) {
+            if (audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL ||
+                audioManager.isStreamMute(AudioManager.STREAM_SYSTEM)
+            ) return
+            if (KeySounds.play(sound, volume)) return
         }
         val fx = when (effect) {
             SoundEffect.Standard -> AudioManager.FX_KEYPRESS_STANDARD
@@ -153,7 +165,6 @@ object InputFeedbacks {
             SoundEffect.Delete -> AudioManager.FX_KEYPRESS_DELETE
             SoundEffect.Return -> AudioManager.FX_KEYPRESS_RETURN
         }
-        val volume = soundOnKeyPressVolume
         if (volume == 0) {
             audioManager.playSoundEffect(fx, -1f)
         } else {

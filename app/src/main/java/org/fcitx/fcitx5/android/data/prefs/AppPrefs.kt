@@ -174,6 +174,9 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "sound_on_keypress",
             InputFeedbackMode.FollowingSystem
         )
+        val customKeySound = ManagedPreference.PString(
+            sharedPreferences, "custom_key_sound", ""
+        ).apply { register() }
         val soundOnKeyPressVolume = int(
             R.string.button_sound_volume,
             "button_sound_volume",

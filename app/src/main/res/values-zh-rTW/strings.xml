@@ -350,6 +350,11 @@
     <string name="following_system_settings">跟隨系統設定</string>
     <string name="button_sound">按鍵音</string>
     <string name="button_sound_volume">按鍵音音量</string>
+    <string name="custom_key_sound">自訂按鍵音</string>
+    <string name="key_sound_limits">可匯入不超過 2 秒、1 MiB 的音效，所有按鍵共用。</string>
+    <string name="import_key_sound">匯入音效</string>
+    <string name="delete_key_sound">刪除已匯入的「%1$s」並還原系統音效？</string>
+    <string name="key_sound_error">無法變更按鍵音，請選擇本機可播放的短音訊。</string>
     <string name="clipboard_return_after_paste">貼上後返回</string>
     <string name="clipboard_keep_order">保持剪貼簿原順序</string>
     <string name="clipboard_keep_order_summary">重複複製或貼上現有項目時保留原位，新內容仍排在前面。</string>

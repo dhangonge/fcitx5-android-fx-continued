@@ -47,7 +47,7 @@ class SettingsCatalogTest {
     @Test fun staticActionsAndHomeAreCompleteAndUnique() {
         assertEquals(16, SettingsCatalog.home.size)
         assertEquals(4, SettingsCatalog.home.map { it.group }.toSet().size)
-        assertEquals(mapOf(Kind.TOOL to 9, Kind.DATA to 3, Kind.SYNC to 1, Kind.DEVELOPER to 7, Kind.ABOUT to 9, Kind.CORE to 1), SettingsCatalog.actions.groupingBy { it.kind }.eachCount())
+        assertEquals(mapOf(Kind.TOOL to 10, Kind.DATA to 3, Kind.SYNC to 1, Kind.DEVELOPER to 7, Kind.ABOUT to 9, Kind.CORE to 1), SettingsCatalog.actions.groupingBy { it.kind }.eachCount())
         val keys = SettingsCatalog.items.map { it.key } + SettingsCatalog.actions.map { it.key }
         assertEquals(keys.size, keys.toSet().size)
         val supported = setOf("input", "addons", "theme", "candidates", "clipboard", "symbols", "plugins", "backup", "about", "developer", "global")
