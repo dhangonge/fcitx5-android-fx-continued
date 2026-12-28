@@ -106,7 +106,7 @@ jobs:
             --tests 'org.fcitx.fcitx5.android.ui.main.settings.SettingsSliderSpecTest' \
             --tests 'org.fcitx.fcitx5.android.utils.AtomicFileCommitTest' \
             --tests 'org.fcitx.fcitx5.android.ui.main.update.*' \
-            --tests 'org.fcitx.fcitx5.android.clipboardsync.ClipboardIpcControllerTest' \
+            --tests 'org.fcitx.fcitx5.android.clipboardsync.*' \
             --tests 'org.fcitx.fcitx5.android.ui.main.settings.behavior.webeditor.WebEditorSessionLifecycleTest'
           grep -h '<testsuite ' lib/voice-asr/build/test-results/testDebugUnitTest/TEST-*.xml app/build/test-results/testFxDebugUnitTest/TEST-*.xml
 

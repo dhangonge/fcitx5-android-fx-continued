@@ -72,17 +72,6 @@ class MainService : FcitxPluginService() {
         private const val PREF_PASSWORD = "password"
         private const val SERVER_PROFILE_TYPE_KEY = "server_profile_type"
         private const val SERVER_ADDRESS_KEY = "server_address"
-        private const val SERVER_ADDRESS_SYNC_CLIPBOARD_KEY = "server_address_syncclipboard"
-        private const val SERVER_ADDRESS_ONE_CLIP_KEY = "server_address_oneclip"
-        private const val SERVER_ADDRESS_CLIP_CASCADE_KEY = "server_address_clipcascade"
-        private const val SERVER_ADDRESS_CUSTOM_KEY = "server_address_custom"
-        private const val PROFILE_SYNC_CLIPBOARD = "syncclipboard"
-        private const val PROFILE_ONE_CLIP = "oneclip"
-        private const val PROFILE_CLIP_CASCADE = "clipcascade"
-        private const val PROFILE_CUSTOM = "custom"
-        private const val DEFAULT_SYNC_CLIPBOARD_URL = "http://192.168.10.45:5033"
-        private const val DEFAULT_ONE_CLIP_URL = "http://192.168.10.45:8899"
-        private const val DEFAULT_CLIP_CASCADE_URL = "http://192.168.10.45:8080"
         private val CONNECTIVITY_RETRY_DELAYS_MS = longArrayOf(3_000L, 10_000L, 30_000L)
         private const val EVENT_BACKEND_HEALTH_CHECK_MS = 30_000L
         private const val EVENT_BACKEND_FALLBACK_PULL_MS = 60_000L
@@ -110,14 +99,15 @@ class MainService : FcitxPluginService() {
             "org.fcitx.fcitx5.android.clipboardsync.action.SUPPRESS_REMOTE_CLIPBOARD"
         private const val EXTRA_START_REASON = "start_reason"
         private const val EXTRA_FORCE_ENABLE_SYNC = "force_enable_sync"
+        private const val EXTRA_CAPTURED_TARGET = "captured_target"
         private const val EXTRA_CAPTURED_CLIPBOARD_CONTENT = "captured_clipboard_content"
         private const val EXTRA_SUPPRESSED_REMOTE_ITEMS = "suppressed_remote_items"
         private const val PREF_PENDING_UPLOADS = "pending_uploads"
         private const val PREF_REMOTE_REVISIONS = "remote_revisions"
+        private const val PREF_LAST_TARGET = "last_sync_target"
         private const val PREF_LAST_SYNCED_CONTENT = "last_synced_content"
         private const val PREF_SUPPRESSED_REMOTE_ITEMS = "suppressed_remote_items"
         private const val PREF_RECENT_UPLOADED_FILES = "recent_uploaded_files"
-        private const val MAX_PENDING_UPLOADS = 50
         private const val MAX_SUPPRESSED_REMOTE_ITEMS = 256
         private const val MAX_RECENT_UPLOADED_FILES = 64
         private const val RECENT_UPLOADED_FILE_TTL_MS = 10 * 60 * 1000L
@@ -185,8 +175,12 @@ class MainService : FcitxPluginService() {
 
         fun submitCapturedClipboard(context: Context, content: String, reason: String = "manual-capture") {
             if (content.isBlank()) return
+            val settings = defaultSharedPreferencesOrNull(context) ?: return
+            val target = SyncTarget.read(settings.all)
+            if (target.address.isBlank()) return
             val intent = Intent(context, MainService::class.java).apply {
                 action = ACTION_INGEST_CAPTURED_CLIPBOARD
+                putExtra(EXTRA_CAPTURED_TARGET, target.identity)
                 putExtra(EXTRA_START_REASON, reason)
                 putExtra(EXTRA_CAPTURED_CLIPBOARD_CONTENT, content)
             }
@@ -258,10 +252,11 @@ class MainService : FcitxPluginService() {
     }
     private var clipboardListenerRegistered = false
     private var prefsListenerRegistered = false
-    private var clipCascadeClient: ClipCascadeClient? = null
-    private var oneClipClient: OneClipEventClient? = null
+    private class CascadeSession(val target: SyncTarget, val client: ClipCascadeClient)
+    @Volatile private var cascadeSession: CascadeSession? = null
+    @Volatile private var oneClipClient: OneClipEventClient? = null
     private var lastNetworkAvailableAt = 0L
-    private var activeEndpointIdentity: String? = null
+    @Volatile private var activeEndpointIdentity: String? = null
 
     // Cache to avoid circular updates (Pull -> Local -> Push -> Loop)
     private var lastLocalContent: String? = null
@@ -275,8 +270,8 @@ class MainService : FcitxPluginService() {
     private val pendingUploadMutex = Mutex()
     private val pendingUploadDrainMutex = Mutex()
     private val ignoredRemoteClipboardContents = linkedSetOf<String>()
-    private val pendingUploads = mutableListOf<PendingUploadEntry>()
-    private val storedRemoteRevisions = mutableMapOf<String, String>()
+    private val pendingUploads = PendingUploads()
+    private val storedRemoteRevisions = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val suppressedRemoteClipboardContents = linkedSetOf<String>()
     private val recentUploadedFiles = mutableListOf<RecentUploadedFile>()
     // Track imported profile IDs to avoid duplicate imports within a sync cycle
@@ -330,7 +325,7 @@ class MainService : FcitxPluginService() {
         Log.d(TAG, "MainService onCreate")
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
         loadPersistentSyncState()
-        lastUploadedContent = prefs.getString(PREF_LAST_SYNCED_CONTENT, null)
+        ensureEndpointState(currentEndpoint())
         createNotificationChannelIfNeeded()
     }
 
@@ -359,7 +354,6 @@ class MainService : FcitxPluginService() {
         registerScreenStateReceiverIfNeeded()
         updateScreenshotWatcher()
         refreshSyncRuntime()
-        handleSystemClipboardChanged()
     }
 
     override fun stop() {
@@ -385,9 +379,13 @@ class MainService : FcitxPluginService() {
     }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == SERVER_ADDRESS_KEY || key == PREF_USERNAME || key == PREF_PASSWORD || key == SERVER_PROFILE_TYPE_KEY) {
+        if (key == SERVER_ADDRESS_KEY || key == PREF_USERNAME || key == PREF_PASSWORD ||
+            key == SERVER_PROFILE_TYPE_KEY || key == "username_${prefs.getString(SERVER_PROFILE_TYPE_KEY, null)}" ||
+            key == "password_${prefs.getString(SERVER_PROFILE_TYPE_KEY, null)}"
+        ) {
             Log.d(TAG, "Sync credential/config changed: $key, resetting sync cache")
             resetRemoteCache()
+            ensureEndpointState(currentEndpoint())
             resetFailureState()
             refreshSyncRuntime()
         } else if (
@@ -410,7 +408,10 @@ class MainService : FcitxPluginService() {
     }
 
     private fun handleLocalClipboardUpdate(content: String, origin: String) {
+        if (!prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)) return
         if (content.isBlank()) return
+        val endpoint = currentEndpoint()
+        if (endpoint.address.isBlank()) return
         val normalizedContent = OutgoingClipboardFilter.transform(this, ipc.snapshot?.remote, content)
         if (consumeIgnoredRemoteClipboardContent(normalizedContent)) {
             return
@@ -422,10 +423,7 @@ class MainService : FcitxPluginService() {
             lastLocalContent = normalizedContent
         }
         scope.launch {
-            val queued = enqueuePendingUpload(normalizedContent)
-            if (!queued) {
-                return@launch
-            }
+            enqueuePendingUpload(endpoint, normalizedContent) ?: return@launch
             Log.d(TAG, "[Push] Detected local change from $origin, queued for upload")
             flushPendingUploads("local-change:$origin")
         }
@@ -484,7 +482,7 @@ class MainService : FcitxPluginService() {
                 }
 
                 val connected = when (backend) {
-                    ServerBackend.CLIPCASCADE -> clipCascadeClient?.isConnected() == true
+                    ServerBackend.CLIPCASCADE -> cascadeSession?.client?.isConnected() == true
                     ServerBackend.ONECLIP -> oneClipClient?.isConnected() == true
                     ServerBackend.SYNCCLIPBOARD -> true
                 }
@@ -495,14 +493,14 @@ class MainService : FcitxPluginService() {
                 }
 
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastSuccessfulRemoteSyncAt >= currentFallbackPullDelayMs()) {
+                if (backend == ServerBackend.ONECLIP && now - lastSuccessfulRemoteSyncAt >= currentFallbackPullDelayMs()) {
                     try {
                         checkRemoteClipboard()
                         flushPendingUploads("health-fallback")
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        Log.e(TAG, "[Health] Fallback pull failed for ${endpoint.address}", error)
+                        Log.w(TAG, "[Health] Fallback pull failed for $backend")
                         handleConnectivityFailure(endpoint, error)
                     }
                 }
@@ -567,11 +565,7 @@ class MainService : FcitxPluginService() {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (handleConnectivityFailure(endpoint, e)) {
-                        continue
-                    }
-                    Log.e(TAG, "[Pull] Loop error", e)
-                    delay(5000)
+                    handleConnectivityFailure(endpoint, e)
                 }
             }
         }
@@ -600,19 +594,23 @@ class MainService : FcitxPluginService() {
                     return@launch
                 }
 
-                val username = currentUsernameForProfile(endpoint.profileKey)
-                val password = currentPasswordForProfile(endpoint.profileKey)
+                if (endpoint.backend != ServerBackend.CLIPCASCADE) return@launch
+                val username = endpoint.username
+                val password = endpoint.password
                 val client = ClipCascadeClient(
                     serverUrl = endpoint.address,
                     username = username,
                     password = password
                 )
-                clipCascadeClient = client
+                currentCoroutineContext().ensureActive()
+                if (!endpoint.matches(currentEndpoint())) return@launch
+                cascadeSession = CascadeSession(endpoint, client)
 
                 try {
                     client.connect { data ->
+                        if (cascadeSession?.client !== client || !endpoint.matches(currentEndpoint())) return@connect
                         markBackendActivity()
-                        handleClipCascadeMessage(data)
+                        handleClipCascadeMessage(endpoint, data)
                     }
                     markBackendActivity()
                     resetFailureState()
@@ -624,21 +622,14 @@ class MainService : FcitxPluginService() {
 
                     val error = closeCause as? Exception
                         ?: IOException("ClipCascade websocket disconnected")
-                    if (handleConnectivityFailure(endpoint, error)) {
-                        continue
-                    }
-                    delay(5000)
+                    handleConnectivityFailure(endpoint, error)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (handleConnectivityFailure(endpoint, e)) {
-                        continue
-                    }
-                    Log.e(TAG, "[ClipCascade] Connection loop error", e)
-                    delay(5000)
+                    handleConnectivityFailure(endpoint, e)
                 } finally {
-                    if (clipCascadeClient === client) {
-                        clipCascadeClient = null
+                    if (cascadeSession?.client === client) {
+                        cascadeSession = null
                     }
                     client.close()
                 }
@@ -660,17 +651,19 @@ class MainService : FcitxPluginService() {
                     return@launch
                 }
 
+                if (endpoint.backend != ServerBackend.ONECLIP) return@launch
                 val client = OneClipEventClient(endpoint.address)
                 oneClipClient = client
 
                 try {
                     client.connect { event ->
+                        if (oneClipClient !== client || !endpoint.matches(currentEndpoint())) return@connect
                         markBackendActivity()
                         if (!event.update) {
                             return@connect
                         }
                         scope.launch {
-                            runCatching { checkRemoteClipboard(forceRefresh = true) }
+                            runCatching { checkRemoteClipboard() }
                                 .onFailure { error ->
                                     Log.e(TAG, "[OneClip] Failed to refresh clipboard after SSE event", error)
                                 }
@@ -689,18 +682,11 @@ class MainService : FcitxPluginService() {
 
                     val error = closeCause as? Exception
                         ?: IOException("OneClip SSE disconnected")
-                    if (handleConnectivityFailure(endpoint, error)) {
-                        continue
-                    }
-                    delay(5000)
+                    handleConnectivityFailure(endpoint, error)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (handleConnectivityFailure(endpoint, e)) {
-                        continue
-                    }
-                    Log.e(TAG, "[OneClip] Connection loop error", e)
-                    delay(5000)
+                    handleConnectivityFailure(endpoint, e)
                 } finally {
                     if (oneClipClient === client) {
                         oneClipClient = null
@@ -711,17 +697,18 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private suspend fun checkRemoteClipboard(forceRefresh: Boolean = false) {
+    private suspend fun checkRemoteClipboard() {
         remoteFetchMutex.withLock {
+            if (!shouldRunSyncLoops()) return
             importedProfileIdsInCurrentSync.clear()
             val endpoint = currentEndpoint()
             ensureEndpointState(endpoint)
             val url = endpoint.address
-            val user = currentUsernameForProfile(endpoint.profileKey)
-            val pass = currentPasswordForProfile(endpoint.profileKey)
+            val user = endpoint.username
+            val pass = endpoint.password
             val backend = endpoint.backend
 
-            if (url.isBlank()) return
+            if (url.isBlank() || backend == ServerBackend.CLIPCASCADE) return
 
             val downloadPath = prefs.getString("download_path", null)
             val downloadUri = StoragePathUtils.resolveDownloadUri(
@@ -735,11 +722,12 @@ class MainService : FcitxPluginService() {
                 username = user,
                 pass = pass,
                 backend = backend,
-                lastRevision = if (forceRefresh && backend == ServerBackend.ONECLIP) null else lastRemoteRevision,
+                lastRevision = lastRemoteRevision,
                 downloadDirUri = downloadUri,
                 preDownloadFilter = ::shouldAcceptIncomingMetadata
             )
             currentCoroutineContext().ensureActive()
+            if (!endpoint.matches(currentEndpoint())) return
             noteRemoteSyncSuccess()
 
             val fetchedItems = result.items
@@ -757,7 +745,7 @@ class MainService : FcitxPluginService() {
                         continue
                     }
                     if (isSuppressedRemoteClipboard(data)) {
-                        Log.d(TAG, "[Pull] Skipping locally suppressed remote clipboard item: type=${data.type} text=${data.text}")
+                        Log.d(TAG, "[Pull] Skipping locally suppressed remote clipboard item: type=${data.type}")
                         continue
                     }
                     if (data.text.isBlank() && !data.type.equals("Text", ignoreCase = true)) {
@@ -791,13 +779,14 @@ class MainService : FcitxPluginService() {
             var importedAll = true
             itemsToImport.forEach { data ->
                 val remoteText = data.text
-                Log.d(TAG, "[Pull] Processed data: type=${data.type}, text=$remoteText")
-                acknowledgePendingUploads(remoteText)
+                Log.d(TAG, "[Pull] Processed data: type=${data.type}")
+                acknowledgePendingUploads(endpoint, remoteText)
                 if (shouldSkipRemoteImportForLocalEcho(data, remoteText)) {
                     Log.d(TAG, "[Pull] Skipping echoed local clipboard item in remote history")
                     return@forEach
                 }
                 currentCoroutineContext().ensureActive()
+                if (!endpoint.matches(currentEndpoint())) return
                 importedAll = importRemoteClipboardEntry(data, downloadUri) && importedAll
             }
 
@@ -818,10 +807,11 @@ class MainService : FcitxPluginService() {
                 lastRemoteContent = remoteText
                 lastLocalContent = remoteText
                 lastUploadedContent = remoteText
-                persistLastSyncedContent(remoteText)
+                persistLastSyncedContent(endpoint, remoteText)
                 rememberIgnoredRemoteClipboardContent(remoteText)
 
                 withContext(Dispatchers.Main) {
+                    if (!endpoint.matches(currentEndpoint())) return@withContext
                     if (latestItem.type.equals("Text", ignoreCase = true)) {
                         updateSystemClipboard(remoteText)
                     } else {
@@ -909,7 +899,7 @@ class MainService : FcitxPluginService() {
                 markRemoteClip(it, rootUri)
             }
             clipboard.setPrimaryClip(clip)
-            Log.d(TAG, "[Pull] System clipboard updated with URI: $uri")
+            Log.d(TAG, "[Pull] System clipboard updated with URI")
         } catch (e: Exception) {
             Log.e(TAG, "[Pull] Failed to update system clipboard with URI", e)
         }
@@ -930,7 +920,7 @@ class MainService : FcitxPluginService() {
         handleLocalClipboardUpdate(content, "system-clipboard")
     }
 
-    private fun handleClipCascadeMessage(data: ClipCascadeClipboardData) {
+    private fun handleClipCascadeMessage(endpoint: SyncTarget, data: ClipCascadeClipboardData) {
         val normalizedType = data.type.lowercase(Locale.ROOT)
         val payloadFingerprint = buildClipCascadePayloadFingerprint(data)
         Log.d(TAG, "[ClipCascade] Received remote payload type=$normalizedType size=${data.payload.length}")
@@ -943,30 +933,33 @@ class MainService : FcitxPluginService() {
         }
 
         scope.launch {
+            if (!endpoint.matches(currentEndpoint())) return@launch
             when (normalizedType) {
                 "text" -> {
                     if (!shouldAcceptIncomingText(data.payload)) {
                         Log.d(TAG, "[ClipCascade] Rejected text payload by receive filter")
                         return@launch
                     }
-                    acknowledgePendingUploads(data.payload)
-                    rememberAcceptedRemotePayload(payloadFingerprint)
+                    acknowledgePendingUploads(endpoint, data.payload)
+                    rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
                     withContext(Dispatchers.Main) {
+                        if (!endpoint.matches(currentEndpoint())) return@withContext
                         updateSystemClipboard(data.payload)
                     }
                 }
 
-                "image" -> handleClipCascadeImage(data, payloadFingerprint)
+                "image" -> handleClipCascadeImage(endpoint, data, payloadFingerprint)
 
-                "file_eager" -> handleClipCascadeFileEager(data, payloadFingerprint)
+                "file_eager" -> handleClipCascadeFileEager(endpoint, data, payloadFingerprint)
 
                 "file_stub" -> {
                     if (!shouldAcceptIncomingBinary(data.filename, null)) {
                         Log.d(TAG, "[ClipCascade] Rejected file placeholder by receive filter")
                         return@launch
                     }
-                    rememberAcceptedRemotePayload(payloadFingerprint)
+                    rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
                     withContext(Dispatchers.Main) {
+                        if (!endpoint.matches(currentEndpoint())) return@withContext
                         updateSystemClipboard(buildClipCascadeFileStubSummary(data))
                     }
                 }
@@ -976,7 +969,7 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private suspend fun handleClipCascadeImage(data: ClipCascadeClipboardData, payloadFingerprint: String) {
+    private suspend fun handleClipCascadeImage(endpoint: SyncTarget, data: ClipCascadeClipboardData, payloadFingerprint: String) {
         val bytes = runCatching { Base64.decode(data.payload, Base64.DEFAULT) }
             .getOrElse { error ->
                 Log.e(TAG, "[ClipCascade] Failed to decode image payload", error)
@@ -996,15 +989,17 @@ class MainService : FcitxPluginService() {
             bytes = bytes,
             mimeType = mimeType
         )
-        if (savedUri != null) {
-            rememberAcceptedRemotePayload(payloadFingerprint)
+        if (savedUri != null && endpoint.matches(currentEndpoint())) {
+            rememberIgnoredRemoteClipboardContent(savedUri.toString())
+            rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
             withContext(Dispatchers.Main) {
+                if (!endpoint.matches(currentEndpoint())) return@withContext
                 updateSystemClipboardWithUri(savedUri, downloadUri)
             }
         }
     }
 
-    private suspend fun handleClipCascadeFileEager(data: ClipCascadeClipboardData, payloadFingerprint: String) {
+    private suspend fun handleClipCascadeFileEager(endpoint: SyncTarget, data: ClipCascadeClipboardData, payloadFingerprint: String) {
         val bytes = runCatching { Base64.decode(data.payload, Base64.DEFAULT) }
             .getOrElse { error ->
                 Log.e(TAG, "[ClipCascade] Failed to decode file payload", error)
@@ -1025,9 +1020,11 @@ class MainService : FcitxPluginService() {
             fileName = fileName,
             bytes = bytes
         )
-        if (savedUri != null) {
-            rememberAcceptedRemotePayload(payloadFingerprint)
+        if (savedUri != null && endpoint.matches(currentEndpoint())) {
+            rememberIgnoredRemoteClipboardContent(savedUri.toString())
+            rememberAcceptedRemotePayload(endpoint, payloadFingerprint)
             withContext(Dispatchers.Main) {
+                if (!endpoint.matches(currentEndpoint())) return@withContext
                 updateSystemClipboardWithUri(savedUri, downloadUri)
             }
         }
@@ -1075,6 +1072,9 @@ class MainService : FcitxPluginService() {
             .getOrNull()
             ?: return null
         if (clip.itemCount == 0) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            clip.description.extras?.getString(ClipboardMetadata.EXTRA_SOURCE) == ClipboardMetadata.SOURCE_REMOTE
+        ) return null
         val item = clip.getItemAt(0)
         item.uri?.toString()?.let { return it }
         item.text?.toString()?.takeIf { it.isNotEmpty() }?.let { return it }
@@ -1182,7 +1182,7 @@ class MainService : FcitxPluginService() {
     }
 
     private fun refreshAfterConnection() {
-        if (currentEndpoint().backend != ServerBackend.SYNCCLIPBOARD) return
+        if (!shouldRunSyncLoops() || currentEndpoint().backend != ServerBackend.SYNCCLIPBOARD) return
         scope.launch {
             runCatching { checkRemoteClipboard() }
                 .onFailure { Log.w(TAG, "Failed to refresh SyncClipboard after Fcitx IPC connected", it) }
@@ -1243,8 +1243,9 @@ class MainService : FcitxPluginService() {
 
             ACTION_INGEST_CAPTURED_CLIPBOARD -> {
                 val content = intent.getStringExtra(EXTRA_CAPTURED_CLIPBOARD_CONTENT).orEmpty()
-                if (content.isNotBlank()) {
-                    forceUploadClipboard(content, "manual-capture")
+                val target = currentEndpoint()
+                if (target.identity == intent.getStringExtra(EXTRA_CAPTURED_TARGET)) {
+                    forceUploadClipboard(content, "manual-capture", target)
                 }
             }
 
@@ -1416,11 +1417,11 @@ class MainService : FcitxPluginService() {
         lastBackendActivityAt = SystemClock.elapsedRealtime()
     }
 
-    private fun rememberAcceptedRemotePayload(payloadFingerprint: String) {
+    private fun rememberAcceptedRemotePayload(endpoint: SyncTarget, payloadFingerprint: String) {
         lastRemoteContent = payloadFingerprint
         lastLocalContent = payloadFingerprint
         lastUploadedContent = payloadFingerprint
-        persistLastSyncedContent(payloadFingerprint)
+        persistLastSyncedContent(endpoint, payloadFingerprint)
         rememberIgnoredRemoteClipboardContent(payloadFingerprint)
         noteRemoteSyncSuccess()
     }
@@ -1473,8 +1474,9 @@ class MainService : FcitxPluginService() {
     }
 
     private fun disconnectClipCascadeClient() {
-        clipCascadeClient?.close()
-        clipCascadeClient = null
+        val previous = cascadeSession
+        cascadeSession = null
+        previous?.client?.close()
     }
 
     private fun disconnectOneClipClient() {
@@ -1505,11 +1507,7 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private fun currentBackend(): ServerBackend {
-        return ServerBackend.fromProfileType(
-            prefs.getString(SERVER_PROFILE_TYPE_KEY, null)
-        )
-    }
+    private fun currentBackend() = currentEndpoint().backend
 
     private fun shouldRunSyncLoops(): Boolean {
         val quickSyncEnabled = prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)
@@ -1695,186 +1693,31 @@ class MainService : FcitxPluginService() {
     }
 
     private suspend fun handleConnectivityFailure(
-        endpoint: ServerEndpoint,
+        endpoint: SyncTarget,
         cause: Exception
-    ): Boolean {
-        Log.e(TAG, "[Pull] Error checking remote clipboard for ${endpoint.profileKey}@${endpoint.address}", cause)
-
-        if (verifyEndpointRecovered(endpoint)) {
-            Log.d(TAG, "[Pull] Endpoint recovered during connectivity retry: ${endpoint.address}")
-            resetFailureState()
-            return true
-        }
-
-        if (switchToReachableEndpoint(endpoint)) {
-            Log.w(TAG, "[Pull] Switched active endpoint away from ${endpoint.address}")
-            resetRemoteCache()
-            resetFailureState()
-            return true
-        }
-
-        Log.e(TAG, "[Pull] All configured endpoints are unreachable, keeping quick sync enabled but marking it unavailable")
-        prefs.edit().putBoolean(PREF_QUICK_SYNC_UNREACHABLE, true).apply()
-        stopPeriodicSync()
-        return true
-    }
-
-    private suspend fun verifyEndpointRecovered(endpoint: ServerEndpoint): Boolean {
-        val username = currentUsernameForProfile(endpoint.profileKey)
-        val password = currentPasswordForProfile(endpoint.profileKey)
-
-        CONNECTIVITY_RETRY_DELAYS_MS.forEach { delayMs ->
+    ) {
+        Log.w(TAG, "[Sync] Connection failed for ${endpoint.profileKey}: ${cause.javaClass.simpleName}")
+        for (delayMs in CONNECTIVITY_RETRY_DELAYS_MS) {
             delay(delayMs)
+            if (!shouldRunSyncLoops() || !endpoint.matches(currentEndpoint())) return
             val result = SyncClient.testConnection(
                 serverUrl = endpoint.address,
-                username = username,
-                pass = password,
+                username = endpoint.username,
+                pass = endpoint.password,
                 backend = endpoint.backend
             )
+            currentCoroutineContext().ensureActive()
+            if (!endpoint.matches(currentEndpoint())) return
             if (result.isSuccess) {
-                return true
+                resetFailureState()
+                return
             }
         }
-        return false
+        prefs.edit().putBoolean(PREF_QUICK_SYNC_UNREACHABLE, true).apply()
+        delay(CONNECTIVITY_RETRY_DELAYS_MS.last())
     }
 
-    private suspend fun switchToReachableEndpoint(failedEndpoint: ServerEndpoint): Boolean {
-        val alternatives = endpointCandidates()
-            .filter { it.identity != failedEndpoint.identity }
-
-        for (candidate in alternatives) {
-            val username = currentUsernameForProfile(candidate.profileKey)
-            val password = currentPasswordForProfile(candidate.profileKey)
-            val result = SyncClient.testConnection(
-                serverUrl = candidate.address,
-                username = username,
-                pass = password,
-                backend = candidate.backend
-            )
-            if (result.isSuccess) {
-                prefs.edit()
-                    .putString(SERVER_PROFILE_TYPE_KEY, candidate.profileKey)
-                    .putString(SERVER_ADDRESS_KEY, candidate.address)
-                    .putString(PREF_USERNAME, username)
-                    .putString(PREF_PASSWORD, password)
-                    .apply()
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun currentEndpoint(): ServerEndpoint {
-        val profileKey = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-            ?.takeIf { it.isNotBlank() }
-            ?: PROFILE_SYNC_CLIPBOARD
-        val address = prefs.getString(SERVER_ADDRESS_KEY, null)
-            ?.trim()
-            .orEmpty()
-            .ifBlank { storedAddressForProfile(profileKey) }
-        return ServerEndpoint(
-            profileKey = profileKey,
-            address = address,
-            backend = ServerBackend.fromProfileType(profileKey)
-        )
-    }
-
-    private fun endpointCandidates(): List<ServerEndpoint> {
-        val current = currentEndpoint()
-        val orderedProfiles = buildList {
-            add(current.profileKey)
-            add(PROFILE_SYNC_CLIPBOARD)
-            add(PROFILE_ONE_CLIP)
-            add(PROFILE_CLIP_CASCADE)
-            add(PROFILE_CUSTOM)
-        }.distinct()
-
-        return orderedProfiles.mapNotNull { profileKey ->
-            val address = if (profileKey == current.profileKey) {
-                current.address
-            } else {
-                storedAddressForProfile(profileKey)
-            }.trim()
-
-            if (address.isBlank()) {
-                null
-            } else {
-                ServerEndpoint(
-                    profileKey = profileKey,
-                    address = address,
-                    backend = ServerBackend.fromProfileType(profileKey)
-                )
-            }
-        }.distinctBy { it.identity }
-    }
-
-    private fun storedAddressForProfile(profileKey: String): String {
-        val key = when (profileKey) {
-            PROFILE_SYNC_CLIPBOARD -> SERVER_ADDRESS_SYNC_CLIPBOARD_KEY
-            PROFILE_ONE_CLIP -> SERVER_ADDRESS_ONE_CLIP_KEY
-            PROFILE_CLIP_CASCADE -> SERVER_ADDRESS_CLIP_CASCADE_KEY
-            PROFILE_CUSTOM -> SERVER_ADDRESS_CUSTOM_KEY
-            else -> null
-        }
-        val stored = key?.let { prefs.getString(it, null) }?.trim().orEmpty()
-        if (stored.isNotEmpty()) return stored
-        return when (profileKey) {
-            PROFILE_SYNC_CLIPBOARD -> DEFAULT_SYNC_CLIPBOARD_URL
-            PROFILE_ONE_CLIP -> DEFAULT_ONE_CLIP_URL
-            PROFILE_CLIP_CASCADE -> DEFAULT_CLIP_CASCADE_URL
-            else -> ""
-        }
-    }
-
-    private fun currentUsernameForProfile(profileKey: String): String {
-        val key = when (profileKey) {
-            PROFILE_SYNC_CLIPBOARD -> "username_syncclipboard"
-            PROFILE_ONE_CLIP -> "username_oneclip"
-            PROFILE_CLIP_CASCADE -> "username_clipcascade"
-            PROFILE_CUSTOM -> "username_custom"
-            else -> null
-        }
-        val stored = key?.let { prefs.getString(it, null) }.orEmpty()
-        return if (stored.isNotBlank() || profileKey == PROFILE_ONE_CLIP) {
-            stored
-        } else if (profileKey == PROFILE_CLIP_CASCADE || profileKey == PROFILE_SYNC_CLIPBOARD || profileKey == PROFILE_CUSTOM) {
-            "admin"
-        } else {
-            ""
-        }
-    }
-
-    private fun currentPasswordForProfile(profileKey: String): String {
-        val key = when (profileKey) {
-            PROFILE_SYNC_CLIPBOARD -> "password_syncclipboard"
-            PROFILE_ONE_CLIP -> "password_oneclip"
-            PROFILE_CLIP_CASCADE -> "password_clipcascade"
-            PROFILE_CUSTOM -> "password_custom"
-            else -> null
-        }
-        val stored = key?.let { prefs.getString(it, null) }.orEmpty()
-        return if (stored.isNotBlank() || profileKey == PROFILE_ONE_CLIP) {
-            stored
-        } else when (profileKey) {
-            PROFILE_ONE_CLIP -> ""
-            else -> "admin123"
-        }
-    }
-
-    private data class ServerEndpoint(
-        val profileKey: String,
-        val address: String,
-        val backend: ServerBackend
-    ) {
-        val identity: String
-            get() = "$profileKey|${address.trim()}"
-    }
-
-    @Serializable
-    private data class PendingUploadEntry(
-        val content: String,
-        val enqueuedAt: Long = System.currentTimeMillis()
-    )
+    private fun currentEndpoint() = SyncTarget.read(prefs.all)
 
     @Serializable
     private data class RecentUploadedFile(
@@ -1885,14 +1728,13 @@ class MainService : FcitxPluginService() {
     )
 
     private fun loadPersistentSyncState() {
-        pendingUploads.clear()
         prefs.getString(PREF_PENDING_UPLOADS, null)
             ?.takeIf { it.isNotBlank() }
             ?.let { serialized ->
                 runCatching {
                     stateJson.decodeFromString<List<PendingUploadEntry>>(serialized)
                 }.onSuccess { restored ->
-                    pendingUploads += restored
+                    pendingUploads.restore(restored)
                 }.onFailure { error ->
                     Log.w(TAG, "[State] Failed to restore pending uploads", error)
                 }
@@ -1945,7 +1787,7 @@ class MainService : FcitxPluginService() {
 
     private fun persistPendingUploadsLocked() {
         prefs.edit()
-            .putString(PREF_PENDING_UPLOADS, stateJson.encodeToString(pendingUploads))
+            .putString(PREF_PENDING_UPLOADS, stateJson.encodeToString(pendingUploads.snapshot()))
             .apply()
     }
 
@@ -1970,42 +1812,21 @@ class MainService : FcitxPluginService() {
             .apply()
     }
 
-    private fun persistLastSyncedContent(content: String) {
+    private fun persistLastSyncedContent(endpoint: SyncTarget, content: String) {
         prefs.edit()
+            .putString(PREF_LAST_TARGET, endpoint.identity)
             .putString(PREF_LAST_SYNCED_CONTENT, content)
             .apply()
     }
 
-    private suspend fun enqueuePendingUpload(content: String): Boolean {
-        return pendingUploadMutex.withLock {
-            if (content.isEmpty()) {
-                return@withLock false
-            }
-            pendingUploads.removeAll { it.content == content }
-            pendingUploads += PendingUploadEntry(content = content)
-            val overflow = pendingUploads.size - MAX_PENDING_UPLOADS
-            if (overflow > 0) {
-                repeat(overflow) {
-                    pendingUploads.removeAt(0)
-                }
-            }
-            persistPendingUploadsLocked()
-            true
+    private suspend fun enqueuePendingUpload(endpoint: SyncTarget, content: String) =
+        pendingUploadMutex.withLock {
+            pendingUploads.enqueue(endpoint, content)?.also { persistPendingUploadsLocked() }
         }
-    }
 
-    private suspend fun acknowledgePendingUploads(content: String): Boolean {
-        if (content.isBlank()) return false
-        return pendingUploadMutex.withLock {
-            val matchedIndex = pendingUploads.indexOfLast { it.content == content }
-            if (matchedIndex < 0) {
-                return@withLock false
-            }
-            repeat(matchedIndex + 1) {
-                pendingUploads.removeAt(0)
-            }
-            persistPendingUploadsLocked()
-            true
+    private suspend fun acknowledgePendingUploads(endpoint: SyncTarget, content: String) {
+        pendingUploadMutex.withLock {
+            if (pendingUploads.acknowledge(endpoint, content)) persistPendingUploadsLocked()
         }
     }
 
@@ -2077,66 +1898,52 @@ class MainService : FcitxPluginService() {
         }.getOrNull()
     }
 
-    private fun ensureEndpointState(endpoint: ServerEndpoint) {
+    private fun ensureEndpointState(endpoint: SyncTarget) {
         if (activeEndpointIdentity == endpoint.identity) {
             return
         }
-        activeEndpointIdentity = endpoint.identity
         lastRemoteRevision = storedRemoteRevisions[endpoint.identity]
         lastRemoteContent = null
+        lastLocalContent = null
+        lastUploadedContent = if (prefs.getString(PREF_LAST_TARGET, null) == endpoint.identity) {
+            prefs.getString(PREF_LAST_SYNCED_CONTENT, null)
+        } else null
+        activeEndpointIdentity = endpoint.identity
     }
 
-    private fun persistRemoteRevision(endpoint: ServerEndpoint, revision: String) {
+    private fun persistRemoteRevision(endpoint: SyncTarget, revision: String) {
         storedRemoteRevisions[endpoint.identity] = revision
         persistRemoteRevisions()
     }
 
-    private suspend fun flushPendingUploads(reason: String, force: Boolean = false) {
-        if (!force && !prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)) {
-            return
-        }
+    private suspend fun flushPendingUploads(reason: String, only: PendingUploadEntry? = null) {
         pendingUploadDrainMutex.withLock {
-            while (true) {
-                val next = pendingUploadMutex.withLock {
-                    pendingUploads.firstOrNull()
-                } ?: return
-
+            while (only != null || prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)) {
+                currentCoroutineContext().ensureActive()
+                val endpoint = currentEndpoint()
+                val next = pendingUploadMutex.withLock { pendingUploads.next(endpoint, only) } ?: return
+                if (!endpoint.matches(currentEndpoint())) return
                 try {
-                    pushClipboardToCloud(next.content)
-                    pendingUploadMutex.withLock {
-                        if (pendingUploads.firstOrNull() == next) {
-                            pendingUploads.removeAt(0)
-                        } else {
-                            pendingUploads.removeAll { it.content == next.content }
-                        }
-                        persistPendingUploadsLocked()
-                    }
-                    Log.d(TAG, "[Push] Uploaded queued clipboard item from $reason")
+                    pushClipboardToCloud(endpoint, next.content)
                 } catch (e: SyncClient.StaleClipboardContentException) {
-                    Log.w(TAG, "[Push] Dropping stale clipboard item from queue: ${next.content}", e)
-                    pendingUploadMutex.withLock {
-                        if (pendingUploads.firstOrNull() == next) {
-                            pendingUploads.removeAt(0)
-                        } else {
-                            pendingUploads.removeAll { it.content == next.content }
-                        }
-                        persistPendingUploadsLocked()
-                    }
+                    Log.w(TAG, "[Push] Dropping unreadable clipboard item")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.e(TAG, "[Push] Failed to upload queued clipboard item from $reason", e)
+                    Log.w(TAG, "[Push] Failed to upload from $reason: ${e.javaClass.simpleName}")
                     return
+                }
+                pendingUploadMutex.withLock {
+                    if (pendingUploads.complete(next)) persistPendingUploadsLocked()
                 }
             }
         }
     }
 
-    private suspend fun pushClipboardToCloud(text: String) {
-        val endpoint = currentEndpoint()
+    private suspend fun pushClipboardToCloud(endpoint: SyncTarget, text: String) {
         val url = endpoint.address
-        val user = currentUsernameForProfile(endpoint.profileKey)
-        val pass = currentPasswordForProfile(endpoint.profileKey)
+        val user = endpoint.username
+        val pass = endpoint.password
         val backend = endpoint.backend
 
         if (url.isBlank()) {
@@ -2144,7 +1951,7 @@ class MainService : FcitxPluginService() {
         }
 
         if (backend == ServerBackend.CLIPCASCADE) {
-            val activeClient = clipCascadeClient
+            val activeClient = cascadeSession?.takeIf { it.target.matches(endpoint) }?.client
             if (activeClient?.isConnected() == true) {
                 val outgoing = SyncClient.buildClipCascadeClipboardData(this@MainService, text)
                 activeClient.sendClipboard(
@@ -2158,22 +1965,21 @@ class MainService : FcitxPluginService() {
         } else {
             SyncClient.putClipboard(this@MainService, url, user, pass, backend, text)
         }
+        if (!endpoint.matches(currentEndpoint())) return
         lastUploadedContent = text
         rememberUploadedFile(text)
-        persistLastSyncedContent(text)
+        persistLastSyncedContent(endpoint, text)
         markBackendActivity()
     }
 
-    private fun forceUploadClipboard(content: String, origin: String) {
+    private fun forceUploadClipboard(content: String, origin: String, endpoint: SyncTarget = currentEndpoint()) {
         if (content.isBlank()) return
+        if (endpoint.address.isBlank()) return
         val normalizedContent = OutgoingClipboardFilter.transform(this, ipc.snapshot?.remote, content)
         scope.launch {
-            val queued = enqueuePendingUpload(normalizedContent)
-            if (!queued) {
-                return@launch
-            }
+            val queued = enqueuePendingUpload(endpoint, normalizedContent) ?: return@launch
             Log.d(TAG, "[Push] Received explicit upload request from $origin")
-            flushPendingUploads("explicit:$origin", force = true)
+            flushPendingUploads("explicit:$origin", only = queued)
         }
     }
 

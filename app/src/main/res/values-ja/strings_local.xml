@@ -15,7 +15,7 @@
 
     <string name="local_quick_sync">同期を有効化</string>
     <string name="local_quick_sync_summary">オフにすると同期サービスをすべて停止します</string>
-    <string name="local_quick_sync_summary_unreachable">設定済みエンドポイントは現在すべて到達不可です。オンのまま自動再試行します</string>
+    <string name="local_quick_sync_summary_unreachable">選択したサーバーに接続できません。このサーバーだけに再接続を試みます。</string>
     <string name="server_profile_title">サーバー</string>
     <string name="server_profile_summary">サーバー種別を選び、アドレスを設定します</string>
     <string name="server_alias_title">種類</string>

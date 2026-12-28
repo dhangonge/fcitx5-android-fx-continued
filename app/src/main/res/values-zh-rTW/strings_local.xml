@@ -11,7 +11,7 @@
 
     <string name="local_quick_sync">開啟同步</string>
     <string name="local_quick_sync_summary">關閉後將停止所有同步服務</string>
-    <string name="local_quick_sync_summary_unreachable">所有已設定端點目前不可達，已保持開啟並等待自動重試</string>
+    <string name="local_quick_sync_summary_unreachable">所選伺服器暫時無法連線，將只重試該伺服器。</string>
     <string name="server_profile_title">伺服器</string>
     <string name="server_profile_summary">選擇伺服器類型並設定位址</string>
     <string name="server_alias_title">類型</string>

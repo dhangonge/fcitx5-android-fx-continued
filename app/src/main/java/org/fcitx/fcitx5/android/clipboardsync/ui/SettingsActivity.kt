@@ -466,7 +466,7 @@ class SettingsActivity : AppCompatActivity() {
                 val selectedProfile = profiles[aliasSpinner.selectedItemPosition]
                 val isCustom = selectedProfile.key == PROFILE_CUSTOM
                 customAliasEdit.visibility = if (isCustom) View.VISIBLE else View.GONE
-                if (!isCustom && (!keepAddress || serverAddressEdit.text.isNullOrBlank())) {
+                if (!keepAddress || serverAddressEdit.text.isNullOrBlank()) {
                     serverAddressEdit.setText(storedAddressForProfile(prefs, selectedProfile.key))
                 }
             }

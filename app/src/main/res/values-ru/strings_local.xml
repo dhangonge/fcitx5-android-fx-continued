@@ -15,7 +15,7 @@
 
     <string name="local_quick_sync">Включить синхронизацию</string>
     <string name="local_quick_sync_summary">При отключении будут остановлены все службы синхронизации</string>
-    <string name="local_quick_sync_summary_unreachable">Все настроенные конечные точки сейчас недоступны; синхронизация остаётся включённой и будет автоматически повторять попытки</string>
+    <string name="local_quick_sync_summary_unreachable">Выбранный сервер недоступен. Повторные попытки подключения будут только к нему.</string>
     <string name="server_profile_title">Сервер</string>
     <string name="server_profile_summary">Выберите тип сервера и настройте адрес</string>
     <string name="server_alias_title">Тип</string>

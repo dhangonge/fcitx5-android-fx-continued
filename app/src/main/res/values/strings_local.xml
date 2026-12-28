@@ -6,7 +6,7 @@
 
     <string name="local_quick_sync">Enable sync</string>
     <string name="local_quick_sync_summary">Turning this off will stop all sync services</string>
-    <string name="local_quick_sync_summary_unreachable">All configured endpoints are currently unreachable; kept enabled and waiting for automatic retry</string>
+    <string name="local_quick_sync_summary_unreachable">Cannot reach the selected server. Sync will retry only this server.</string>
     <string name="server_profile_title">Server</string>
     <string name="server_profile_summary">Select server type and configure address</string>
     <string name="server_alias_title">Type</string>

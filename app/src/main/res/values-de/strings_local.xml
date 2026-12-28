@@ -15,7 +15,7 @@
 
     <string name="local_quick_sync">Synchronisierung aktivieren</string>
     <string name="local_quick_sync_summary">Beim Deaktivieren werden alle Synchronisierungsdienste gestoppt</string>
-    <string name="local_quick_sync_summary_unreachable">Alle konfigurierten Endpunkte sind derzeit nicht erreichbar; bleibt aktiviert und versucht automatisch erneut</string>
+    <string name="local_quick_sync_summary_unreachable">Der gewählte Server ist nicht erreichbar. Nur dieser Server wird erneut versucht.</string>
     <string name="server_profile_title">Server</string>
     <string name="server_profile_summary">Servertyp auswählen und Adresse konfigurieren</string>
     <string name="server_alias_title">Typ</string>

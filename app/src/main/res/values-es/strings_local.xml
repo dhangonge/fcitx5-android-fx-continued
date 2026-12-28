@@ -15,7 +15,7 @@
 
     <string name="local_quick_sync">Activar sincronización</string>
     <string name="local_quick_sync_summary">Al desactivarlo se detendrán todos los servicios de sincronización</string>
-    <string name="local_quick_sync_summary_unreachable">Todos los endpoints configurados no están disponibles; se mantiene activado y reintentará automáticamente</string>
+    <string name="local_quick_sync_summary_unreachable">No se puede conectar al servidor seleccionado. Solo se reintentará con ese servidor.</string>
     <string name="server_profile_title">Servidor</string>
     <string name="server_profile_summary">Selecciona el tipo de servidor y configura la dirección</string>
     <string name="server_alias_title">Tipo</string>

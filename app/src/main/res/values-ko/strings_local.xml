@@ -15,7 +15,7 @@
 
     <string name="local_quick_sync">동기화 켜기</string>
     <string name="local_quick_sync_summary">끄면 모든 동기화 서비스가 중지됩니다</string>
-    <string name="local_quick_sync_summary_unreachable">구성된 모든 엔드포인트에 현재 연결할 수 없습니다. 켠 상태로 유지하고 자동 재시도합니다</string>
+    <string name="local_quick_sync_summary_unreachable">선택한 서버에 연결할 수 없습니다. 이 서버에만 다시 연결을 시도합니다.</string>
     <string name="server_profile_title">서버</string>
     <string name="server_profile_summary">서버 유형을 선택하고 주소를 설정하세요</string>
     <string name="server_alias_title">유형</string>
