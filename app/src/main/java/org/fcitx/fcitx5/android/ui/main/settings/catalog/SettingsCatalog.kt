@@ -67,6 +67,7 @@ object SettingsCatalog {
         Item("show_number_row", R.string.show_number_row, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
         Item("toolbar_num_row_on_password", R.string.toolbar_num_row_on_password, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
         Item("horizontal_candidate_style", R.string.horizontal_candidate_style, "keyboard", "candidates", SettingsTarget.Route("candidates")),
+        Item("swipe_candidate_pages", R.string.swipe_candidate_pages, "keyboard", "candidates", SettingsTarget.Route("candidates")),
         Item("expanded_candidate_style", R.string.expanded_candidate_style, "keyboard", "candidates", SettingsTarget.Route("candidates")),
         Item("expanded_candidate_grid_span_count_portrait", R.string.expanded_candidate_grid_span_count, "keyboard", "candidates", SettingsTarget.Route("candidates"), secondaryKeys = listOf("expanded_candidate_grid_span_count_landscape")),
         Item("show_voice_input_button", R.string.show_voice_input_button, "keyboard", "voice", SettingsTarget.Section("voice")),
@@ -146,6 +147,7 @@ object SettingsCatalog {
         Action("about_current_version", R.string.current_version, "about", SettingsTarget.Route("about"), Kind.ABOUT),
         Action("about_git_hash", R.string.build_git_hash, "about", SettingsTarget.Route("about"), Kind.ABOUT),
         Action("about_build_time", R.string.build_time, "about", SettingsTarget.Route("about"), Kind.ABOUT),
+        Action("candidate_page_help", R.string.candidate_page_help, "candidates", SettingsTarget.Route("candidates"), Kind.CORE),
         Action("action_global_options", R.string.global_options, "advanced", SettingsTarget.Route("global"), Kind.CORE),
     )
     fun sectionTitle(section: String): Int = when (section) {

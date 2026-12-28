@@ -360,6 +360,10 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "horizontal_candidate_style",
             HorizontalCandidateMode.AutoFillWidth
         )
+        val swipeCandidatePages = switch(
+            R.string.swipe_candidate_pages, "swipe_candidate_pages", false,
+            R.string.swipe_candidate_pages_summary
+        )
         val expandedCandidateStyle = enumList(
             R.string.expanded_candidate_style,
             "expanded_candidate_style",

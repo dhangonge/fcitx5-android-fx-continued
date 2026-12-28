@@ -31,7 +31,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
-import org.fcitx.fcitx5.android.core.FcitxEvent.CandidateListEvent
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
@@ -845,7 +844,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         barStateMachine.push(PreeditUpdated, PreeditEmpty to empty)
     }
 
-    override fun onCandidateUpdate(data: CandidateListEvent.Data) {
+    override fun onCandidatesEmptyUpdate(empty: Boolean) {
         // When using "Always" floating mode, don't show candidates in Kawaii Bar
         val floatingMode = AppPrefs.getInstance().candidates.mode.getValue()
         val useFloatingAlways =
@@ -855,7 +854,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             // Force stay in Idle state when using floating candidates
             barStateMachine.push(CandidatesUpdated, CandidateEmpty to true)
         } else {
-            barStateMachine.push(CandidatesUpdated, CandidateEmpty to data.candidates.isEmpty())
+            barStateMachine.push(CandidatesUpdated, CandidateEmpty to empty)
         }
     }
 

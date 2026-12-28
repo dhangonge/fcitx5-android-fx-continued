@@ -81,7 +81,11 @@ class SettingsSearchIndex(val entries: List<SettingsSearchEntry>) {
                     add(SettingsSearchEntry(it.key, text(it.title), path(it.section), aliases[it.section].orEmpty() + it.secondaryKeys, it.target, it.key))
                 }
                 SettingsCatalog.actions.forEach {
-                    val extra = if (it.key == "action_check_update") listOf(text(R.string.settings_search_alias_update)) else emptyList()
+                    val extra = when (it.key) {
+                        "action_check_update" -> listOf(text(R.string.settings_search_alias_update))
+                        "candidate_page_help" -> listOf("Rime", "menu.page_size", text(R.string.candidate_page_help_summary))
+                        else -> emptyList()
+                    }
                     add(SettingsSearchEntry(it.key, text(it.title), path(it.section), aliases[it.section].orEmpty() + extra, it.target, it.key, it.dangerous))
                 }
                 add(SettingsSearchEntry("developer", text(R.string.developer), path("developer"), aliases["developer"].orEmpty(), SettingsTarget.Route("developer")))

@@ -1,0 +1,48 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+ */
+
+package org.fcitx.fcitx5.android.input.candidates.horizontal
+
+import org.fcitx.fcitx5.android.input.candidates.horizontal.CandidatePaging.Move
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CandidatePagingTest {
+    private val paging = CandidatePaging()
+
+    @Test fun showEveryLocalRowBeforeChangingEnginePage() {
+        assertEquals(Move.Row(2), paging.move(true, 0, 2, 6, false, true))
+        assertEquals(Move.Row(5), paging.move(true, 2, 3, 6, false, true))
+        assertEquals(Move.Page(1), paging.move(true, 5, 1, 6, false, true))
+        assertEquals(Move.Row(2), paging.move(false, 5, 1, 6, false, true))
+        assertEquals(Move.Row(0), paging.move(false, 2, 3, 6, false, true))
+        assertNull(paging.move(false, 0, 2, 6, false, true))
+    }
+
+    @Test fun startEndAndUnmeasuredRowsDoNotWrapOrSkip() {
+        assertNull(paging.move(true, 0, 0, 5, false, true))
+        assertNull(paging.move(false, 0, 0, 0, true, false))
+        assertNull(paging.move(true, 0, 3, 3, true, false))
+        assertEquals(Move.Page(-1), paging.move(false, 0, 3, 3, true, false))
+    }
+
+    @Test fun newCompositionAndCursorShiftDoNotUseOldRowBreaks() {
+        paging.move(true, 0, 2, 5, true, true)
+        paging.move(true, 2, 2, 5, true, true)
+        paging.reset()
+        assertEquals(Move.Row(0), paging.move(false, 1, 3, 4, true, false))
+    }
+
+    @Test fun diagonalDragsAndSmallMovementsAreNotPageSwipes() {
+        assertFalse(CandidatePaging.horizontal(20f, 2f, 32))
+        assertFalse(CandidatePaging.horizontal(33f, 26f, 32))
+        assertFalse(CandidatePaging.horizontal(-35f, -64f, 32))
+        assertTrue(CandidatePaging.horizontal(32f, 1f, 32))
+        assertTrue(CandidatePaging.horizontal(-40f, 5f, 32))
+    }
+}

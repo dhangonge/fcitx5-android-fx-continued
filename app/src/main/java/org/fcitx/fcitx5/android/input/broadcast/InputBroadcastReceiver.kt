@@ -28,9 +28,15 @@ interface InputBroadcastReceiver {
 
     fun onImeUpdate(ime: InputMethodEntry) {}
 
-    fun onCandidateUpdate(data: CandidateListEvent.Data) {}
+    fun onCandidatesEmptyUpdate(empty: Boolean) {}
 
-    fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {}
+    fun onCandidateUpdate(data: CandidateListEvent.Data) {
+        onCandidatesEmptyUpdate(data.candidates.isEmpty())
+    }
+
+    fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {
+        onCandidatesEmptyUpdate(data.candidates.isEmpty())
+    }
 
     fun onStatusAreaUpdate(actions: Array<Action>) {}
 

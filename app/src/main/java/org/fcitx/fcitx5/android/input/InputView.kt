@@ -3488,13 +3488,7 @@ class InputView(
             is FcitxEvent.CandidateListEvent -> {
                 broadcaster.onCandidateUpdate(it.data)
             }
-            is FcitxEvent.PagedCandidateEvent -> {
-                // Keep legacy candidate listeners alive even in paged mode.
-                broadcaster.onCandidateUpdate(
-                    FcitxEvent.CandidateListEvent.Data(total = -1, candidates = it.data.candidates)
-                )
-                broadcaster.onPagedCandidateUpdate(it.data)
-            }
+            is FcitxEvent.PagedCandidateEvent -> broadcaster.onPagedCandidateUpdate(it.data)
             is FcitxEvent.ClientPreeditEvent -> {
                 preeditEmptyState.updatePreeditEmptyState(clientPreedit = it.data)
                 if (!clipboardSearchActive) broadcaster.onClientPreeditUpdate(it.data)

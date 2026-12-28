@@ -699,8 +699,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         applyAuxActions(auxActions)
     }
 
-    override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
-        candidateEmpty = data.candidates.isEmpty()
+    override fun onCandidatesEmptyUpdate(empty: Boolean) {
+        candidateEmpty = empty
         updateCompositionState()
         val panelData = fcitx.runImmediately { inputPanelCached }
         val auxActions = parseAuxActions(panelData)

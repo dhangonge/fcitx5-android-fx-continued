@@ -6,12 +6,14 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceVisibilityEvaluator
 import org.fcitx.fcitx5.android.ui.main.settings.catalog.SettingsCatalog
 import org.fcitx.fcitx5.android.utils.addCategory
+import org.fcitx.fcitx5.android.utils.addPreference
 
 class CandidatesSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().candidates) {
     private var keyboardEvaluator: ManagedPreferenceVisibilityEvaluator? = null
@@ -25,6 +27,13 @@ class CandidatesSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
             keyboard.managedPreferencesUi.filter { it.key in keys }.forEach { ui ->
                 addPreference(ui.createUi(requireContext()).apply { isEnabled = ui.isEnabled() })
             }
+            addPreference(getString(R.string.candidate_page_help), getString(R.string.candidate_page_help_summary)) {
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.candidate_page_help)
+                    .setMessage(R.string.candidate_page_help_message)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }.key = "candidate_page_help"
         }
         screen.addCategory(R.string.settings_candidates_window) {
             windowRows.forEach { addPreference(it) }

@@ -316,6 +316,11 @@
     <string name="space_key_label_mode_compact_when_submode">子模式激活时紧凑显示</string>
     <string name="space_key_label_mode_submode_only">仅显示子模式</string>
     <string name="show_lang_switch_key">显示语言切换键</string>
+    <string name="swipe_candidate_pages">候选栏滑动翻页</string>
+    <string name="swipe_candidate_pages_summary">在候选栏左滑查看更多候选词，右滑返回。</string>
+    <string name="candidate_page_help">为什么每页只有几个候选词？</string>
+    <string name="candidate_page_help_summary">候选栏宽度、展开列数和 Rime 每页数量</string>
+    <string name="candidate_page_help_message">横向候选栏只显示当前页放得下的词。开启滑动翻页后可左滑查看更多，也可以点箭头展开。\n\n网格列数控制展开后的列数。横向样式设为自动填满时，它也会影响每个词的最小宽度。\n\n如果 Rime 每页只有 5 个候选词，请检查当前方案的 menu.page_size，在自定义配置中调整后重新部署。全局设置中的每页数量不一定对该方案生效。</string>
     <string name="horizontal_candidate_style">横向候选词样式</string>
     <string name="horizontal_candidate_never_fill">从不填充宽度</string>
     <string name="horizontal_candidate_auto_fill">按需填充宽度</string>

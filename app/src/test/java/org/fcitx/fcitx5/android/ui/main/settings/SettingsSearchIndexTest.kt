@@ -55,6 +55,23 @@ class SettingsSearchIndexTest {
         }
     }
 
+    @Test fun swipeSearchFocusesTheCandidateBarSwitch() {
+        val row = localizedIndex("values-zh-rCN").search("滑动翻页").first().entry
+        assertEquals(SettingsTarget.Route("candidates"), row.target)
+        assertEquals("swipe_candidate_pages", row.focusKey)
+    }
+
+    @Test fun rimePageSizeSearchFindsTheExplanationInAllLocales() {
+        for (locale in listOf("values", "values-zh-rCN", "values-zh-rTW")) {
+            val index = localizedIndex(locale)
+            for (query in listOf("Rime", "page_size")) {
+                val row = index.search(query).first().entry
+                assertEquals(SettingsTarget.Route("candidates"), row.target)
+                assertEquals("candidate_page_help", row.focusKey)
+            }
+        }
+    }
+
     @Test fun numberRowSearchOpensTheToolbarAndFocusesTheSwitch() {
         mapOf(
             "values" to "Always show a number row",

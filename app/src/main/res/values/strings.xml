@@ -328,6 +328,11 @@
     <string name="space_key_label_mode_compact_when_submode">Compact when submode is active</string>
     <string name="space_key_label_mode_submode_only">Submode only</string>
     <string name="show_lang_switch_key">Show language switch key</string>
+    <string name="swipe_candidate_pages">Swipe to page through candidates</string>
+    <string name="swipe_candidate_pages_summary">Swipe left on the candidate bar for more results, or right to go back.</string>
+    <string name="candidate_page_help">How many candidates fit on a page?</string>
+    <string name="candidate_page_help_summary">Candidate bar width, grid columns and Rime page size</string>
+    <string name="candidate_page_help_message">The bar shows as many candidates from the current page as fit. Swipe to see more when paging is enabled, or tap the arrow to expand.\n\nThe grid setting controls the number of columns after expansion. It also affects the minimum width of items in auto-fill mode.\n\nIf Rime shows only five candidates per page, check menu.page_size in the active schema. Adjust it in your Rime customization and redeploy. The global page size may not override the schema.</string>
     <string name="horizontal_candidate_style">Horizontal candidate style</string>
     <string name="horizontal_candidate_never_fill">Never fill width</string>
     <string name="horizontal_candidate_auto_fill">Fill width on demand</string>

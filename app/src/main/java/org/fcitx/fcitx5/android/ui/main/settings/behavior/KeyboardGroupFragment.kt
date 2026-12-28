@@ -440,7 +440,7 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
             GROUP_TOOLBAR to setOf(
                 "expand_toolbar_by_default", "toolbar_manually_toggled",
                 "inline_suggestions", "show_number_row", "toolbar_num_row_on_password",
-                "horizontal_candidate_style", "expanded_candidate_style",
+                "horizontal_candidate_style", "swipe_candidate_pages", "expanded_candidate_style",
                 "expanded_candidate_grid_span_count_portrait",
                 "show_voice_input_button", "preferred_voice_input",
             ),

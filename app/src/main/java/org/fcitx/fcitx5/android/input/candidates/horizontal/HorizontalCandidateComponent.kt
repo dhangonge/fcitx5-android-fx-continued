@@ -5,7 +5,6 @@
 
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
-import android.os.SystemClock
 import android.view.inputmethod.EditorInfo
 import android.content.res.Configuration
 import android.graphics.drawable.ShapeDrawable
@@ -51,14 +50,14 @@ class HorizontalCandidateComponent :
     private val bar: KawaiiBarComponent by manager.must()
 
     private val fillStyle by AppPrefs.getInstance().keyboard.horizontalCandidateStyle
-    private val maxSpanCountPref by lazy {
+    private val swipePages by AppPrefs.getInstance().keyboard.swipeCandidatePages
+    private val maxSpanCountPref get() =
         AppPrefs.getInstance().keyboard.run {
             if (context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
                 expandedCandidateGridSpanCount
             else
                 expandedCandidateGridSpanCountLandscape
         }
-    }
 
     private var layoutMinWidth = 0
     private var layoutFlexGrow = 1f
@@ -76,17 +75,48 @@ class HorizontalCandidateComponent :
     private var lastPagedCursor = -1
     private var lastPagedHasPrev = false
     private var lastPagedData: PagedCandidateEvent.Data? = null
-    private var pagedCandidateFlowActive = false
-    private var lastPagedEventUptimeMs = 0L
-    private var lastRenderedCandidatesSnapshot: List<CandidateWord> = emptyList()
-    private var lastRenderedActiveIndex = Int.MIN_VALUE
-    private var pendingLegacyCandidateUpdate: Runnable? = null
+    private val paging = CandidatePaging()
+    private val swipeListener = CandidateSwipeListener(
+        enabled = { swipePages && lastPagedData?.candidates?.isNotEmpty() == true },
+        onSwipe = ::swipePage
+    )
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean) {
-        // New input session should not inherit paged-candidate flow state from previous one.
-        pagedCandidateFlowActive = false
-        lastPagedEventUptimeMs = 0L
+        swipeListener.cancel()
+        if (!restarting) resetPage()
+    }
+
+    private fun resetPage() {
         lastPagedData = null
+        lastPagedCandidatesSnapshot = emptyList()
+        lastPagedCursor = -1
+        lastPagedHasPrev = false
+        highlightMovedInCurrentComposition = false
+        paging.reset()
+    }
+
+    private fun swipePage(forward: Boolean) {
+        val page = lastPagedData ?: return
+        if (view.hasPendingAdapterUpdates()) return
+        val candidates = page.candidates
+        val move = paging.move(
+            forward, adapter.indexOffset, firstRowVisibleSlotCount(adapter.itemCount),
+            candidates.size, page.hasPrev, page.hasNext
+        )
+        when (move) {
+            is CandidatePaging.Move.Row -> {
+                val offset = move.offset
+                val active = if (highlightMovedInCurrentComposition || lastPagedCursor > 0) {
+                    (lastPagedCursor - offset).coerceAtLeast(-1)
+                } else -1
+                adapter.updateCandidates(
+                    candidates.copyOfRange(offset, candidates.size), -1,
+                    active, offset
+                )
+            }
+            is CandidatePaging.Move.Page -> fcitx.launchOnReady { it.offsetCandidatePage(move.delta) }
+            null -> Unit
+        }
     }
 
     // Since expanded candidate window is created once the expand button was clicked,
@@ -135,7 +165,7 @@ class HorizontalCandidateComponent :
         total: Int,
         activeIndex: Int,
     ) {
-        if (activeIndex !in originalCandidates.indices) {
+        if (originalCandidates !== lastPagedData?.candidates || activeIndex !in originalCandidates.indices) {
             return
         }
         val visibleCount = firstRowVisibleSlotCount(adapter.candidates.size)
@@ -172,6 +202,7 @@ class HorizontalCandidateComponent :
                     flexGrow = layoutFlexGrow
                 }
                 holder.itemView.setOnClickListener {
+                    if (holder.bindingAdapterPosition == RecyclerView.NO_POSITION) return@setOnClickListener
                     val idx = holder.idx
                     val total = adapter.total
                     if (idx < 0 || (total >= 0 && idx >= total)) {
@@ -180,6 +211,8 @@ class HorizontalCandidateComponent :
                     fcitx.launchOnReady { it.select(idx) }
                 }
                 holder.itemView.setOnLongClickListener {
+                    swipeListener.cancel()
+                    if (holder.bindingAdapterPosition == RecyclerView.NO_POSITION) return@setOnLongClickListener true
                     inputView.showCandidateActionMenu(holder.idx, holder.candidate.text, holder.ui.root)
                     true
                 }
@@ -216,7 +249,7 @@ class HorizontalCandidateComponent :
                         secondLayoutPassNeeded = false
                     }
                 }
-                refreshExpanded(cnt)
+                refreshExpanded(firstRowVisibleSlotCount(adapter.itemCount))
             }
             // no need to override `generate{,Default}LayoutParams`, because HorizontalCandidateViewAdapter
             // guarantees ViewHolder's layoutParams to be `FlexboxLayoutManager.LayoutParams`
@@ -247,44 +280,20 @@ class HorizontalCandidateComponent :
             adapter = this@HorizontalCandidateComponent.adapter
             layoutManager = this@HorizontalCandidateComponent.layoutManager
             addItemDecoration(FlexboxVerticalDecoration(dividerDrawable))
+            addOnItemTouchListener(swipeListener)
         }
     }
 
     override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
-        if (pagedCandidateFlowActive && data.total == -1) {
-            val now = SystemClock.uptimeMillis()
-            // Keep preferring paged events only when they are still arriving.
-            // If paged stream is stale (e.g. engine/plugin restarted), fallback to legacy list updates.
-            if (now - lastPagedEventUptimeMs <= 500L) {
-                pendingLegacyCandidateUpdate?.let(view::removeCallbacks)
-                pendingLegacyCandidateUpdate = null
-                return
-            }
-            pagedCandidateFlowActive = false
-            lastPagedData = null
-            pendingLegacyCandidateUpdate?.let(view::removeCallbacks)
-        }
-        lastPagedData = null
-        lastRenderedCandidatesSnapshot = emptyList()
-        lastRenderedActiveIndex = Int.MIN_VALUE
-        val candidates = data.candidates
-        val total = data.total
-        pendingLegacyCandidateUpdate?.let(view::removeCallbacks)
-        pendingLegacyCandidateUpdate = Runnable {
-            pendingLegacyCandidateUpdate = null
-            // CandidateListEvent doesn't provide cursor info.
-            updateCandidates(candidates, total, -1)
-        }.also(view::post)
+        swipeListener.cancel()
+        resetPage()
+        updateCandidates(data.candidates, data.total, -1)
     }
 
     override fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {
-        pagedCandidateFlowActive = true
-        lastPagedEventUptimeMs = SystemClock.uptimeMillis()
-        pendingLegacyCandidateUpdate?.let(view::removeCallbacks)
-        pendingLegacyCandidateUpdate = null
-        if (data == lastPagedData) {
-            return
-        }
+        if (data == lastPagedData) return
+        swipeListener.cancel()
+        paging.reset()
         lastPagedData = data
         val candidates = data.candidates
         val cursorIndex = data.cursorIndex
@@ -319,19 +328,9 @@ class HorizontalCandidateComponent :
             normalizedCursor
         }
 
-        val renderedCandidates = candidates.asList()
-        if (
-            renderedCandidates == lastRenderedCandidatesSnapshot &&
-            effectiveActiveIndex == lastRenderedActiveIndex
-        ) {
-            return
-        }
-
         lastPagedCandidatesSnapshot = candidates.asList()
         lastPagedCursor = normalizedCursor
         lastPagedHasPrev = data.hasPrev
-        lastRenderedCandidatesSnapshot = renderedCandidates
-        lastRenderedActiveIndex = effectiveActiveIndex
 
         updateCandidates(candidates, -1, effectiveActiveIndex)
     }
@@ -362,8 +361,8 @@ class HorizontalCandidateComponent :
             }
         }
         adapter.updateCandidates(candidates, total, activeIndex, 0)
-        view.post {
-            ensureActiveCandidateVisible(candidates, total, activeIndex)
+        if (activeIndex > 0) {
+            view.post { ensureActiveCandidateVisible(candidates, total, activeIndex) }
         }
         // not sure why empty candidates won't trigger `FlexboxLayoutManager#onLayoutCompleted()`
         if (candidates.isEmpty()) {
