@@ -5,7 +5,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
-import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.decodeFromString
@@ -19,7 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.encodeUtf8
-import java.io.File
+import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import java.io.IOException
 import java.net.URLDecoder
 import java.time.Instant
@@ -58,8 +57,6 @@ object SyncClient {
     private const val SYNCCLIPBOARD_HISTORY_PAGE_SIZE = 50
     private const val SAVED_URI_READY_RETRY_COUNT = 10
     private const val SAVED_URI_READY_RETRY_DELAY_MS = 150L
-    private const val CLIPBOARD_CACHE_DIR = "clipboard_shared"
-    private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
     private val ONECLIP_UNSUPPORTED_FILE_TYPES = setOf("code", "file")
 
     private val json = Json {
@@ -824,50 +821,12 @@ object SyncClient {
         bytes: ByteArray
     ): Uri? {
         return try {
-            val cacheRoot = File(context.cacheDir, CLIPBOARD_CACHE_DIR).apply { mkdirs() }
-            val normalizedName = sanitizeFileName(fileName)
-            val targetFile = resolveWritableCacheTargetFile(cacheRoot, normalizedName, bytes)
-            if (!targetFile.exists()) targetFile.outputStream().use { it.write(bytes) }
-            val uri = FileProvider.getUriForFile(
-                context,
-                context.packageName + FILE_PROVIDER_SUFFIX,
-                targetFile
-            )
+            val uri = ClipboardUriStore.saveIncoming(context, fileName, bytes)
             waitUntilReadable(context, uri, bytes.size)
         } catch (e: Exception) {
             Log.e(TAG, "[Pull] Failed to save file in app cache", e)
             null
         }
-    }
-
-    private fun resolveWritableCacheTargetFile(cacheRoot: File, fileName: String, bytes: ByteArray): File {
-        val existing = File(cacheRoot, fileName)
-        if (!existing.exists()) {
-            return existing
-        }
-        if (runCatching { existing.readBytes().contentEquals(bytes) }.getOrDefault(false)) {
-            return existing
-        }
-        val contentHash = HashUtils.sha256(bytes).take(8)
-        for (attempt in 0..99) {
-            val candidate = File(cacheRoot, buildCollisionSafeFileName(fileName, contentHash, attempt))
-            if (!candidate.exists()) {
-                return candidate
-            }
-            if (runCatching { candidate.readBytes().contentEquals(bytes) }.getOrDefault(false)) {
-                return candidate
-            }
-        }
-        throw IOException("Unable to allocate cache file for $fileName")
-    }
-
-    private fun sanitizeFileName(fileName: String): String {
-        val normalized = fileName
-            .substringAfterLast('/')
-            .trim()
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .trim('.')
-        return normalized.ifBlank { "clipboard-${System.currentTimeMillis()}.bin" }
     }
 
     private fun resolveWritableTargetFile(

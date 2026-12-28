@@ -8,7 +8,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
@@ -16,27 +15,12 @@ import timber.log.Timber
 
 suspend fun ClipboardEntry.loadThumbnailBitmap(context: Context): Bitmap? {
     if (!isUriEntry() || !type.startsWith("image/")) return null
-    val originalUri = runCatching { Uri.parse(text) }.getOrNull() ?: run {
-        Timber.w("loadThumbnailBitmap: failed to parse URI from entry.text")
-        return null
-    }
-    Timber.d("loadThumbnailBitmap: attempting to load from URI: $originalUri")
-
-    var uri = originalUri
-    if (isExternalStorageProviderTreeUri(originalUri)) {
-        val filePath = extractFilePathFromTreeUri(originalUri)
-        if (filePath != null) {
-            uri = Uri.parse("file://$filePath")
-            Timber.d("loadThumbnailBitmap: converted tree URI to file path: $uri")
-        }
-    }
-
+    val uri = Uri.parse(text)
     return withContext(Dispatchers.IO) {
         repeat(3) { attempt ->
             val bitmap = runCatching {
-                val resolver = context.contentResolver
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(uri)?.use { stream ->
+                ClipboardUriStore.openInputStream(context, uri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, bounds)
                 }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -48,7 +32,7 @@ suspend fun ClipboardEntry.loadThumbnailBitmap(context: Context): Bitmap? {
                     inSampleSize = sampleSize
                     inPreferredConfig = Bitmap.Config.RGB_565
                 }
-                resolver.openInputStream(uri)?.use { stream ->
+                ClipboardUriStore.openInputStream(context, uri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, options)
                 }
             }.getOrNull()
@@ -61,35 +45,8 @@ suspend fun ClipboardEntry.loadThumbnailBitmap(context: Context): Bitmap? {
                 kotlinx.coroutines.delay(100L shl attempt)
             }
         }
-        Timber.e("loadThumbnailBitmap: all 3 attempts failed for URI: $uri")
+        Timber.w("Clipboard image unavailable after 3 attempts")
         null
-    }
-}
-
-private fun isExternalStorageProviderTreeUri(uri: Uri): Boolean {
-    return uri.authority == "com.android.externalstorage.documents" &&
-            uri.path?.startsWith("/tree/") == true
-}
-
-private fun extractFilePathFromTreeUri(treeUri: Uri): String? {
-    val documentId = try {
-        DocumentsContract.getTreeDocumentId(treeUri)
-    } catch (e: Exception) {
-        Timber.w("Failed to get document ID from tree URI: $treeUri")
-        return null
-    }
-    val parts = documentId.split(":", limit = 2)
-    if (parts.size != 2) return null
-    val (volume, relativePath) = parts[0] to parts[1]
-    return when {
-        volume.equals("primary", ignoreCase = true) -> {
-            if (relativePath.isBlank()) {
-                "/storage/emulated/0"
-            } else {
-                "/storage/emulated/0/$relativePath"
-            }
-        }
-        else -> "/storage/$volume/$relativePath"
     }
 }
 

@@ -22,7 +22,7 @@ fun ContentResolver.queryFileName(uri: Uri): String? = runCatching {
         if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null
     }
 }.onFailure { error ->
-    Timber.w(error, "Failed to query file name for uri: %s", uri)
+    Timber.w("Failed to query file name: %s", error.javaClass.simpleName)
 }.getOrNull()
 
 /**

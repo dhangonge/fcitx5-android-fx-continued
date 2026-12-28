@@ -8,10 +8,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.provider.DocumentsContract
 import androidx.annotation.Keep
 import androidx.room.Room
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,10 +24,7 @@ import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
-import org.fcitx.fcitx5.android.utils.ClipboardUriStore.normalizeClipboardText
-import org.fcitx.fcitx5.android.utils.ClipboardUriStore.originalClipboardTextOrEmpty
-import org.fcitx.fcitx5.android.utils.ClipboardUriStore.stageForCommit
-import org.fcitx.fcitx5.android.utils.ClipboardUriStore.toClipboardUriOrNull
+import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import org.fcitx.fcitx5.android.utils.WeakHashSet
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.clipboardManager
@@ -110,70 +107,26 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         }
     }
 
-    private fun normalizeEntry(entry: ClipboardEntry): ClipboardEntry {
-        if (entry.text.startsWith("content://") || entry.text.startsWith("file://")) {
-            // For URI entries (like clipboard images), try to stage the content
-            // so we have a local copy with proper permissions
-            val staged = normalizeClipboardText(appContext, entry.text)
-            return if (staged == entry.text) {
-                // Staging failed - check if this is an ExternalStorageProvider tree URI
-                // that we can handle by extracting the file path directly
-                val treeUri = entry.text.toClipboardUriOrNull()
-                if (treeUri != null && isExternalStorageProviderTreeUri(treeUri)) {
-                    val filePath = extractFilePathFromTreeUri(treeUri)
-                    if (filePath != null) {
-                        val stagedFromPath = normalizeClipboardText(appContext, "file://$filePath")
-                        if (stagedFromPath != entry.text && !stagedFromPath.startsWith("content://com.android.externalstorage")) {
-                            return entry.copy(text = stagedFromPath)
-                        }
-                    }
-                }
-                // Staging failed or returned same URI, keep original
-                entry
-            } else {
-                // Staging succeeded, use FileProvider URI
-                entry.copy(text = staged)
+    private suspend fun normalizeEntry(entry: ClipboardEntry): ClipboardEntry {
+        if (!entry.isUriEntry()) return entry
+        val staged = withContext(Dispatchers.IO) {
+            ClipboardUriStore.stageForCommit(appContext, entry.text)
+        } ?: return entry
+        val type = staged.mimeType.takeUnless { it == "application/octet-stream" }
+            ?: entry.type
+        return entry.copy(text = staged.uri.toString(), type = type)
+    }
+
+    private suspend fun pruneMediaCache(latest: ClipboardEntry) {
+        try {
+            val active = clbDao.retainedContentUris() + latest.text
+            withContext(Dispatchers.IO) {
+                ClipboardUriStore.prune(appContext, active)
             }
-        }
-        val normalizedText = normalizeClipboardText(appContext, entry.text)
-        val normalizedOriginalText = when {
-            entry.originalText.isNotEmpty() -> entry.originalText
-            normalizedText == entry.text -> ""
-            else -> originalClipboardTextOrEmpty(entry.text, normalizedText)
-        }
-        return if (normalizedText == entry.text && normalizedOriginalText == entry.originalText) {
-            entry
-        } else {
-            entry.copy(text = normalizedText, originalText = normalizedOriginalText)
-        }
-    }
-
-    private fun isExternalStorageProviderTreeUri(uri: Uri): Boolean {
-        return uri.authority == "com.android.externalstorage.documents" &&
-                uri.path?.startsWith("/tree/") == true
-    }
-
-    private fun extractFilePathFromTreeUri(treeUri: Uri): String? {
-        // Tree URI format: content://com.android.externalstorage.documents/tree/primary%3ADownload%2FFcitx5-clipboard/document/primary%3ADownload%2FFcitx5-clipboard%2FImage.png
-        // Document ID format: primary:Download/Fcitx5-clipboard/Image.png
-        val documentId = try {
-            DocumentsContract.getTreeDocumentId(treeUri)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Timber.w("Failed to get clipboard document ID: %s", e.javaClass.simpleName)
-            return null
-        }
-        val parts = documentId.split(":", limit = 2)
-        if (parts.size != 2) return null
-        val (volume, relativePath) = parts[0] to parts[1]
-        return when {
-            volume.equals("primary", ignoreCase = true) -> {
-                if (relativePath.isBlank()) {
-                    "/storage/emulated/0"
-                } else {
-                    "/storage/emulated/0/$relativePath"
-                }
-            }
-            else -> "/storage/$volume/$relativePath"
+            Timber.w("Unable to prune clipboard cache: %s", e.javaClass.simpleName)
         }
     }
 
@@ -208,8 +161,11 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                     updateLastEntry(insertedEntry)
                 }
                 updateItemCount()
+                if (insertedEntry.isUriEntry()) pruneMediaCache(insertedEntry)
                 insertedEntry
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (exception: Exception) {
             Timber.w("Failed to update clipboard database: %s", exception.javaClass.simpleName)
             if (notifyListeners) {
@@ -448,19 +404,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         launch {
             mutex.withLock {
                 val entry = ClipboardEntry.fromClipData(clip, transformer) ?: return@withLock
-                // For URI entries (clipboard images), try to stage the content immediately
-                // while we have clipboard permission, so we have a local copy
-                var finalEntry = entry
-                if (entry.isUriEntry() && entry.type.startsWith("image/")) {
-                    val staged = stageForCommit(appContext, entry.text.toClipboardUriOrNull()!!)
-                    if (staged != null) {
-                        finalEntry = entry.copy(text = staged.uri.toString())
-                        Timber.d("Staged clipboard image to local file")
-                    } else {
-                        Timber.w("Failed to stage clipboard image URI")
-                    }
-                }
-                insertOrUpdateEntry(finalEntry, notifyListeners = true)
+                insertOrUpdateEntry(entry, notifyListeners = true)
             }
         }
     }

@@ -21,7 +21,6 @@ data class ClipboardSharedContent(
 )
 
 object ClipboardUriStore {
-    private const val CACHE_DIR = "clipboard_shared"
     private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
     private const val DEFAULT_MIME_TYPE = "application/octet-stream"
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
@@ -43,44 +42,33 @@ object ClipboardUriStore {
             return ClipboardSharedContent(uri, mimeType)
         }
         val displayName = resolveDisplayName(context, uri, mimeType)
-        val targetFile = File(cacheRoot(context), displayName)
         return try {
-            openInputStreamWithRetry(context, uri)?.use { input ->
-                targetFile.outputStream().use { output -> input.copyTo(output) }
+            val file = openInputStreamWithRetry(context, uri)?.use { input ->
+                ClipboardMediaCache.copy(context.cacheDir, displayName, input)
             } ?: return null
-            pruneCache(targetFile)
-            ClipboardSharedContent(
-                uri = FileProvider.getUriForFile(
-                    context,
-                    context.packageName + FILE_PROVIDER_SUFFIX,
-                    targetFile
-                ),
-                mimeType = mimeType
-            )
+            ClipboardSharedContent(cacheUri(context, file), mimeType)
         } catch (error: Exception) {
             Timber.w("Failed to stage clipboard item: %s", error.javaClass.simpleName)
             null
         }
     }
 
-    fun normalizeClipboardText(context: Context, raw: String): String {
-        return stageForCommit(context, raw)?.uri?.toString() ?: raw
+    internal fun saveIncoming(context: Context, fileName: String, bytes: ByteArray): Uri =
+        cacheUri(context, ClipboardMediaCache.save(context.cacheDir, fileName, bytes))
+
+    private fun cacheUri(context: Context, file: File): Uri =
+        FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, file)
+
+    internal fun prune(context: Context, active: List<String>) {
+        val prefix = "content://" + context.packageName + FILE_PROVIDER_SUFFIX +
+            "/" + ClipboardMediaCache.DIRECTORY + "/"
+        val paths = active.mapNotNullTo(mutableSetOf()) {
+            if (it.startsWith(prefix)) Uri.decode(it.removePrefix(prefix)) else null
+        }
+        ClipboardMediaCache.prune(context.cacheDir, paths)
     }
 
-    fun originalClipboardTextOrEmpty(raw: String, normalized: String): String {
-        return if (raw != normalized && raw.toClipboardUriOrNull() != null) raw else ""
-    }
-
-    private fun cacheRoot(context: Context): File {
-        return File(context.cacheDir, CACHE_DIR).apply { mkdirs() }
-    }
-
-    private fun pruneCache(latest: File) {
-        val files = latest.parentFile?.listFiles()?.sortedByDescending { it.lastModified() } ?: return
-        files.drop(32).forEach { it.delete() }
-    }
-
-    private fun openInputStream(context: Context, uri: Uri) = when (uri.scheme?.lowercase(Locale.ROOT)) {
+    internal fun openInputStream(context: Context, uri: Uri) = when (uri.scheme?.lowercase(Locale.ROOT)) {
         ContentResolver.SCHEME_CONTENT -> runCatching {
             context.contentResolver.openInputStream(uri)
         }.getOrNull() ?: resolveExternalStorageFile(uri)?.takeIf(File::exists)?.let(::FileInputStream)
@@ -111,13 +99,12 @@ object ClipboardUriStore {
             ?.substringAfterLast('/')
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-            ?: "clipboard-${System.currentTimeMillis()}"
-        val sanitized = baseName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        if (sanitized.contains('.')) return sanitized
+            ?: "clipboard"
+        if (baseName.substringAfterLast('.', "").isNotBlank()) return baseName
         val extension = MimeTypeMap.getSingleton()
             .getExtensionFromMimeType(mimeType)
             ?.takeIf { it.isNotBlank() }
-        return if (extension != null) "$sanitized.$extension" else sanitized
+        return if (extension != null) "$baseName.$extension" else baseName
     }
 
     private fun resolveMimeType(context: Context, uri: Uri): String {

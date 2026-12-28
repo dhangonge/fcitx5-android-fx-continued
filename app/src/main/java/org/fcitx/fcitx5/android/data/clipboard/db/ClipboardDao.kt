@@ -180,6 +180,10 @@ interface ClipboardDao {
     )
     suspend fun getAllMediaEntries(): List<ClipboardEntry>
 
+    // Soft-deleted rows still need their files if the user taps Undo.
+    @Query("SELECT text FROM ${ClipboardEntry.TABLE_NAME} WHERE text LIKE 'content://%'")
+    suspend fun retainedContentUris(): List<String>
+
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET pinned=:pinned WHERE id IN (:ids) AND deleted=0")
     suspend fun updatePinStatusForIds(ids: List<Int>, pinned: Boolean)
 
