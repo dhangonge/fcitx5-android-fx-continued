@@ -18,7 +18,6 @@ import splitties.views.dsl.constraintlayout.topOfParent
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.imageView
-import splitties.views.dsl.core.styles.AndroidStyles
 import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.wrapContent
 import splitties.views.imageDrawable
@@ -28,17 +27,14 @@ sealed class ClipboardInstructionUi(override val ctx: Context, protected val the
 
     class Enable(ctx: Context, theme: Theme) : ClipboardInstructionUi(ctx, theme) {
 
-        private val androidStyles = AndroidStyles(ctx)
-
         private val instructionText = textView {
             setText(R.string.instruction_enable_clipboard_listening)
             setPaddingDp(12, 8, 12, 8)
             setTextColor(theme.keyTextColor)
         }
 
-        val enableButton = androidStyles.button.borderless {
-            setText(R.string.clipboard_enable)
-            setTextColor(theme.accentKeyBackgroundColor)
+        internal val enableButton = ClipboardButton(ctx, theme, R.string.clipboard_enable).apply {
+            setActive(true)
         }
 
         override val root = constraintLayout {

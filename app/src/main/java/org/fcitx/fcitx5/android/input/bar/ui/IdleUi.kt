@@ -6,19 +6,13 @@ package org.fcitx.fcitx5.android.input.bar.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.drawable.Drawable
-import android.transition.Slide
-import android.transition.TransitionManager
-import android.transition.TransitionSet
-import android.view.View
 import android.view.Gravity
-import android.view.animation.AlphaAnimation
-import android.view.animation.AnimationSet
-import android.view.animation.TranslateAnimation
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.Space
 import android.widget.TextView
-import android.widget.ViewAnimator
 import androidx.annotation.DrawableRes
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.InputFeedbacks
@@ -55,8 +49,6 @@ import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.wrapContent
 import splitties.views.gravityCenter
-import splitties.views.imageResource
-import timber.log.Timber
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -107,8 +99,6 @@ class IdleUi(
     val hideKeyboardButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_drop_down_24, theme).apply {
         applySystemButtonConfig(this, hideKeyboardConfig, defaultHideKeyboardIcon)
     }
-
-    val emptyBar = Space(ctx)
 
     val buttonsUi = ButtonsBarUi(ctx, theme, buttonsConfig)
 
@@ -191,28 +181,19 @@ class IdleUi(
         }
     }
 
-    private val animator = ViewAnimator(ctx).apply {
-        add(emptyBar, lParams(matchParent, matchParent))
+    private val motion = ToolbarMotion(buttonsUi.root, menuButton)
+
+    private val content = object : FrameLayout(ctx) {
+        // While closing, the strip is still drawing but must no longer accept taps.
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
+            currentState == State.Empty || super.onInterceptTouchEvent(ev)
+    }.apply {
+        buttonsUi.root.visibility = View.INVISIBLE
+        clipboardUi.root.visibility = View.GONE
+        inlineSuggestionsBar.root.visibility = View.GONE
         add(buttonsUi.root, lParams(matchParent, matchParent))
         add(clipboardUi.root, lParams(matchParent, matchParent))
         add(inlineSuggestionsBar.root, lParams(matchParent, matchParent))
-    }
-
-    private val inAnimation by lazy {
-        AnimationSet(true).apply {
-            duration = 200L
-            addAnimation(AlphaAnimation(0f, 1f))
-            // 2 stands for Animation.RELATIVE_TO_PARENT
-            addAnimation(TranslateAnimation(2, -0.3f * translateDirection, 2, 0f, 0, 0f, 0, 0f))
-        }
-    }
-
-    private val outAnimation by lazy {
-        AnimationSet(true).apply {
-            duration = 200L
-            addAnimation(AlphaAnimation(1f, 0f))
-            addAnimation(TranslateAnimation(2, 0f, 2, -0.3f * translateDirection, 0, 0f, 0, 0f))
-        }
     }
 
     private val idleBody = constraintLayout {
@@ -225,7 +206,7 @@ class IdleUi(
             endOfParent()
             centerVertically()
         })
-        add(animator, lParams(matchConstraints, matchParent) {
+        add(content, lParams(matchConstraints, matchParent) {
             after(menuButton)
             before(hideKeyboardButton)
             centerVertically()
@@ -253,7 +234,7 @@ class IdleUi(
         inPrivate = activate
         updateMenuButtonIcon()
         updateMenuButtonContentDescription()
-        updateMenuButtonRotation(instant = true)
+        motion.setExpanded(currentState == State.Toolbar, menuButtonRotation, animate = false)
     }
 
     private fun systemSlotFromButtonId(buttonId: String): String? = when (buttonId) {
@@ -362,19 +343,6 @@ class IdleUi(
         }
     }
 
-    private fun updateMenuButtonRotation(instant: Boolean = false) {
-        val targetRotation = menuButtonRotation
-        menuButton.apply {
-            if (targetRotation == iconRotation) return
-            iconAnimate().cancel()
-            if (!instant && !disableAnimation) {
-                iconAnimate().setDuration(200L).rotation(targetRotation)
-            } else {
-                iconRotation = targetRotation
-            }
-        }
-    }
-
     private fun refreshHideKeyboardButtonIcon() {
         if (hideKeyboardInVoiceInputMode) {
             val fromTheme = applyIconThemeToSystemButton(hideKeyboardButton, "system.voice_input")
@@ -403,9 +371,8 @@ class IdleUi(
     fun showVoiceStatus(label: String = "Recording") {
         voiceStatusText.text = label
         voiceStatusBar.visibility = View.VISIBLE
-        animator.visibility = View.GONE
-        idleBody.visibility = View.VISIBLE
-        numberRow.visibility = View.GONE
+        content.visibility = View.GONE
+        showNumberRow(false, animate = false)
         startVoiceWave()
     }
 
@@ -448,8 +415,8 @@ class IdleUi(
         if (voiceStatusBar.visibility == View.GONE) return
         stopVoiceWave()
         voiceStatusBar.visibility = View.GONE
-        animator.visibility = View.VISIBLE
-        idleBody.visibility = View.VISIBLE
+        content.visibility = View.VISIBLE
+        showNumberRow(currentState == State.NumberRow, animate = false)
     }
 
     private fun startVoiceWave() {
@@ -462,74 +429,42 @@ class IdleUi(
         lastVoiceLevelAt = 0L
     }
 
-    private fun clearAnimation() {
-        animator.inAnimation = null
-        animator.outAnimation = null
-    }
-
-    private fun setAnimation() {
-        animator.inAnimation = inAnimation
-        animator.outAnimation = outAnimation
-    }
-
-    private fun enableSlideTransition(inTarget: View, outTarget: View, inGravity: Int, outGravity: Int) {
-        val slideIn = Slide(inGravity).apply { duration = 200L }
-        val slideOut = Slide(outGravity).apply { duration = 200L }
-        slideIn.addTarget(inTarget)
-        slideOut.addTarget(outTarget)
-        val set = TransitionSet().apply {
-            ordering = TransitionSet.ORDERING_TOGETHER
-            addTransition(slideIn)
-            addTransition(slideOut)
-        }
-        TransitionManager.beginDelayedTransition(root, set)
-    }
-
-    fun updateState(state: State, fromUser: Boolean = false) {
-        Timber.d("Switch idle ui to $state")
-        if (voiceStatusBar.visibility == View.VISIBLE && state != State.NumberRow) {
-            currentState = state
-            updateMenuButtonContentDescription()
-            updateMenuButtonRotation(instant = !fromUser)
-            return
-        }
-        if (
-            !fromUser ||
-            disableAnimation ||
-            (state == State.InlineSuggestion || currentState == State.InlineSuggestion) ||
-            (state == State.NumberRow || currentState == State.NumberRow)
-        ) {
-            clearAnimation()
-        } else {
-            setAnimation()
-        }
-        when (state) {
-            State.Empty -> animator.displayedChild = 0
-            State.Toolbar -> animator.displayedChild = 1
-            State.Clipboard -> animator.displayedChild = 2
-            State.NumberRow -> {}
-            State.InlineSuggestion -> animator.displayedChild = 3
-        }
-        if (state == State.NumberRow) {
+    private fun showNumberRow(show: Boolean, animate: Boolean) {
+        if (show == (numberRow.visibility == View.VISIBLE)) return
+        if (show) {
             numberRow.keyActionListener = commonKeyActionListener.listener
             numberRow.popupActionListener = popup.listener
-            if (fromUser && !disableAnimation) {
-                enableSlideTransition(numberRow, idleBody, Gravity.END, Gravity.START)
-            }
-            numberRow.visibility = View.VISIBLE
-            idleBody.visibility = View.GONE
-        } else if (currentState == State.NumberRow) {
-            if (fromUser && !disableAnimation) {
-                enableSlideTransition(idleBody, numberRow, Gravity.START, Gravity.END)
-            }
-            idleBody.visibility = View.VISIBLE
-            numberRow.visibility = View.GONE
+        } else {
             numberRow.keyActionListener = null
             numberRow.popupActionListener = null
             popup.dismissAll()
         }
+        val outgoing = if (show) idleBody else numberRow
+        val incoming = if (show) numberRow else idleBody
+        outgoing.animate().cancel()
+        outgoing.visibility = View.GONE
+        incoming.animate().cancel()
+        incoming.visibility = View.VISIBLE
+        // Keep the hit boxes stationary even on the first key press.
+        incoming.alpha = if (animate) 0.35f else 1f
+        if (animate) {
+            incoming.animate().alpha(1f).setDuration(130L)
+                .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
+        }
+    }
+
+    fun updateState(state: State, fromUser: Boolean = false) {
+        val previous = currentState
         currentState = state
+        val animate = fromUser && !disableAnimation && root.isShown && root.isLaidOut &&
+            voiceStatusBar.visibility != View.VISIBLE
+        val toggle = (previous == State.Toolbar && state == State.Empty) ||
+            (previous == State.Empty && state == State.Toolbar)
+        if (previous == State.Toolbar) buttonsUi.clearTransientPressState()
+        clipboardUi.root.visibility = if (state == State.Clipboard) View.VISIBLE else View.GONE
+        inlineSuggestionsBar.root.visibility = if (state == State.InlineSuggestion) View.VISIBLE else View.GONE
+        motion.setExpanded(state == State.Toolbar, menuButtonRotation, animate && toggle)
+        showNumberRow(state == State.NumberRow && voiceStatusBar.visibility != View.VISIBLE, animate)
         updateMenuButtonContentDescription()
-        updateMenuButtonRotation(instant = !fromUser)
     }
 }

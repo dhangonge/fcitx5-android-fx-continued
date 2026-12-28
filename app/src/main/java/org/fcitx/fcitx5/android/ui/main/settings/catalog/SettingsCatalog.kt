@@ -64,6 +64,7 @@ object SettingsCatalog {
         Item("expand_toolbar_by_default", R.string.expand_toolbar_by_default, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
         Item("toolbar_manually_toggled", R.string.toolbar_manually_toggled, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
         Item("inline_suggestions", R.string.inline_suggestions, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
+        Item("show_number_row", R.string.show_number_row, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
         Item("toolbar_num_row_on_password", R.string.toolbar_num_row_on_password, "keyboard", "toolbar", SettingsTarget.Section("toolbar")),
         Item("horizontal_candidate_style", R.string.horizontal_candidate_style, "keyboard", "candidates", SettingsTarget.Route("candidates")),
         Item("expanded_candidate_style", R.string.expanded_candidate_style, "keyboard", "candidates", SettingsTarget.Route("candidates")),

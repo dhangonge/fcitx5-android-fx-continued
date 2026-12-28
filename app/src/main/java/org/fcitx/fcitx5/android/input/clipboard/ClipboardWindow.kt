@@ -4,7 +4,6 @@
  */
 package org.fcitx.fcitx5.android.input.clipboard
 
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipDescription
 import androidx.core.content.edit
@@ -12,15 +11,12 @@ import android.app.SearchManager
 import android.content.Intent
 import android.net.Uri
 import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.annotation.Keep
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
-import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
@@ -28,10 +24,8 @@ import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
-import com.google.android.material.snackbar.BaseTransientBottomBar.BaseCallback
-import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.snackbar.SnackbarContentLayout
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.clipboardsync.MainService
@@ -56,14 +50,11 @@ import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.utils.AppUtil
-import org.fcitx.fcitx5.android.utils.ClipboardSourceDeletionTarget
 import org.fcitx.fcitx5.android.utils.EventStateMachine
 import org.fcitx.fcitx5.android.utils.item
 import org.fcitx.fcitx5.android.utils.styledColorOrDefault
 import org.mechdancer.dependency.manager.must
 import splitties.dimensions.dp
-import splitties.resources.styledColor
-import splitties.views.dsl.core.withTheme
 
 class ClipboardWindow(
     private val initialCategory: ClipboardCategory? = null
@@ -76,10 +67,7 @@ class ClipboardWindow(
     private val windowManager: InputWindowManager by manager.must()
     private val theme by manager.theme()
 
-    private val snackbarCtx by lazy {
-        context.withTheme(R.style.InputViewSnackbarTheme)
-    }
-    private var snackbarInstance: Snackbar? = null
+    private val undo: ClipboardUndo by lazy { ClipboardUndo(ui.root, theme, service.lifecycleScope) }
 
     private lateinit var stateMachine: EventStateMachine<ClipboardStateMachine.State, ClipboardStateMachine.TransitionEvent, ClipboardStateMachine.BooleanKey>
 
@@ -104,10 +92,9 @@ class ClipboardWindow(
     private var currentCategory = initialCategory ?: ClipboardCategory.All
     private var adapterSubmitJob: Job? = null
 
-    private fun resolveInitialCategory(category: ClipboardCategory?): ClipboardCategory {
-        category?.let { return it }
+    private fun resolveInitialCategory(): ClipboardCategory {
         val saved = sharedPreferences.getString(LAST_OPENED_CATEGORY_KEY, ClipboardCategory.All.name).orEmpty()
-        return ClipboardCategory.values().firstOrNull { it.name == saved } ?: ClipboardCategory.All
+        return ClipboardCategory.entries.firstOrNull { it.name == saved } ?: ClipboardCategory.All
     }
 
     private val adapter: ClipboardAdapter by lazy {
@@ -236,10 +223,7 @@ class ClipboardWindow(
 
             override fun onDelete(id: Int) {
                 service.lifecycleScope.launch {
-                    maybeQueueRemoteSuppression(id)
-                    maybeQueueMediaSourceDeletionTarget(id)
-                    ClipboardManager.delete(id)
-                    showUndoSnackbar(id)
+                    undo.show(ClipboardManager.deleteAll(listOf(id)))
                 }
             }
 
@@ -269,18 +253,19 @@ class ClipboardWindow(
     }
 
     private fun submitCategory(category: ClipboardCategory) {
+        if (currentCategory == category && adapterSubmitJob?.isActive == true) return
         currentCategory = category
         sharedPreferences.edit { putString(LAST_OPENED_CATEGORY_KEY, category.name) }
         ui.setSelectedCategory(category)
         adapterSubmitJob?.cancel()
         adapterSubmitJob = service.lifecycleScope.launch {
-            entriesPager(category).flow.collect {
+            entriesPager(category).flow.collectLatest {
                 adapter.submitData(it)
             }
         }
     }
 
-    private val ui by lazy {
+    private val ui: ClipboardUi by lazy {
         ClipboardUi(context, theme).apply {
             recyclerView.apply {
                 layoutManager = StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL)
@@ -307,20 +292,19 @@ class ClipboardWindow(
 
                 override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
                     val entry = adapter.getEntryAt(viewHolder.bindingAdapterPosition) ?: return
-                    service.lifecycleScope.launch {
-                        maybeQueueRemoteSuppression(entry.id)
-                        maybeQueueMediaSourceDeletionTarget(entry.id)
-                        ClipboardManager.delete(entry.id)
-                        showUndoSnackbar(entry.id)
-                    }
+                    adapter.onDelete(entry.id)
                 }
             }).attachToRecyclerView(recyclerView)
             enableUi.enableButton.setOnClickListener {
                 clipboardEnabledPref.setValue(true)
             }
             deleteAllButton.setOnClickListener {
+                val category = currentCategory
                 service.lifecycleScope.launch {
-                    promptDeleteAll(ClipboardManager.haveUnpinned(currentCategory))
+                    val skipPinned = ClipboardManager.haveUnpinned(category)
+                    if (category == currentCategory && deleteAllButton.isShown) {
+                        promptDeleteAll(category, skipPinned)
+                    }
                 }
             }
             searchButton.setOnClickListener {
@@ -334,14 +318,14 @@ class ClipboardWindow(
 
     override fun onCreateView(): View {
         if (initialCategory == null) {
-            currentCategory = resolveInitialCategory(null)
+            currentCategory = resolveInitialCategory()
         }
         return ui.root
     }
 
     private var promptMenu: PopupMenu? = null
 
-    private fun promptDeleteAll(skipPinned: Boolean) {
+    private fun promptDeleteAll(category: ClipboardCategory, skipPinned: Boolean) {
         promptMenu?.dismiss()
         promptMenu = PopupMenu(context, ui.deleteAllButton).apply {
             menu.add(buildSpannedString {
@@ -354,7 +338,7 @@ class ClipboardWindow(
             menu.add(android.R.string.cancel)
             menu.item(android.R.string.ok) {
                 service.lifecycleScope.launch {
-                    deleteEntries(skipPinned, deleteFiles = false)
+                    undo.show(ClipboardManager.deleteAll(category, skipPinned))
                 }
             }
             setOnDismissListener {
@@ -362,96 +346,6 @@ class ClipboardWindow(
             }
             show()
         }
-    }
-
-    private val pendingDeleteIds = arrayListOf<Int>()
-    private val pendingSuppressedRemoteContents = linkedSetOf<String>()
-    private val pendingDeleteSourceTargets = linkedMapOf<Int, ClipboardSourceDeletionTarget>()
-
-    private suspend fun deleteEntries(skipPinned: Boolean, deleteFiles: Boolean) {
-        pendingSuppressedRemoteContents += ClipboardManager.remoteSuppressionContents(currentCategory, skipPinned)
-        if (currentCategory == ClipboardCategory.Media) {
-            pendingDeleteSourceTargets.putAll(ClipboardManager.mediaDeletionTargets(skipPinned))
-        } else if (currentCategory == ClipboardCategory.Remote) {
-            pendingDeleteSourceTargets.putAll(
-                ClipboardManager.mediaDeletionTargetsBySource(
-                    source = ClipboardEntry.SOURCE_REMOTE,
-                    skipPinned = skipPinned
-                )
-            )
-        }
-        val ids = ClipboardManager.deleteAll(currentCategory, skipPinned)
-        showUndoSnackbar(*ids)
-    }
-
-    private suspend fun maybeQueueRemoteSuppression(id: Int) {
-        ClipboardManager.remoteSuppressionContent(id)?.let { pendingSuppressedRemoteContents += it }
-    }
-
-    private suspend fun maybeQueueMediaSourceDeletionTarget(id: Int) {
-        ClipboardManager.mediaDeletionTarget(id)?.let { pendingDeleteSourceTargets[id] = it }
-    }
-
-    private fun notifyClipboardPluginSuppressedRemoteContents(contents: Collection<String>) {
-        if (contents.isEmpty()) return
-        MainService.suppressRemoteClipboardContents(context, contents)
-    }
-
-    @SuppressLint("RestrictedApi")
-    private fun showUndoSnackbar(vararg id: Int) {
-        id.forEach { pendingDeleteIds.add(it) }
-        val str = context.resources.getString(R.string.num_items_deleted, pendingDeleteIds.size)
-        snackbarInstance = Snackbar.make(snackbarCtx, ui.root, str, Snackbar.LENGTH_LONG)
-            .setBackgroundTint(theme.popupBackgroundColor)
-            .setTextColor(theme.popupTextColor)
-            .setActionTextColor(theme.genericActiveBackgroundColor)
-            .setAction(R.string.undo) {
-                service.lifecycleScope.launch {
-                    ClipboardManager.undoDelete(*pendingDeleteIds.toIntArray())
-                    pendingDeleteIds.clear()
-                    pendingSuppressedRemoteContents.clear()
-                    pendingDeleteSourceTargets.clear()
-                }
-            }
-            .addCallback(object : Snackbar.Callback() {
-                override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
-                    if (snackbarInstance === transientBottomBar) {
-                        snackbarInstance = null
-                    }
-                    when (event) {
-                        BaseCallback.DISMISS_EVENT_SWIPE,
-                        BaseCallback.DISMISS_EVENT_MANUAL,
-                        BaseCallback.DISMISS_EVENT_TIMEOUT -> {
-                            service.lifecycleScope.launch {
-                                notifyClipboardPluginSuppressedRemoteContents(pendingSuppressedRemoteContents)
-                                ClipboardManager.deleteClipboardSourceFiles(pendingDeleteSourceTargets.values)
-                                ClipboardManager.realDelete()
-                                pendingDeleteIds.clear()
-                                pendingSuppressedRemoteContents.clear()
-                                pendingDeleteSourceTargets.clear()
-                            }
-                        }
-
-                        BaseCallback.DISMISS_EVENT_ACTION,
-                        BaseCallback.DISMISS_EVENT_CONSECUTIVE -> {
-                            // user clicked "undo" or deleted more items which makes a new snackbar
-                        }
-                    }
-                }
-            }).apply {
-                val hMargin = snackbarCtx.dp(24)
-                val vMargin = snackbarCtx.dp(16)
-                view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    leftMargin = hMargin
-                    rightMargin = hMargin
-                    bottomMargin = vMargin
-                }
-                ((view as FrameLayout).getChildAt(0) as SnackbarContentLayout).apply {
-                    messageView.letterSpacing = 0f
-                    actionView.letterSpacing = 0f
-                }
-                show()
-            }
     }
 
     override fun onAttached() {
@@ -480,7 +374,7 @@ class ClipboardWindow(
         adapter.onDetached()
         adapterSubmitJob?.cancel()
         promptMenu?.dismiss()
-        snackbarInstance?.dismiss()
+        undo.close()
     }
 
     override val title: String by lazy {

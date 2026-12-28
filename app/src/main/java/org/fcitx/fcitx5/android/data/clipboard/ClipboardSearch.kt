@@ -7,14 +7,6 @@ package org.fcitx.fcitx5.android.data.clipboard
 
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 
-enum class ClipboardSearchCategory {
-    All,
-    Favorites,
-    Local,
-    Remote,
-    Media
-}
-
 enum class ClipboardSearchDismissReason {
     ResultClick,
     Explicit
@@ -31,11 +23,20 @@ fun clipboardSearchCommitText(entry: ClipboardEntry, pinned: Boolean): String =
 fun searchMediaEntries(
     entries: List<ClipboardEntry>,
     query: String,
+    category: ClipboardCategory,
     resolveFileName: (ClipboardEntry) -> String?
 ): List<ClipboardEntry> {
     val normalizedQuery = query.trim()
     return entries.asSequence()
         .filter(ClipboardEntry::isUriEntry)
+        .filter {
+            when (category) {
+                ClipboardCategory.Local -> false
+                ClipboardCategory.Favorites -> it.pinned
+                ClipboardCategory.Remote -> it.source == ClipboardEntry.SOURCE_REMOTE
+                ClipboardCategory.All, ClipboardCategory.Media -> true
+            }
+        }
         .filter {
             normalizedQuery.isEmpty() ||
                 resolveFileName(it)?.contains(normalizedQuery, ignoreCase = true) == true
@@ -51,25 +52,25 @@ fun mergeClipboardSearchEntries(
     .sortedByDescending(ClipboardEntry::timestamp)
 
 data class ClipboardSearchResult(
-    val category: ClipboardSearchCategory,
+    val category: ClipboardCategory,
     val usedAutomaticFallback: Boolean,
     val entries: List<ClipboardEntry>
 )
 
 suspend fun searchClipboardEntries(
     query: String,
-    category: ClipboardSearchCategory,
+    category: ClipboardCategory,
     fallbackFromLocalToAll: Boolean,
-    searchCategory: suspend (ClipboardSearchCategory, String) -> List<ClipboardEntry>
+    searchCategory: suspend (ClipboardCategory, String) -> List<ClipboardEntry>
 ): ClipboardSearchResult {
     val normalizedQuery = query.trim()
     val entries = searchCategory(category, normalizedQuery)
-    if (category != ClipboardSearchCategory.Local || !fallbackFromLocalToAll || entries.isNotEmpty()) {
+    if (category != ClipboardCategory.Local || !fallbackFromLocalToAll || entries.isNotEmpty()) {
         return ClipboardSearchResult(category, usedAutomaticFallback = false, entries)
     }
     return ClipboardSearchResult(
-        category = ClipboardSearchCategory.All,
+        category = ClipboardCategory.All,
         usedAutomaticFallback = true,
-        entries = searchCategory(ClipboardSearchCategory.All, normalizedQuery)
+        entries = searchCategory(ClipboardCategory.All, normalizedQuery)
     )
 }

@@ -95,7 +95,8 @@ abstract class BaseKeyboard(
     protected var theme: Theme,
     private val layoutProvider: () ->List<List<KeyDef>>,
     private val auxBarConfigProvider: () -> AuxBarConfig? = { null },
-    private val auxBarKeysProvider: () -> List<KeyDef> = { emptyList() }
+    private val auxBarKeysProvider: () -> List<KeyDef> = { emptyList() },
+    private val showNumberRow: () -> Boolean = { false }
 ) : ConstraintLayout(context) {
 
     private val keyLayout: List<List<KeyDef>>
@@ -142,6 +143,10 @@ abstract class BaseKeyboard(
     private var keyboardWaterRippleView: KeyboardWaterRippleView? = null
     private var cachedWaterRippleColor: Int? = null
     private var rowHeightPercents: List<Float> = emptyList()
+    // The initial reload in init already calls createKeyView(), even for toolbar keyboards.
+    private var currentTextScale = 1f
+    internal var hasNumberRow = false
+        private set
     private var horizontalGapScale = 1f
     private var composing = false
 
@@ -232,11 +237,12 @@ abstract class BaseKeyboard(
      */
     protected abstract fun currentLayoutSignature(): String
 
-    private fun currentRowsSignature(splitKeyboard: Boolean): String {
+    private fun currentRowsSignature(splitKeyboard: Boolean, addNumberRow: Boolean): String {
         val prefs = ThemeManager.prefs
         return buildString {
             append(currentLayoutSignature())
             append("|split:").append(splitKeyboard)
+            append("|numbers:").append(addNumberRow)
             append("|orient:").append(resources.configuration.orientation)
             append("|composing:").append(composing)
             append("|gapScale:").append(horizontalGapScale)
@@ -333,15 +339,20 @@ abstract class BaseKeyboard(
 
         val splitKeyboard = splitKeyboardManager.shouldUseSplitKeyboard(width)
         lastSplitLandscapeState = splitKeyboard
-        val rows = keyLayout
-        rowHeightPercents = resolveRowHeightPercents(rows)
+        val sourceRows = keyLayout
+        val originalHeights = resolveRowHeightPercents(sourceRows)
+        val existingNumberRow = NumberRowKeys.alreadyPresent(sourceRows)
+        val addNumberRow = !existingNumberRow && sourceRows.isNotEmpty() && showNumberRow()
+        hasNumberRow = existingNumberRow || addNumberRow
+        val rows = if (addNumberRow) listOf(NumberRowKeys.keyboard) + sourceRows else sourceRows
+        rowHeightPercents = if (addNumberRow) NumberRowKeys.withNumberRow(originalHeights) else originalHeights
 
-        val rowsSignature = currentRowsSignature(splitKeyboard)
+        val rowsSignature = currentRowsSignature(splitKeyboard, addNumberRow)
         val cachedRows = reusableRowsCache[rowsSignature]
         // Reuse only when the cached rows were built from the exact same KeyDef instances;
         // providers that re-create defs on every call (e.g. the builtin fallback layout)
         // then rebuild instead of silently re-registering mismatched state.
-        keyRows = if (cachedRows != null && cachedRows.defs === rows &&
+        keyRows = if (cachedRows != null && cachedRows.defs === sourceRows &&
             registerReusableRowState(rows, cachedRows.containers)
         ) {
             cachedRows.containers
@@ -357,7 +368,7 @@ abstract class BaseKeyboard(
                     buildRegularRow(row, keyViews)
                 }
             }
-            reusableRowsCache[rowsSignature] = ReusableRows(rows, built)
+            reusableRowsCache[rowsSignature] = ReusableRows(sourceRows, built)
             built
         }
         lastRowsSignature = rowsSignature
@@ -991,8 +1002,6 @@ abstract class BaseKeyboard(
         cachedWaterRippleColor = computed
         return computed
     }
-
-    private var currentTextScale = 1.0f
 
     fun setTextScale(scale: Float) {
         val scaleChanged = currentTextScale != scale
@@ -2051,7 +2060,11 @@ abstract class BaseKeyboard(
         source: KeyActionListener.Source = KeyActionListener.Source.Keyboard
     ) {
         when (action) {
-            is MacroAction -> executeMacro(preprocessMacroAction(action, source))
+            is MacroAction -> {
+                // Android keys and edit steps bypass the common listener and target the host directly.
+                if (getService()?.inputView?.handleClipboardSearchKeyAction(action) == true) return
+                executeMacro(preprocessMacroAction(action, source))
+            }
             else -> keyActionListener?.onKeyAction(action, source)
         }
     }
@@ -2636,9 +2649,13 @@ abstract class BaseKeyboard(
         // do nothing by default
     }
 
-    open fun onDetach() {
+    internal fun cancelPendingInput() {
         macroRunner.cancel()
         releaseAllTouchTargets()
+    }
+
+    open fun onDetach() {
+        cancelPendingInput()
     }
 
 }

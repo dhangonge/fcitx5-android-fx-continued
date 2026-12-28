@@ -5,19 +5,13 @@
  */
 package org.fcitx.fcitx5.android.input.clipboard
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
-import com.google.android.material.snackbar.BaseTransientBottomBar.BaseCallback
-import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.snackbar.SnackbarContentLayout
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,17 +19,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.core.FormattedText
+import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
-import org.fcitx.fcitx5.android.data.clipboard.ClipboardSearchCategory
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardSearchDismissReason
 import org.fcitx.fcitx5.android.data.clipboard.shouldDismissClipboardSearch
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.theme.Theme
-import org.fcitx.fcitx5.android.utils.ClipboardSourceDeletionTarget
-import splitties.dimensions.dp
-import splitties.views.dsl.core.withTheme
 
 class ClipboardSearchOverlay(
     private val context: Context,
@@ -47,8 +38,6 @@ class ClipboardSearchOverlay(
     private val onCursorPositioned: () -> Unit,
     private val onEntryClick: (ClipboardEntry, Boolean) -> Unit
 ) {
-    private val snackbarCtx = context.withTheme(R.style.InputViewSnackbarTheme)
-    private var snackbarInstance: Snackbar? = null
     private val ui = ClipboardSearchUi(context, theme)
     val root get() = ui.root
     private val inputState = ClipboardSearchInputState()
@@ -58,9 +47,14 @@ class ClipboardSearchOverlay(
         requestDismiss(ClipboardSearchDismissReason.ResultClick)
     }
     private var searchJob: Job? = null
-    private var selectedCategory = ClipboardSearchCategory.Local
+    private var selectedCategory = ClipboardCategory.Local
     private var categoryExplicitlySelected = false
-    private var selectionJob: Job? = null
+    private val undo = ClipboardUndo(root, theme, scope) { onInputChanged(force = true) }
+    private var session = 0
+    private var lastSearch: Search? = null
+
+    private data class Search(val query: String, val category: ClipboardCategory, val fallback: Boolean)
+
     var isPinned = false
         private set
 
@@ -74,7 +68,10 @@ class ClipboardSearchOverlay(
     private var downRawY = 0f
     private var initialTranslationX = 0f
     private var initialTranslationY = 0f
-    private val activateDrag = Runnable { dragActivated = true }
+    private val activateDrag = Runnable {
+        dragActivated = true
+        InputFeedbacks.hapticFeedback(ui.dragHandle, longPress = true)
+    }
 
     init {
         ui.recyclerView.layoutManager =
@@ -90,6 +87,7 @@ class ClipboardSearchOverlay(
         }
         ui.clearButton.setOnClickListener {
             inputState.clear()
+            onCursorPositioned()
             onInputChanged()
         }
         ui.selectButton.setOnClickListener {
@@ -104,6 +102,7 @@ class ClipboardSearchOverlay(
         ui.setOnCategorySelectedListener { category ->
             selectedCategory = category
             categoryExplicitlySelected = true
+            ui.setSelectedCategory(category)
             onInputChanged()
         }
         ui.setOnCursorPositionedListener(::setCursor)
@@ -116,7 +115,7 @@ class ClipboardSearchOverlay(
 
     fun open() {
         inputState.clear()
-        selectedCategory = ClipboardSearchCategory.Local
+        selectedCategory = ClipboardCategory.Local
         categoryExplicitlySelected = false
         isPinned = false
         ui.panel.translationX = 0f
@@ -132,16 +131,16 @@ class ClipboardSearchOverlay(
     fun close() {
         ui.dragHandle.removeCallbacks(activateDrag)
         dragActivated = false
-        ui.stopCursorBlink()
+        session++
         searchJob?.cancel()
         searchJob = null
-        selectionJob?.cancel()
-        selectionJob = null
-        setSelectionMode(false)
-        adapter.submitList(emptyList())
+        lastSearch = null
+        adapter.setSelectionMode(false)
+        ui.setSelectionMode(false)
+        adapter.submitList(null)
         inputState.clear()
-        snackbarInstance?.dismiss()
-        scope.launch { finishPendingDeletion() }
+        ui.clearInput()
+        undo.close()
     }
 
     fun setSelectionMode(enabled: Boolean) {
@@ -149,6 +148,13 @@ class ClipboardSearchOverlay(
         adapter.setSelectionMode(enabled)
         ui.setSelectionMode(enabled)
         ui.setSelectionCount(0)
+        if (!enabled) {
+            ui.renderInput(inputState)
+        } else if (inputState.preeditText.isNotEmpty()) {
+            inputState.setPreedit(FormattedText.Empty)
+            onCursorPositioned()
+            onInputChanged()
+        }
     }
 
     fun requestDismiss(reason: ClipboardSearchDismissReason): Boolean {
@@ -157,30 +163,13 @@ class ClipboardSearchOverlay(
         return true
     }
 
-    fun commit(text: String, cursor: Int = -1) {
-        inputState.commit(text, cursor)
-        onInputChanged()
-    }
-
-    fun setPreedit(text: FormattedText) {
-        inputState.setPreedit(text)
-        onInputChanged()
-    }
-
-    fun backspace() {
-        inputState.backspace()
-        onInputChanged()
-    }
-
-    fun delete() {
-        inputState.delete()
-        onInputChanged()
-    }
-
-    fun moveCursor(delta: Int) {
-        inputState.moveCursor(delta)
-        ui.renderInput(inputState)
-    }
+    internal val inputRouter = ClipboardSearchInputRouter(
+        state = inputState,
+        selecting = { adapter.selectionMode },
+        onInputChanged = ::onInputChanged,
+        onCursorMoved = { ui.renderInput(inputState) },
+        resetEngine = onCursorPositioned
+    )
 
     private fun setCursor(offset: Int) {
         val inputChanged = inputState.setCursor(offset)
@@ -189,8 +178,10 @@ class ClipboardSearchOverlay(
     }
 
     private fun selectWordAt(offset: Int) {
+        val hadPreedit = inputState.preeditText.isNotEmpty()
         onCursorPositioned()
-        if (inputState.selectWordAt(offset)) ui.renderInput(inputState)
+        val selected = inputState.selectWordAt(offset)
+        if (hadPreedit) onInputChanged() else if (selected) ui.renderInput(inputState)
     }
 
     private fun moveSelectionEdge(offset: Int, isStart: Boolean) {
@@ -201,40 +192,42 @@ class ClipboardSearchOverlay(
         }
     }
 
-    fun deleteSurrounding(before: Int, after: Int) {
-        inputState.deleteSurrounding(before, after)
-        onInputChanged()
-    }
+    private fun onInputChanged() = onInputChanged(force = false)
 
-    private fun onInputChanged() {
+    private fun onInputChanged(force: Boolean) {
         ui.renderInput(inputState)
-        searchJob?.cancel()
         val query = inputState.text.trim()
+        val search = Search(query, selectedCategory, !categoryExplicitlySelected)
+        if (!force && search == lastSearch) return
+        lastSearch = search
+        searchJob?.cancel()
+        adapter.clearSelection()
+        adapter.submitList(null)
         if (query.isEmpty() && !categoryExplicitlySelected) {
-            adapter.submitList(emptyList())
             showInitialState()
             return
         }
-        val category = selectedCategory
         ui.showMessage(ui.ctx.getString(R.string.clipboard_search_searching))
         searchJob = scope.launch(Dispatchers.Main.immediate) {
-            delay(120)
-            val result = runCatching {
+            if (!force && query.isNotEmpty()) delay(120)
+            val result = try {
                 withContext(Dispatchers.IO) {
                     ClipboardManager.search(
                         query = query,
-                        category = category,
-                        fallbackFromLocalToAll = !categoryExplicitlySelected
+                        category = search.category,
+                        fallbackFromLocalToAll = search.fallback
                     )
                 }
-            }.getOrElse {
-                if (inputState.text.trim() == query && selectedCategory == category) {
-                    adapter.submitList(emptyList())
-                    ui.showMessage(ui.ctx.getString(R.string.clipboard_search_no_results))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (search == lastSearch) {
+                    lastSearch = null
+                    ui.showMessage(ui.ctx.getString(R.string.unknown_error))
                 }
                 return@launch
             }
-            if (inputState.text.trim() != query || selectedCategory != category) return@launch
+            if (search != lastSearch) return@launch
             adapter.submitList(result.entries)
             if (result.entries.isEmpty()) {
                 ui.showMessage(ui.ctx.getString(R.string.clipboard_search_no_results))
@@ -242,11 +235,11 @@ class ClipboardSearchOverlay(
                 val status = if (result.usedAutomaticFallback) {
                     R.string.clipboard_search_auto_all_results
                 } else when (result.category) {
-                    ClipboardSearchCategory.All -> R.string.clipboard_search_all_results
-                    ClipboardSearchCategory.Favorites -> R.string.clipboard_search_favorite_results
-                    ClipboardSearchCategory.Local -> R.string.clipboard_search_local_results
-                    ClipboardSearchCategory.Remote -> R.string.clipboard_search_remote_results
-                    ClipboardSearchCategory.Media -> R.string.clipboard_search_media_results
+                    ClipboardCategory.All -> R.string.clipboard_search_all_results
+                    ClipboardCategory.Favorites -> R.string.clipboard_search_favorite_results
+                    ClipboardCategory.Local -> R.string.clipboard_search_local_results
+                    ClipboardCategory.Remote -> R.string.clipboard_search_remote_results
+                    ClipboardCategory.Media -> R.string.clipboard_search_media_results
                 }
                 ui.showResults(ui.ctx.getString(status, result.entries.size))
             }
@@ -257,128 +250,35 @@ class ClipboardSearchOverlay(
         ui.showMessage(ui.ctx.getString(R.string.clipboard_search_initial))
     }
 
-    private val pendingDeleteIds = arrayListOf<Int>()
-    private val pendingSuppressedRemoteContents = linkedSetOf<String>()
-    private val pendingDeleteSourceTargets = linkedMapOf<Int, ClipboardSourceDeletionTarget>()
-
-    private fun clearPendingDeletion() {
-        pendingDeleteIds.clear()
-        pendingSuppressedRemoteContents.clear()
-        pendingDeleteSourceTargets.clear()
-    }
-
-    /**
-     * Completes a deletion that was not undone: suppresses the remote echoes, drops the
-     * stored media files and makes the soft delete permanent.
-     */
-    private suspend fun finishPendingDeletion() {
-        if (pendingDeleteIds.isEmpty() && pendingSuppressedRemoteContents.isEmpty() &&
-            pendingDeleteSourceTargets.isEmpty()
-        ) {
-            return
-        }
-        // Take ownership of the pending work first so a concurrent call becomes a no-op.
-        val suppressed = pendingSuppressedRemoteContents.toList()
-        val targets = pendingDeleteSourceTargets.values.toList()
-        clearPendingDeletion()
-        withContext(Dispatchers.IO) {
-            if (suppressed.isNotEmpty()) {
-                MainService.suppressRemoteClipboardContents(context, suppressed)
-            }
-            if (targets.isNotEmpty()) {
-                ClipboardManager.deleteClipboardSourceFiles(targets)
-            }
-            ClipboardManager.realDelete()
-        }
-    }
-
-    /** Soft deletes the selected entries and offers an undo, mirroring the clipboard window. */
     private fun batchDelete() {
         val ids = adapter.selectedEntryIds()
         if (ids.isEmpty()) return
-        selectionJob?.cancel()
-        selectionJob = scope.launch {
-            withContext(Dispatchers.IO) {
-                ids.forEach { id ->
-                    ClipboardManager.mediaDeletionTarget(id)?.let { pendingDeleteSourceTargets[id] = it }
-                    ClipboardManager.remoteSuppressionContent(id)?.let {
-                        pendingSuppressedRemoteContents += it
-                    }
-                }
-                ClipboardManager.deleteAll(ids)
+        val currentSession = session
+        setSelectionMode(false)
+        scope.launch {
+            val deleted = ClipboardManager.deleteAll(ids)
+            if (currentSession == session) {
+                undo.show(deleted)
+                onInputChanged(force = true)
+            } else {
+                undo.commitDetached(deleted)
             }
-            showUndoSnackbar(ids)
-            setSelectionMode(false)
-            onInputChanged()
         }
-    }
-
-    @SuppressLint("RestrictedApi")
-    private fun showUndoSnackbar(ids: List<Int>) {
-        pendingDeleteIds += ids
-        val str = context.getString(R.string.num_items_deleted, pendingDeleteIds.size)
-        snackbarInstance = Snackbar.make(snackbarCtx, ui.root, str, Snackbar.LENGTH_LONG)
-            .setBackgroundTint(theme.popupBackgroundColor)
-            .setTextColor(theme.popupTextColor)
-            .setActionTextColor(theme.genericActiveBackgroundColor)
-            .setAction(R.string.undo) {
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        ClipboardManager.undoDelete(*pendingDeleteIds.toIntArray())
-                    }
-                    clearPendingDeletion()
-                    onInputChanged()
-                }
-            }
-            .addCallback(object : Snackbar.Callback() {
-                override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
-                    if (snackbarInstance === transientBottomBar) {
-                        snackbarInstance = null
-                    }
-                    when (event) {
-                        BaseCallback.DISMISS_EVENT_SWIPE,
-                        BaseCallback.DISMISS_EVENT_MANUAL,
-                        BaseCallback.DISMISS_EVENT_TIMEOUT -> scope.launch { finishPendingDeletion() }
-
-                        else -> Unit
-                    }
-                }
-            }).apply {
-                val hMargin = snackbarCtx.dp(24)
-                val vMargin = snackbarCtx.dp(16)
-                view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    leftMargin = hMargin
-                    rightMargin = hMargin
-                    bottomMargin = vMargin
-                }
-                ((view as FrameLayout).getChildAt(0) as SnackbarContentLayout).apply {
-                    messageView.letterSpacing = 0f
-                    actionView.letterSpacing = 0f
-                }
-                show()
-            }
     }
 
     private fun batchSetPinned(pinned: Boolean) {
         val ids = adapter.selectedEntryIds()
         if (ids.isEmpty()) return
-        val context = ui.ctx
-        selectionJob?.cancel()
-        selectionJob = scope.launch {
-            withContext(Dispatchers.IO) {
-                if (pinned) ClipboardManager.pinAll(ids) else ClipboardManager.unpinAll(ids)
-            }
-            adapter.applyPinnedState(ids, pinned)
-            Toast.makeText(
-                context,
-                context.getString(
-                    if (pinned) R.string.clipboard_search_batch_pinned
-                    else R.string.clipboard_search_batch_unpinned,
-                    ids.size
-                ),
-                Toast.LENGTH_SHORT
-            ).also { it.setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, 0) }.show()
-            setSelectionMode(false)
+        val currentSession = session
+        setSelectionMode(false)
+        scope.launch {
+            ClipboardManager.setPinned(ids, pinned)
+            if (currentSession != session) return@launch
+            onInputChanged(force = true)
+            val message = if (pinned) R.string.clipboard_search_batch_pinned
+                else R.string.clipboard_search_batch_unpinned
+            Toast.makeText(context, context.getString(message, ids.size), Toast.LENGTH_SHORT)
+                .also { it.setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, 0) }.show()
         }
     }
 

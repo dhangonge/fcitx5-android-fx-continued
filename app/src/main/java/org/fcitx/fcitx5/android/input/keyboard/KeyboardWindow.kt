@@ -11,8 +11,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import androidx.annotation.Keep
 import androidx.core.content.ContextCompat
-import androidx.transition.Slide
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.AuxBarAction
@@ -21,6 +21,7 @@ import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
@@ -57,8 +58,18 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         refreshCurrentKeyboard()
     }
 
+    @Keep
+    private val numberRowListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        if (currentKeyboard is TextKeyboard) {
+            refreshCurrentKeyboard()
+            applyAuxActions(lastAuxActions)
+            if (windowManager.isAttached(this)) notifyBarLayoutChanged()
+        }
+    }
+
     init {
         TextKeyboard.setNumericLayoutFallbackTarget(this)
+        AppPrefs.getInstance().keyboard.showNumberRow.registerOnChangeListener(numberRowListener)
     }
 
     override fun onNumericLayoutOverrideInvalidated() {
@@ -74,9 +85,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     override val key: EssentialWindow.Key
         get() = KeyboardWindow
 
-    override fun enterAnimation(lastWindow: InputWindow) = Slide().apply {
-        slideEdge = Gravity.BOTTOM
-    }.takeIf {
+    override fun enterAnimation(lastWindow: InputWindow) = panelEntrance(Gravity.BOTTOM).takeIf {
         // disable animation switching between picker
         lastWindow !is PickerWindow
     }
@@ -176,10 +185,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         }
     }
 
+    internal fun cancelPendingInput() {
+        currentKeyboard?.cancelPendingInput()
+        popup.dismissAll()
+    }
+
     private val keyActionListener = KeyActionListener { it, source ->
-        if (service.inputView?.handleClipboardSearchKeyAction(it) == true) {
-            return@KeyActionListener
-        }
         when (it) {
             is KeyAction.LayoutSwitchAction -> switchLayout(it.act, fromUserKey = true)
             is KeyAction.LayerSwitchAction -> handleLayerSwitchAction(it)
@@ -310,6 +321,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
                         updateCompositionState()
                     }
                     applyAuxActions(lastAuxActions)
+                    if (windowManager.isAttached(this)) notifyBarLayoutChanged()
                     if (notifyHeightChange) {
                         service.inputView?.onKeyboardHeightSourceChanged()
                     }
@@ -482,6 +494,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         val heightBefore = TextKeyboard.currentLayoutHeightPercentOverride()
         clearAllLayerOverrides()
         currentKeyboard?.onInputMethodUpdate(ime)
+        if (windowManager.isAttached(this)) notifyBarLayoutChanged()
         val heightAfter = TextKeyboard.currentLayoutHeightPercentOverride()
         // Avoid the IME-window height update path when the resolved keyboard height did not
         // actually change. This runs on every input method/sub-mode update (e.g. pressing
@@ -558,11 +571,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         popup.dismissAll()
     }
 
-    // Call this when
-    // 1) the keyboard window was newly attached
-    // 2) currently keyboard window is attached and switchLayout was used
     private fun notifyBarLayoutChanged() {
-        bar.onKeyboardLayoutSwitched(currentKeyboardName == NumberKeyboard.Name)
+        // A custom number pad also uses TextKeyboard, sometimes without changing views.
+        bar.onKeyboardLayoutSwitched(
+            currentKeyboardName == NumberKeyboard.Name ||
+                TextKeyboard.isShowingNumericLayout() || currentKeyboard?.hasNumberRow == true
+        )
     }
 
     fun updateBounds() {

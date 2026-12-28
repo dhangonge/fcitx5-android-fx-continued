@@ -44,7 +44,6 @@ import androidx.core.view.updateLayoutParams
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent
-import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
@@ -73,7 +72,6 @@ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.BaseKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
-import org.fcitx.fcitx5.android.input.keyboard.MacroAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.DisplayMetrics
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.RealSize
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
@@ -91,6 +89,7 @@ import androidx.core.widget.NestedScrollView
 import android.util.TypedValue
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.lifecycle.lifecycleScope
+import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.utils.unset
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
@@ -1555,7 +1554,7 @@ class InputView(
             maskSensitive = clipboardMaskSensitive,
             scope = service.lifecycleScope,
             onClose = ::closeClipboardSearch,
-            onCursorPositioned = { fcitx.runIfReady { reset() } },
+            onCursorPositioned = service::resetClipboardSearchInput,
             onEntryClick = { entry, pinned ->
                 val committed = if (entry.isUriEntry()) {
                     service.commitClipboardEntry(entry.text)
@@ -2204,7 +2203,7 @@ class InputView(
         requestLayout()
     }
 
-    internal fun toggleFloatingMode() {
+    internal fun toggleFloatingMode(persist: Boolean = true) {
         popup.dismissAll()
         if (!isFloating && isPhysicalCandidateBarMode) {
             setPhysicalCandidateBarMode(false)
@@ -2220,7 +2219,7 @@ class InputView(
             oneHandModeEnabledPref = false
         }
         isFloating = !isFloating
-        floatingModeEnabledPref = isFloating
+        if (persist) floatingModeEnabledPref = isFloating
         kawaiiBar.setFloatingState(isEffectiveFloating)
         updateFloatingState()
         updateFloatingHandlesVisibility()
@@ -3330,9 +3329,6 @@ class InputView(
     }
 
     /**
-     * called when [InputView] is about to show, or restart
-     */
-    /**
      * Top of the docked content that the app should lay out above.
      * When clipboard search is open the overlay covers the area above the keyboard too.
      */
@@ -3345,86 +3341,41 @@ class InputView(
 
     fun openClipboardSearch() {
         if (clipboardSearchActive) return
+        VoiceInputProviderManager.stopForClipboardSearch(service)
+        service.finishComposing()
         windowManager.attachWindow(KeyboardWindow)
+        keyboardWindow.cancelPendingInput()
         restoreFloatingAfterClipboardSearch = isFloating
-        if (isFloating) toggleFloatingMode()
-        fcitx.runIfReady { reset() }
+        if (isFloating) toggleFloatingMode(persist = false)
+        service.resetClipboardSearchInput()
         clipboardSearchOverlay.open()
         clipboardSearchOverlay.root.visibility = VISIBLE
         clipboardSearchOverlay.root.bringToFront()
+        kawaiiBar.setClipboardSearchActive(true)
         service.window.window?.decorView?.requestLayout()
     }
 
     fun closeClipboardSearch() {
         if (!clipboardSearchActive) return
+        keyboardWindow.cancelPendingInput()
         clipboardSearchOverlay.close()
         clipboardSearchOverlay.root.visibility = GONE
-        fcitx.runIfReady { reset() }
-        if (restoreFloatingAfterClipboardSearch && !isFloating) toggleFloatingMode()
+        service.resetClipboardSearchInput()
+        kawaiiBar.setClipboardSearchActive(false)
+        if (restoreFloatingAfterClipboardSearch && !isFloating) toggleFloatingMode(persist = false)
         restoreFloatingAfterClipboardSearch = false
         service.window.window?.decorView?.requestLayout()
     }
 
-    fun handleClipboardSearchEvent(event: FcitxEvent<*>): Boolean {
-        if (!clipboardSearchActive) return false
-        if (clipboardSearchOverlay.selectionMode) return true
-        when (event) {
-            is FcitxEvent.CommitStringEvent -> {
-                clipboardSearchOverlay.commit(event.data.text, event.data.cursor)
-                return true
-            }
-            is FcitxEvent.ClientPreeditEvent -> clipboardSearchOverlay.setPreedit(event.data)
-            is FcitxEvent.DeleteSurroundingEvent -> {
-                clipboardSearchOverlay.deleteSurrounding(event.data.before, event.data.after)
-                return true
-            }
-            is FcitxEvent.KeyEvent -> {
-                if (event.data.up) return true
-                when (event.data.sym.sym) {
-                    FcitxKeyMapping.FcitxKey_BackSpace -> clipboardSearchOverlay.backspace()
-                    FcitxKeyMapping.FcitxKey_Delete -> clipboardSearchOverlay.delete()
-                    FcitxKeyMapping.FcitxKey_Left -> clipboardSearchOverlay.moveCursor(-1)
-                    FcitxKeyMapping.FcitxKey_Right -> clipboardSearchOverlay.moveCursor(1)
-                    FcitxKeyMapping.FcitxKey_Return -> Unit
-                    else -> if (event.data.unicode > 0) {
-                        clipboardSearchOverlay.commit(Character.toString(event.data.unicode))
-                    }
-                }
-                return true
-            }
-            else -> return false
-        }
-        return false
-    }
+    fun handleClipboardSearchEvent(event: FcitxEvent<*>): Boolean =
+        clipboardSearchActive && clipboardSearchOverlay.inputRouter.handleEvent(event)
 
-    fun handleClipboardSearchKeyAction(action: KeyAction): Boolean {
-        if (!clipboardSearchActive) return false
-        if (clipboardSearchOverlay.selectionMode) {
-            // Only swallow actions that would type into the (hidden) search box,
-            // so toolbar buttons and layout switches keep working.
-            return when (action) {
-                is KeyAction.CommitAction,
-                is KeyAction.FcitxKeyAction,
-                is KeyAction.SymAction,
-                is MacroAction -> true
+    fun handleClipboardSearchKeyAction(action: KeyAction): Boolean =
+        clipboardSearchActive && clipboardSearchOverlay.inputRouter.handleAction(action)
 
-                else -> false
-            }
-        }
-        return when (action) {
-            is KeyAction.CommitAction -> {
-                clipboardSearchOverlay.commit(action.text)
-                true
-            }
-            is KeyAction.FcitxKeyAction,
-            is KeyAction.SymAction,
-            is KeyAction.LayoutSwitchAction,
-            is KeyAction.LangSwitchAction,
-            is KeyAction.ShowInputMethodPickerAction -> false
-            else -> true
-        }
-    }
-
+    /**
+     * called when [InputView] is about to show, or restart
+     */
     fun startInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean = false) {
         if (isAdjustingMode) {
             exitAdjustingMode()
@@ -3465,9 +3416,8 @@ class InputView(
                 broadcaster.onPagedCandidateUpdate(it.data)
             }
             is FcitxEvent.ClientPreeditEvent -> {
-                if (clipboardSearchActive) return
                 preeditEmptyState.updatePreeditEmptyState(clientPreedit = it.data)
-                broadcaster.onClientPreeditUpdate(it.data)
+                if (!clipboardSearchActive) broadcaster.onClientPreeditUpdate(it.data)
             }
             is FcitxEvent.InputPanelEvent -> {
                 preeditEmptyState.updatePreeditEmptyState(preedit = it.data.preedit)
@@ -3611,7 +3561,12 @@ class InputView(
 
     override fun onDetachedFromWindow() {
         windowManager.onWindowChanged = null
-        if (clipboardSearchActive) clipboardSearchOverlay.close()
+        if (clipboardSearchActive) {
+            keyboardWindow.cancelPendingInput()
+            clipboardSearchOverlay.close()
+            clipboardSearchOverlay.root.visibility = GONE
+            service.resetClipboardSearchInput()
+        }
         advancedPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         keyboardPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         candidatesPrefs.unregisterOnChangeListener(onCandidatePreferenceChangeListener)

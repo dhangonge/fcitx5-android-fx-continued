@@ -6,32 +6,29 @@
 package org.fcitx.fcitx5.android.input.clipboard
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
 import androidx.core.text.buildSpannedString
 import androidx.core.view.isVisible
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.clipboard.ClipboardSearchCategory
+import org.fcitx.fcitx5.android.data.InputFeedbacks
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import splitties.dimensions.dp
 import splitties.resources.drawable
-import splitties.views.backgroundColor
+import splitties.views.dsl.coordinatorlayout.coordinatorLayout
+import splitties.views.dsl.coordinatorlayout.defaultLParams
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.frameLayout
@@ -41,7 +38,6 @@ import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.verticalLayout
-import splitties.views.dsl.core.view
 import splitties.views.dsl.core.wrapContent
 import splitties.views.dsl.recyclerview.recyclerView
 import splitties.views.gravityCenter
@@ -67,7 +63,9 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         ViewConfiguration.get(ctx).scaledTouchSlop.let { it * it }
 
     private val selectWord = Runnable {
+        if (lastState?.text.isNullOrEmpty()) return@Runnable
         selecting = true
+        InputFeedbacks.hapticFeedback(queryText, longPress = true)
         onSelectionStarted?.invoke(offsetForTouch(lastTouchX, lastTouchY))
     }
 
@@ -97,33 +95,26 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
     val dragHandle = textView {
         text = ctx.getString(R.string.clipboard_search_title)
         typeface = Typeface.defaultFromStyle(Typeface.BOLD)
+        isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.END
         textSize = 16f
         gravity = Gravity.CENTER_VERTICAL
         setTextColor(theme.altKeyTextColor)
     }
 
-    private val categoryButtons = linkedMapOf(
-        ClipboardSearchCategory.All to createCategoryButton(R.string.clipboard_category_all),
-        ClipboardSearchCategory.Favorites to createCategoryButton(R.string.clipboard_category_favorites),
-        ClipboardSearchCategory.Local to createCategoryButton(R.string.clipboard_category_local),
-        ClipboardSearchCategory.Remote to createCategoryButton(R.string.clipboard_category_remote),
-        ClipboardSearchCategory.Media to createCategoryButton(R.string.clipboard_category_media)
-    )
-
-    private val categoryBar = horizontalLayout {
-        setPaddingDp(8, 3, 8, 5)
-        categoryButtons.forEach { (_, button) ->
-            add(button, LinearLayout.LayoutParams(0, dp(32), 1f).apply {
-                marginStart = dp(3)
-                marginEnd = dp(3)
-            })
-        }
-    }
+    private val categories = ClipboardCategoryBar(ctx, theme)
 
     val recyclerView = recyclerView {
         addItemDecoration(SpacesItemDecoration(dp(4)))
         clipToPadding = false
         setPaddingDp(4, 0, 4, 4)
+        visibility = View.GONE
+    }
+
+    private val resultStatus = textView {
+        textSize = 13f
+        setPaddingDp(8, 4, 8, 4)
+        setTextColor(theme.altKeyTextColor)
         visibility = View.GONE
     }
 
@@ -143,6 +134,7 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         isFocusableInTouchMode = true
         isClickable = true
         setHorizontallyScrolling(true)
+        isSoundEffectsEnabled = false
         // Leaves room for the start handle to sit under the first character.
         setPaddingDp(HANDLE_HALF_WIDTH_DP, 0, 0, 0)
         setTextColor(theme.keyTextColor)
@@ -209,63 +201,29 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
     private val inputBar = horizontalLayout {
         gravity = Gravity.CENTER_VERTICAL
         setPaddingDp(4, 0, 4, 0)
-        background = GradientDrawable().apply {
-            cornerRadius = dp(6).toFloat()
-            setColor(theme.keyBackgroundColor)
-        }
+        background = clipboardSurface(theme.keyBackgroundColor, ctx.clipboardRadius())
         add(searchIcon, lParams(dp(40), dp(40)))
         add(queryContainer, lParams(0, dp(QUERY_CONTAINER_HEIGHT_DP)) { weight = 1f })
         add(clearButton, lParams(dp(40), dp(40)))
     }
 
-    val batchCountText = textView {
-        textSize = 13f
-        gravity = Gravity.CENTER_VERTICAL
-        setPaddingDp(4, 0, 4, 0)
-        setTextColor(theme.altKeyTextColor)
+    internal val selectAllButton = ClipboardButton(ctx, theme, R.string.clipboard_search_select_all)
+    internal val invertSelectionButton = ClipboardButton(ctx, theme, R.string.clipboard_search_invert_selection)
+    internal val batchPinButton = ClipboardButton(ctx, theme, R.string.clipboard_search_batch_pin)
+    internal val batchUnpinButton = ClipboardButton(ctx, theme, R.string.clipboard_search_batch_unpin)
+    internal val batchDeleteButton = ClipboardButton(ctx, theme, R.string.clipboard_search_batch_delete).apply {
+        soundEffect = InputFeedbacks.SoundEffect.Delete
     }
 
-    val selectAllButton = createSelectionActionButton(R.string.clipboard_search_select_all)
-
-    val invertSelectionButton =
-        createSelectionActionButton(R.string.clipboard_search_invert_selection)
-
-    val batchPinButton = createSelectionActionButton(R.string.clipboard_search_batch_pin)
-
-    val batchUnpinButton = createSelectionActionButton(R.string.clipboard_search_batch_unpin)
-
-    val batchDeleteButton = createSelectionActionButton(R.string.clipboard_search_batch_delete)
-
-    private val selectionBar = view(::HorizontalScrollView) {
-        isHorizontalScrollBarEnabled = false
+    private val selectionBar = clipboardButtonRow(
+        ctx,
+        listOf(selectAllButton, invertSelectionButton, batchPinButton, batchUnpinButton, batchDeleteButton)
+    ).apply {
         visibility = View.GONE
-        add(horizontalLayout {
-            gravity = Gravity.CENTER_VERTICAL
-            setPaddingDp(4, 0, 4, 0)
-            add(batchCountText, LinearLayout.LayoutParams(dp(72), dp(36)))
-            listOf(
-                selectAllButton,
-                invertSelectionButton,
-                batchPinButton,
-                batchUnpinButton,
-                batchDeleteButton
-            ).forEach { button ->
-                add(
-                    button,
-                    LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        dp(32)
-                    ).apply { marginEnd = dp(6) }
-                )
-            }
-        }, lParams(wrapContent, wrapContent))
     }
 
     val panel = verticalLayout {
-        background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(theme.barColor)
-        }
+        background = clipboardSurface(theme.barColor, ctx.clipboardRadius() + dp(8))
         clipToOutline = true
         elevation = dp(8).toFloat()
         add(horizontalLayout {
@@ -275,22 +233,23 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
             add(selectButton, lParams(dp(40), dp(40)))
             add(pinButton, lParams(dp(40), dp(40)))
         }, lParams(matchParent, dp(40)))
-        add(categoryBar, lParams(matchParent, dp(40)))
+        add(categories.root, lParams(matchParent, wrapContent))
+        add(resultStatus, lParams(matchParent, wrapContent))
         add(frameLayout {
             add(recyclerView, FrameLayout.LayoutParams(matchParent, matchParent))
             add(messageView, FrameLayout.LayoutParams(matchParent, matchParent))
         }, lParams(matchParent, 0) { weight = 1f })
         add(inputBar, lParams(matchParent, wrapContent) {
-            setMargins(dp(8), dp(4), dp(8), dp(8))
+            setMargins(dp(8), 0, dp(8), dp(8))
         })
         add(selectionBar, lParams(matchParent, wrapContent) {
-            setMargins(dp(8), dp(4), dp(8), dp(8))
+            bottomMargin = dp(8)
         })
     }
 
-    override val root = frameLayout {
-        add(panel, FrameLayout.LayoutParams(matchParent, matchParent).apply {
-            setMargins(dp(6), dp(4), dp(6), dp(30))
+    override val root = coordinatorLayout {
+        add(panel, defaultLParams(matchParent, matchParent).apply {
+            setMargins(dp(8), dp(8), dp(8), dp(30))
         })
     }
 
@@ -301,15 +260,6 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         }
     }
 
-    private fun createSelectionActionButton(textRes: Int) = textView {
-        gravity = gravityCenter
-        text = ctx.getString(textRes)
-        textSize = 13f
-        setPaddingDp(12, 0, 12, 0)
-        background = categoryBackground(selected = false)
-        setTextColor(theme.keyTextColor)
-    }
-
     fun setSelectionMode(enabled: Boolean) {
         selectButton.setActive(enabled)
         selectButton.contentDescription = ctx.getString(
@@ -317,10 +267,18 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         )
         selectionBar.visibility = if (enabled) View.VISIBLE else View.GONE
         inputBar.visibility = if (enabled) View.GONE else View.VISIBLE
+        if (enabled) {
+            stopCursorBlink()
+            selectionBar.scrollTo(0, 0)
+        } else {
+            dragHandle.setText(R.string.clipboard_search_title)
+        }
     }
 
     fun setSelectionCount(count: Int) {
-        batchCountText.text = ctx.getString(R.string.clipboard_search_selected_count, count)
+        if (selectionBar.isVisible) {
+            dragHandle.text = ctx.getString(R.string.clipboard_search_selected_count, count)
+        }
         val enabled = count > 0
         listOf(batchPinButton, batchUnpinButton, batchDeleteButton).forEach { button ->
             button.isEnabled = enabled
@@ -328,43 +286,11 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         }
     }
 
-    private fun createCategoryButton(textRes: Int) = textView {
-        gravity = gravityCenter
-        text = ctx.getString(textRes)
-        textSize = 13f
-        setPaddingDp(4, 0, 4, 0)
-        background = categoryBackground(selected = false)
-        setTextColor(theme.keyTextColor)
+    fun setOnCategorySelectedListener(listener: (ClipboardCategory) -> Unit) {
+        categories.onSelected = listener
     }
 
-    private fun categoryBackground(selected: Boolean) = RippleDrawable(
-        ColorStateList.valueOf(theme.keyPressHighlightColor),
-        GradientDrawable().apply {
-            cornerRadius = ctx.dp(16).toFloat()
-            setColor(if (selected) theme.accentKeyBackgroundColor else theme.keyBackgroundColor)
-        },
-        GradientDrawable().apply {
-            cornerRadius = ctx.dp(16).toFloat()
-            setColor(Color.WHITE)
-        }
-    )
-
-    fun setOnCategorySelectedListener(listener: (ClipboardSearchCategory) -> Unit) {
-        categoryButtons.forEach { (category, button) ->
-            button.setOnClickListener {
-                setSelectedCategory(category)
-                listener(category)
-            }
-        }
-    }
-
-    fun setSelectedCategory(category: ClipboardSearchCategory) {
-        categoryButtons.forEach { (buttonCategory, button) ->
-            val selected = buttonCategory == category
-            button.background = categoryBackground(selected)
-            button.setTextColor(if (selected) theme.accentKeyTextColor else theme.keyTextColor)
-        }
-    }
+    fun setSelectedCategory(category: ClipboardCategory) = categories.select(category)
 
     fun setPinned(pinned: Boolean) {
         pinButton.setIcon(
@@ -489,31 +415,21 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
 
     fun showMessage(text: String) {
         messageView.text = text
-        messageView.gravity = Gravity.CENTER
-        messageView.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
         messageView.isVisible = true
         recyclerView.isVisible = false
-        recyclerView.setPadding(ctx.dp(4), 0, ctx.dp(4), ctx.dp(4))
+        resultStatus.isVisible = false
     }
 
     fun showResults(status: String) {
-        messageView.text = status
-        messageView.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        messageView.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ctx.dp(40),
-            Gravity.TOP
-        )
-        messageView.isVisible = true
+        messageView.isVisible = false
+        resultStatus.text = status
+        resultStatus.isVisible = true
         recyclerView.isVisible = true
-        recyclerView.setPadding(ctx.dp(4), ctx.dp(40), ctx.dp(4), ctx.dp(4))
     }
 
     fun renderInput(state: ClipboardSearchInputState) {
         lastState = state
+        if (selectionBar.isVisible) return
         cursorVisible = true
         drawInput()
         queryText.requestFocus()
@@ -523,8 +439,16 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
 
     fun stopCursorBlink() {
         queryText.removeCallbacks(cursorBlink)
-        cursorVisible = true
-        updateCaretAndHandles()
+        queryText.removeCallbacks(selectWord)
+        selecting = false
+        queryText.clearFocus()
+    }
+
+    fun clearInput() {
+        stopCursorBlink()
+        lastState = null
+        queryText.text = ""
+        queryText.scrollX = 0
     }
 
     /** Kept for callers that only need to reposition the caret and handles. */
@@ -569,6 +493,17 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         if (layout == null || layout.text.toString() != queryText.text.toString()) {
             // The layout still describes the previous text; it will trigger a layout pass.
             return
+        }
+        if (!state.hasSelection && queryText.width > 0) {
+            val x = xForOffset(renderedCursor)
+            val margin = ctx.dp(HANDLE_HALF_WIDTH_DP)
+            val offset = when {
+                state.text.isEmpty() -> -queryText.scrollX
+                x < margin -> x.toInt() - margin
+                x > queryText.width - margin -> x.toInt() - queryText.width + margin
+                else -> 0
+            }
+            if (offset != 0) queryText.scrollBy(offset, 0)
         }
         caretView.x = xForOffset(renderedCursor)
         caretView.visibility =

@@ -5,10 +5,8 @@
 package org.fcitx.fcitx5.android.input.clipboard
 
 import android.graphics.Bitmap
-import android.graphics.drawable.ColorDrawable
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.text.TextUtils
 import android.util.LruCache
 import android.util.Patterns
@@ -18,6 +16,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.net.toUri
 import androidx.paging.PagingDataAdapter
@@ -29,14 +28,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.utils.loadThumbnailBitmap
-import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
 import org.fcitx.fcitx5.android.utils.resolveClipboardUriFileName
 import splitties.dimensions.dp
-import splitties.resources.styledColor
 import timber.log.Timber
 import kotlin.math.min
 
@@ -128,11 +127,14 @@ abstract class ClipboardAdapter(
             return TextExcerpt(builder.toString(), consumed < length)
         }
 
-        internal fun compactUriLabel(context: Context, entry: ClipboardEntry): String {
-            if (entry.type.startsWith("image/")) return ""
+        internal suspend fun compactUriLabel(
+            context: Context,
+            entry: ClipboardEntry
+        ): String = withContext(Dispatchers.IO) {
+            if (entry.type.startsWith("image/")) return@withContext ""
             val uri = runCatching { Uri.parse(entry.text) }.getOrNull()
             val fileName = uri?.let { resolveClipboardUriFileName(context, it) }
-            return if (fileName.isNullOrBlank()) {
+            if (fileName.isNullOrBlank()) {
                 context.getString(R.string.clipboard_entry_file)
             } else {
                 context.getString(R.string.clipboard_entry_file_named, fileName)
@@ -161,16 +163,12 @@ abstract class ClipboardAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val entry = getItem(position) ?: return
         with(holder.entryUi) {
-            val displayText = if (entry.isUriEntry()) {
-                compactUriLabel(ctx, entry)
-            } else {
-                excerptText(entry.text, entry.sensitive && maskSensitive)
-            }
-            val linkUri = entry.openableLinkUri()
-            val searchQuery = entry.searchableQuery()
-            val dialNumber = entry.dialableCnMobileNumber()
-            val splittableText = entry.splittableText()
             val thumbnailKey = imagePreviewKey(entry)
+            val displayText = when {
+                thumbnailKey != null -> ""
+                entry.isUriEntry() -> ctx.getString(R.string.clipboard_entry_file)
+                else -> excerptText(entry.text, entry.sensitive && maskSensitive)
+            }
             val cachedThumbnail = thumbnailKey?.let { thumbnailCache.get(it) }
             holder.thumbnailJob?.cancel()
             holder.boundThumbnailKey = thumbnailKey
@@ -186,44 +184,32 @@ abstract class ClipboardAdapter(
                     }
                 }
             }
-            root.setOnClickListener {
-                if (entry.isUriEntry()) {
-                    // For media entries, click shows menu
-                    showEntryMenu(
-                        anchor = root,
-                        entry = entry,
-                        linkUri = linkUri,
-                        searchQuery = searchQuery,
-                        dialNumber = dialNumber,
-                        splittableText = splittableText
-                    )
-                } else {
-                    // For text entries, click pastes
-                    onPaste(entry)
+            if (thumbnailKey == null && entry.isUriEntry()) {
+                holder.thumbnailJob = scope.launch {
+                    setEntry(compactUriLabel(ctx, entry), entry.pinned)
                 }
+            }
+            root.setOnClickListener {
+                if (entry.isUriEntry()) openEntryMenu(root, entry) else onPaste(entry)
             }
             root.setOnLongClickListener {
-                // For all entries, long click shows menu. The touch that gets here is
-                // delivered from a coroutine inside CustomGestureView, so anything thrown
-                // on the way (a popup the window manager refuses, a dead anchor window in
-                // some host apps) takes the whole input method down instead of just
-                // closing the menu. Swallow it and keep the keyboard alive.
-                runCatching {
-                    showEntryMenu(
-                        anchor = root,
-                        entry = entry,
-                        linkUri = linkUri,
-                        searchQuery = searchQuery,
-                        dialNumber = dialNumber,
-                        splittableText = splittableText
-                    )
-                }.onFailure {
-                    Timber.w(it, "failed to show the menu for a clipboard entry")
-                    popupMenu?.dismiss()
-                    popupMenu = null
-                }
+                openEntryMenu(root, entry)
                 true
             }
+        }
+    }
+
+    private fun openEntryMenu(anchor: View, entry: ClipboardEntry) {
+        if (!anchor.isAttachedToWindow) return
+        try {
+            showEntryMenu(
+                anchor, entry, entry.openableLinkUri(), entry.searchableQuery(),
+                entry.dialableCnMobileNumber(), entry.splittableText()
+            )
+        } catch (e: RuntimeException) {
+            Timber.w("Clipboard menu unavailable: %s", e.javaClass.simpleName)
+            popupMenu?.dismiss()
+            popupMenu = null
         }
     }
 
@@ -236,7 +222,7 @@ abstract class ClipboardAdapter(
         splittableText: String?
     ) {
         val ctx = anchor.context
-        val iconTint = ctx.styledColor(android.R.attr.colorControlNormal)
+        val iconTint = theme.popupTextColor
         val isUriEntry = entry.isUriEntry()
         val imageUri = entry.viewableImageUri()
 
@@ -286,18 +272,19 @@ abstract class ClipboardAdapter(
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4), 0, dp(4))
             rows.forEach { row ->
-                addView(LinearLayout(ctx).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = pressHighlightDrawable(theme.keyPressHighlightColor)
-                    setPadding(dp(8), 0, dp(16), 0)
-                    isClickable = true
-                    isFocusable = false
+                val button = CustomGestureView(ctx).apply {
+                    foreground = clipboardPressEffect(theme, entryRadius)
+                    contentDescription = ctx.getString(row.title)
                     setOnClickListener {
                         popupMenu?.dismiss()
                         runCatching(row.action).onFailure {
-                            Timber.w(it, "menu action failed for a clipboard entry")
+                            Timber.w("Clipboard menu action failed: %s", it.javaClass.simpleName)
                         }
                     }
+                }
+                button.addView(LinearLayout(ctx).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), 0, dp(16), 0)
                     addView(ImageView(ctx).apply {
                         scaleType = ImageView.ScaleType.CENTER
                         setColorFilter(iconTint)
@@ -306,7 +293,7 @@ abstract class ClipboardAdapter(
                     addView(TextView(ctx).apply {
                         text = ctx.getString(row.title)
                         textSize = 16f
-                        setTextColor(ctx.styledColor(android.R.attr.textColorPrimary))
+                        setTextColor(theme.popupTextColor)
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL
                         isSingleLine = true
                         ellipsize = TextUtils.TruncateAt.END
@@ -314,7 +301,8 @@ abstract class ClipboardAdapter(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.MATCH_PARENT
                     ))
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)))
+                }, ViewGroup.LayoutParams.WRAP_CONTENT, dp(44))
+                addView(button, ViewGroup.LayoutParams.WRAP_CONTENT, dp(44))
             }
         }
         // One shared width for all rows, sized by the widest label like ListPopupWindow.
@@ -324,22 +312,23 @@ abstract class ClipboardAdapter(
         )
         // The vertical padding around the rows has to fit inside the window too.
         val menuWidth = min(content.measuredWidth, ctx.dp(320))
-        val menuHeight = ctx.dp(48) * rows.size + ctx.dp(8)
+        val screenWidth = ctx.resources.displayMetrics.widthPixels
+        val screenHeight = ctx.resources.displayMetrics.heightPixels
+        val menuHeight = min(ctx.dp(44) * rows.size + ctx.dp(8), (screenHeight * 0.8f).toInt())
         for (i in 0 until content.childCount) {
-            content.getChildAt(i).layoutParams = LinearLayout.LayoutParams(menuWidth, ctx.dp(48))
+            content.getChildAt(i).layoutParams = LinearLayout.LayoutParams(menuWidth, ctx.dp(44))
         }
-        content.layoutParams = LinearLayout.LayoutParams(menuWidth, menuHeight)
+        val scroll = ScrollView(ctx).apply {
+            addView(content, menuWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
 
         popupMenu?.dismiss()
-        val popup = PopupWindow(content, menuWidth, menuHeight).apply {
+        val popup = PopupWindow(scroll, menuWidth, menuHeight).apply {
             isFocusable = false
             isOutsideTouchable = true
             inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
             // Outside-touch dismissal is only armed while a background is set.
-            val attrs = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.popupBackground))
-            val background = attrs.getDrawable(0)
-            attrs.recycle()
-            setBackgroundDrawable(background ?: ColorDrawable(theme.popupBackgroundColor))
+            setBackgroundDrawable(clipboardSurface(theme.popupBackgroundColor, entryRadius + ctx.dp(4)))
             elevation = ctx.dp(4).toFloat()
             setOnDismissListener {
                 if (this === popupMenu) popupMenu = null
@@ -347,8 +336,6 @@ abstract class ClipboardAdapter(
         }
         popupMenu = popup
 
-        val screenWidth = ctx.resources.displayMetrics.widthPixels
-        val screenHeight = ctx.resources.displayMetrics.heightPixels
         val location = IntArray(2)
         anchor.getLocationOnScreen(location)
         var x = location[0]
@@ -360,17 +347,18 @@ abstract class ClipboardAdapter(
         if (x + menuWidth > screenWidth) {
             x = (location[0] + anchor.width - menuWidth).coerceAtLeast(0)
         }
-        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
+        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y.coerceIn(0, screenHeight - menuHeight))
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
+        holder.entryUi.root.cancelGestures()
         holder.thumbnailJob?.cancel()
         holder.thumbnailJob = null
         holder.boundThumbnailKey = null
         super.onViewRecycled(holder)
     }
 
-    fun getEntryAt(position: Int) = getItem(position)
+    fun getEntryAt(position: Int) = if (position in 0 until itemCount) peek(position) else null
 
     fun onDetached() {
         scope.cancel()

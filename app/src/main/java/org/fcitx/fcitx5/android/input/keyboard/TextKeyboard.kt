@@ -37,7 +37,10 @@ internal fun interface NumericLayoutFallbackListener {
 class TextKeyboard(
     context: Context,
     theme: Theme
-) : BaseKeyboard(context, theme, ::getLayout, ::getAuxBarConfig, ::getAuxBarKeyDefs) {
+) : BaseKeyboard(
+    context, theme, ::getLayout, ::getAuxBarConfig, ::getAuxBarKeyDefs,
+    showNumberRow = ::shouldShowNumberRow
+) {
 
     enum class CapsState { None, Once, Lock }
 
@@ -210,6 +213,11 @@ class TextKeyboard(
          */
         @Synchronized
         fun isNumericLayoutActive(): Boolean = numericOverride.sessionKey != null
+
+        internal fun isShowingNumericLayout(): Boolean = numericOverride.showingNumericLayout
+
+        private fun shouldShowNumberRow() =
+            AppPrefs.getInstance().keyboard.showNumberRow.getValue() && !isShowingNumericLayout()
 
         /**
          * Release the numeric-input layout override for the rest of the current session,
@@ -952,6 +960,8 @@ class TextKeyboard(
 
     private val keepLettersUppercase by AppPrefs.getInstance().keyboard.keepLettersUppercase
 
+    private var lastLayoutSignature: String? = null
+
     init {
         // BaseKeyboard has already built the initial layout. If the current IME was supplied
         // before construction, remember its signature so onInputMethodUpdate does not rebuild
@@ -976,7 +986,6 @@ class TextKeyboard(
     }
 
     private var punctuationMapping: Map<String, String> = mapOf()
-    private var lastLayoutSignature: String? = null
     private fun transformPunctuation(p: String) = punctuationMapping.getOrDefault(p, p)
 
     private fun selectedLayoutArray(ime: InputMethodEntry): JsonArray? {
@@ -1074,6 +1083,7 @@ class TextKeyboard(
         val forced = forcedLayoutKey ?: ""
         return buildString {
             append(layoutSource)
+            append("|numbers:").append(shouldShowNumberRow())
             if (layoutUsesSubMode(ime)) {
                 append('|')
                 append(subModeLabel)

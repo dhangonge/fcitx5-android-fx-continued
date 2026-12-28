@@ -7,13 +7,15 @@ package org.fcitx.fcitx5.android.input.wm
 import android.view.Gravity
 import android.view.View
 import androidx.transition.Fade
-import androidx.transition.Slide
 import androidx.transition.Transition
+import com.google.android.material.transition.MaterialFade
+import com.google.android.material.transition.SlideDistanceProvider
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.mechdancer.dependency.Dependent
 import org.mechdancer.dependency.IUniqueComponent
 import org.mechdancer.dependency.ScopeEvent
 import org.mechdancer.dependency.manager.DependencyManager
+import splitties.dimensions.dp
 import kotlin.reflect.KClass
 
 sealed class InputWindow : Dependent {
@@ -25,8 +27,12 @@ sealed class InputWindow : Dependent {
     /**
      * Animation when the window is added to the layout
      */
-    open fun enterAnimation(lastWindow: InputWindow): Transition? = Slide().apply {
-        slideEdge = Gravity.TOP
+    open fun enterAnimation(lastWindow: InputWindow): Transition? = panelEntrance(Gravity.TOP)
+
+    protected fun panelEntrance(edge: Int) = MaterialFade().apply {
+        secondaryAnimatorProvider = SlideDistanceProvider(edge).apply {
+            slideDistance = context.dp(12)
+        }
     }
 
     /**

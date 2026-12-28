@@ -36,7 +36,7 @@ class TokenizedClipboardAdapter(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(parent.context.dp(3), parent.context.dp(3), parent.context.dp(3), parent.context.dp(3))
+                setMargins(parent.context.dp(4), parent.context.dp(4), parent.context.dp(4), parent.context.dp(4))
             }
         }
     }

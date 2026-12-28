@@ -5,10 +5,6 @@
 package org.fcitx.fcitx5.android.input.clipboard
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import splitties.dimensions.dp
@@ -24,9 +20,7 @@ class TokenizedClipboardTokenUi(
     override val ctx: Context,
     private val theme: Theme
 ) : Ui {
-    private val tokenBackground = GradientDrawable().apply {
-        cornerRadius = ctx.dp(12).toFloat()
-    }
+    private val tokenBackground = clipboardSurface(theme.keyBackgroundColor, ctx.clipboardRadius())
 
     val textView = textView {
         gravity = gravityCenter
@@ -40,15 +34,8 @@ class TokenizedClipboardTokenUi(
         isClickable = true
         minimumHeight = ctx.dp(38)
         background = tokenBackground
-        foreground = RippleDrawable(
-            ColorStateList.valueOf(theme.keyPressHighlightColor),
-            null,
-            GradientDrawable().apply {
-                cornerRadius = ctx.dp(12).toFloat()
-                setColor(Color.WHITE)
-            }
-        )
-        add(textView, lParams(wrapContent, wrapContent))
+        foreground = clipboardPressEffect(theme, ctx.clipboardRadius())
+        add(textView, lParams(wrapContent, wrapContent, gravityCenter))
     }
 
     fun setText(text: String) {
@@ -56,6 +43,7 @@ class TokenizedClipboardTokenUi(
     }
 
     fun setSelected(selected: Boolean) {
+        root.isSelected = selected
         textView.setTextColor(if (selected) theme.accentKeyTextColor else theme.keyTextColor)
         tokenBackground.setColor(if (selected) theme.accentKeyBackgroundColor else theme.keyBackgroundColor)
     }

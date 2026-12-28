@@ -6,20 +6,14 @@ package org.fcitx.fcitx5.android.input.clipboard
 
 import android.graphics.Bitmap
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
-import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
-import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.view.updateLayoutParams
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
-import org.fcitx.fcitx5.android.utils.unset
 import splitties.dimensions.dp
 import splitties.resources.drawable
 import splitties.views.dsl.constraintlayout.centerVertically
@@ -74,7 +68,7 @@ class ClipboardEntryUi(
         maxLines = if (searchResultLayout) SEARCH_MAX_LINES else 4
         textSize = 14f
         includeFontPadding = false
-        setPaddingDp(8, 4, 8, 4)
+        setPaddingDp(10, 8, 10, 8)
         ellipsize = TextUtils.TruncateAt.END
         setTextColor(theme.keyTextColor)
     }
@@ -98,7 +92,7 @@ class ClipboardEntryUi(
     val pin = imageView {
         imageDrawable = drawable(R.drawable.ic_baseline_push_pin_24)!!.apply {
             setTint(theme.altKeyTextColor)
-            setAlpha(0.3f)
+            setAlpha(160)
         }
     }
 
@@ -115,26 +109,18 @@ class ClipboardEntryUi(
         add(fadeOut, lParams(matchParent, dp(FADE_OUT_HEIGHT_DP)) {
             bottomOfParent()
         })
-        add(pin, lParams(dp(12), dp(12)) {
-            bottomOfParent(dp(2))
-            endOfParent(dp(2))
+        add(pin, lParams(dp(14), dp(14)) {
+            bottomOfParent(dp(4))
+            endOfParent(dp(4))
         })
     }
 
     override val root = CustomGestureView(ctx).apply {
         isClickable = true
-        minimumHeight = dp(if (searchResultLayout) 34 else 30)
-        foreground = RippleDrawable(
-            ColorStateList.valueOf(theme.keyPressHighlightColor), null,
-            GradientDrawable().apply {
-                cornerRadius = radius
-                setColor(Color.WHITE)
-            }
-        )
-        background = GradientDrawable().apply {
-            cornerRadius = radius
-            setColor(theme.clipboardEntryColor)
-        }
+        minimumHeight = dp(40)
+        foreground = clipboardPressEffect(theme, radius)
+        background = clipboardSurface(theme.clipboardEntryColor, radius)
+        clipToOutline = true
         add(layout, lParams(matchParent, matchParent))
     }
 
@@ -168,67 +154,33 @@ class ClipboardEntryUi(
         pinned: Boolean,
         previewBitmap: Bitmap? = null,
         compactMedia: Boolean = false,
-        excerptTruncated: Boolean = false
+        excerptTruncated: Boolean = false,
+        selecting: Boolean = false
     ) {
         textView.text = text
         pin.visibility = if (pinned) View.VISIBLE else View.GONE
         fadeOut.alpha = 0f
         this.excerptTruncated = excerptTruncated
-        if (searchResultLayout) {
-            if (compactMedia) {
-                preview.visibility = if (previewBitmap != null) View.VISIBLE else View.GONE
-                imagePlaceholder.visibility = if (previewBitmap == null) View.VISIBLE else View.GONE
-                textView.visibility = View.GONE
-                previewBitmap?.let(preview::setImageBitmap)
-            } else {
-                preview.visibility = View.GONE
-                imagePlaceholder.visibility = View.GONE
-                textView.visibility = View.VISIBLE
-                textView.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                    width = 0
-                    startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-                    endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-                    topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-                    bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
-                    marginStart = 0
-                }
-                textView.setPaddingDp(8, 4, 8, 4)
-                textView.gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                textView.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                textView.post { updateFadeOut() }
-            }
-            return
+        val media = compactMedia || previewBitmap != null || text.isEmpty()
+        val hasText = !media || text.isNotEmpty()
+        root.minimumHeight = ctx.dp(if (media) 84 else 40)
+        preview.setImageBitmap(previewBitmap)
+        preview.visibility = if (previewBitmap != null) View.VISIBLE else View.GONE
+        imagePlaceholder.visibility = if (media && previewBitmap == null) View.VISIBLE else View.GONE
+        textView.visibility = if (hasText) View.VISIBLE else View.GONE
+        if (!hasText) return
+        textView.maxLines = when {
+            media -> 2
+            searchResultLayout -> SEARCH_MAX_LINES
+            else -> 4
         }
-        if (previewBitmap != null) {
-            preview.setImageBitmap(previewBitmap)
-            preview.visibility = View.VISIBLE
-            imagePlaceholder.visibility = View.GONE
-            if (text.isEmpty()) {
-                // Image only, no text
-                textView.visibility = View.GONE
-                root.minimumHeight = ctx.dp(84)
-            } else {
-                // Image with text
-                textView.visibility = View.VISIBLE
-                textView.maxLines = 2
-                textView.setPaddingDp(8, 82, 8, 6)
-                root.minimumHeight = ctx.dp(122)
-            }
-        } else {
-            preview.visibility = View.GONE
-            if (text.isEmpty()) {
-                // No image preview and no text - show image placeholder icon
-                imagePlaceholder.visibility = View.VISIBLE
-                textView.visibility = View.GONE
-                root.minimumHeight = ctx.dp(84)
-            } else {
-                imagePlaceholder.visibility = View.GONE
-                textView.visibility = View.VISIBLE
-                textView.maxLines = 4
-                textView.setPaddingDp(8, 4, 8, 4)
-                root.minimumHeight = ctx.dp(30)
-            }
+        val endPadding = when {
+            selecting -> 28
+            pinned -> 22
+            else -> 10
         }
+        textView.setPaddingRelative(ctx.dp(10), ctx.dp(if (media) 82 else 8), ctx.dp(endPadding), ctx.dp(8))
+        if (searchResultLayout) textView.post { updateFadeOut() }
     }
 
     private companion object {

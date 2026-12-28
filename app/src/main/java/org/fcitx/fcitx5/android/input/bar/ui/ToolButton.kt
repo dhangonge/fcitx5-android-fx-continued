@@ -15,7 +15,6 @@ import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.shapes.OvalShape
 import android.graphics.drawable.ShapeDrawable
 import android.view.View
-import android.view.ViewPropertyAnimator
 import android.widget.ImageView
 import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
@@ -77,8 +76,6 @@ class ToolButton(context: Context) : CustomGestureView(context) {
         add(image, lParams(wrapContent, wrapContent, gravityCenter))
         add(textView, lParams(wrapContent, wrapContent, gravityCenter))
     }
-
-    fun iconAnimate(): ViewPropertyAnimator = image.animate()
 
     /**
      * End a touch ripple before this button's containing UI is replaced.

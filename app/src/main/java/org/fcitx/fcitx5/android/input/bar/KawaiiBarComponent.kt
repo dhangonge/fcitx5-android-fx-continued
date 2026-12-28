@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.os.Build
 import android.util.Log
 import android.util.Size
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -69,15 +68,16 @@ import org.fcitx.fcitx5.android.input.candidates.expanded.window.FlexboxExpanded
 import org.fcitx.fcitx5.android.input.candidates.expanded.window.GridExpandedCandidateWindow
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateComponent
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchBar
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardWindow
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.fcitx
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
-import org.fcitx.fcitx5.android.input.editing.TextEditingWindow
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
+import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import org.fcitx.fcitx5.android.input.status.StatusAreaWindow
@@ -86,7 +86,6 @@ import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.loadThumbnailBitmap
 import org.fcitx.fcitx5.android.core.SubtypeManager
-import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.mechdancer.dependency.DynamicScope
 import org.mechdancer.dependency.manager.must
@@ -99,10 +98,7 @@ import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.hypot
 import kotlin.math.min
 
 private const val VOICE_INPUT_TAG = "FcitxVoiceInput"
@@ -160,7 +156,15 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private var isClipboardFresh: Boolean = false
     private var isInlineSuggestionPresent: Boolean = false
     private var isCapabilityFlagsPassword: Boolean = false
-    private var isKeyboardLayoutNumber: Boolean = false
+    private var keyboardHasNumbers = false
+    private val numberRowAvailable: Boolean
+        get() = isCapabilityFlagsPassword && toolbarNumRowOnPassword && !keyboardHasNumbers
+
+    @Keep
+    private val passwordRowListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        numberRowState = NumberRowState.Auto
+        evalIdleUiState()
+    }
 
     private enum class NumberRowState { Auto, ForceShow, ForceHide }
 
@@ -176,9 +180,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 } else {
                     val isImage = it.type.startsWith("image/")
                     if (isImage) {
+                        val bitmap = it.loadThumbnailBitmap(context)
+                        if (ClipboardManager.lastEntry !== it || !clipboardSuggestion.getValue()) return@launch
                         idleUi.clipboardUi.text.visibility = View.GONE
                         idleUi.clipboardUi.preview.visibility = View.VISIBLE
-                        val bitmap = it.loadThumbnailBitmap(context)
                         if (bitmap != null) {
                             idleUi.clipboardUi.preview.setImageBitmap(bitmap)
                         } else {
@@ -246,10 +251,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     private fun evalIdleUiState(fromUser: Boolean = false) {
         val newState = when {
-            numberRowState == NumberRowState.ForceShow -> IdleUi.State.NumberRow
+            numberRowAvailable && numberRowState == NumberRowState.ForceShow -> IdleUi.State.NumberRow
             isClipboardFresh -> IdleUi.State.Clipboard
             isInlineSuggestionPresent -> IdleUi.State.InlineSuggestion
-            isCapabilityFlagsPassword && !isKeyboardLayoutNumber && numberRowState != NumberRowState.ForceHide -> IdleUi.State.NumberRow
+            numberRowAvailable && numberRowState != NumberRowState.ForceHide -> IdleUi.State.NumberRow
             /**
              * state matrix:
              *                               expandToolbarByDefault
@@ -280,54 +285,38 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         } else false
     }
 
-    // Combined gesture: determine primary direction by comparing totalX and totalY.
-    // - If horizontal is dominant and left, show number row (when allowed).
-    // - If vertical is dominant and down, hide keyboard.
+    private var hideButtonDownX = 0f
+    private var hideButtonDownY = 0f
+
     private val swipeHideKeyboardCallback = CustomGestureView.OnGestureListener { v, e ->
         require(v is ToolButton)
-        val numberRowAvailable = isCapabilityFlagsPassword && !isKeyboardLayoutNumber
-        if (numberRowAvailable) {
-            val dir = if (context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_LTR) 1 else -1
-            // `e.x` and `e.y` are relative to the view's top-left corner
-            val centerX = e.x - v.width / 2f
-            val centerY = e.y - v.height / 2f
-
-            val distance = hypot(centerX, centerY)
-            // the button is ↓, so apply -90 degrees offset
-            var angle = atan2(-centerX, centerY) * (180f / PI.toFloat())
-
-            when (e.type) {
-                CustomGestureView.GestureType.Move -> {
-                    angle = if (angle in -45f..45f) {
-                        angle.coerceIn(-10f, 10f)
-                    } else abs(angle).coerceIn(90f - 10f, 90f + 10f) * dir
-                    v.iconRotation = angle
-                }
-                CustomGestureView.GestureType.Up -> {
-                    val handled = when (angle) {
-                        in -45f..45f if distance > v.swipeThresholdY -> {
-                            hideKeyboardAndExitAdjustingMode()
-                            true
-                        }
-                        !in -45f..45f if distance > v.swipeThresholdX -> {
-                            v.iconRotation = 90f * dir
-                            numberRowState = NumberRowState.ForceShow
-                            evalIdleUiState(fromUser = true)
-                            true
-                        }
-                        else -> false
-                    }
-                    v.iconRotation = 0f
-                    return@OnGestureListener handled
-                }
-                else -> {}
-            }
+        if (e.type == CustomGestureView.GestureType.Down) {
+            hideButtonDownX = e.x
+            hideButtonDownY = e.y
+            return@OnGestureListener false
         }
 
-        if (e.type == CustomGestureView.GestureType.Up && abs(e.totalY) > abs(e.totalX) && e.totalY > 0) {
-            hideKeyboardAndExitAdjustingMode()
-            true
-        } else false
+        val dir = if (v.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
+        val towardStart = (hideButtonDownX - e.x) * dir
+        val down = e.y - hideButtonDownY
+        val reveal = numberRowAvailable && towardStart > abs(down)
+        if (e.type == CustomGestureView.GestureType.Move) {
+            v.iconRotation = if (reveal) 90f * dir * (towardStart / v.swipeThresholdX).coerceAtMost(1f) else 0f
+            return@OnGestureListener false
+        }
+        v.iconRotation = 0f
+        when {
+            reveal && towardStart > v.swipeThresholdX -> {
+                numberRowState = NumberRowState.ForceShow
+                evalIdleUiState(fromUser = true)
+                true
+            }
+            down > abs(towardStart) && down > v.swipeThresholdY -> {
+                hideKeyboardAndExitAdjustingMode()
+                true
+            }
+            else -> false
+        }
     }
 
     private var voiceInputSubtype: Pair<String, InputMethodSubtype>? = null
@@ -450,6 +439,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 hideKeyboardCallback.onClick(it)
             }
             swipeEnabled = true
+            swipeThresholdX = dp(HEIGHT.toFloat())
             swipeThresholdY = dp(HEIGHT.toFloat())
             onGestureListener = swipeHideKeyboardCallback
         }
@@ -537,6 +527,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
         ui.clipboardUi.suggestionView.apply {
             setOnClickListener {
+                if (searching) return@setOnClickListener
                 ClipboardManager.lastEntry?.let {
                     if (it.isUriEntry()) {
                         windowManager.attachWindow(ClipboardWindow(ClipboardCategory.Media))
@@ -714,19 +705,37 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         candidateUi.expandButton.visibility = if (enabled) View.VISIBLE else View.INVISIBLE
     }
 
+    private var searchBar: ClipboardSearchBar? = null
+    private var searching = false
+
+    fun setClipboardSearchActive(active: Boolean) {
+        if (searching == active) return
+        if (active && searchBar == null) {
+            val bar = ClipboardSearchBar(
+                context, theme,
+                onAction = { action ->
+                    if (service.inputView?.clipboardSearchActive == true) {
+                        commonKeyActionListener.listener.onKeyAction(action, KeyActionListener.Source.Keyboard)
+                    }
+                },
+                onClose = { service.inputView?.closeClipboardSearch() }
+            )
+            view.addView(bar, FrameLayout.LayoutParams(matchParent, matchParent))
+            searchBar = bar
+        }
+        searching = active
+        switchUiByState(barStateMachine.currentState)
+    }
+
     private fun switchUiByState(state: KawaiiBarStateMachine.State) {
-        val index = state.ordinal
+        val index = if (searching && state == KawaiiBarStateMachine.State.Idle) {
+            view.indexOfChild(searchBar)
+        } else state.ordinal
         if (view.displayedChild == index) return
-        if (
-            view.displayedChild == KawaiiBarStateMachine.State.Idle.ordinal &&
-            state == KawaiiBarStateMachine.State.Title
-        ) {
-            // An extended window replaces IdleUi immediately. End its unbounded button
-            // ripples before the title bar is drawn in the same region.
+        if (view.displayedChild == KawaiiBarStateMachine.State.Idle.ordinal) {
             idleUi.clearTransientPressState()
         }
-        val new = view.getChildAt(index)
-        if (new != titleUi.root) {
+        if (view.displayedChild == KawaiiBarStateMachine.State.Title.ordinal) {
             titleUi.setReturnButtonOnClickListener { }
             titleUi.setTitle("")
             titleUi.removeExtension()
@@ -752,11 +761,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         ClipboardManager.lastEntry?.let {
             val now = System.currentTimeMillis()
             val clipboardTimeout = clipboardItemTimeout.getValue() * 1000L
-            if (now - it.timestamp < clipboardTimeout) {
+            if (clipboardTimeout <= 0 || now - it.timestamp < clipboardTimeout) {
                 onClipboardUpdateListener.onUpdate(it)
             }
         }
         ClipboardManager.addOnUpdateListener(onClipboardUpdateListener)
+        prefs.keyboard.toolbarNumRowOnPassword.registerOnChangeListener(passwordRowListener)
         clipboardSuggestion.registerOnChangeListener(onClipboardSuggestionUpdateListener)
         clipboardItemTimeout.registerOnChangeListener(onClipboardTimeoutUpdateListener)
         VoiceInputProviderManager.floatingCommitListener = { text ->
@@ -787,17 +797,13 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             idleUi.privateMode(info.imeOptions.hasFlag(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
         }
-        isCapabilityFlagsPassword = toolbarNumRowOnPassword && capFlags.has(CapabilityFlag.Password)
+        isCapabilityFlagsPassword = capFlags.has(CapabilityFlag.Password)
         isInlineSuggestionPresent = false
         numberRowState = NumberRowState.Auto
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             idleUi.inlineSuggestionsBar.clear()
         }
         refreshHideKeyboardVoiceButton()
-        /*
-                "password=${capFlags.has(CapabilityFlag.Password)} shouldShow=$shouldShowVoiceInput"
-        )
-        */
         evalIdleUiState()
     }
 
@@ -944,8 +950,9 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         _idleUi?.buttonsUi?.updateButtonsState(service)
     }
 
-    fun onKeyboardLayoutSwitched(isNumber: Boolean) {
-        isKeyboardLayoutNumber = isNumber
+    fun onKeyboardLayoutSwitched(hasNumbers: Boolean) {
+        if (keyboardHasNumbers == hasNumbers) return
+        keyboardHasNumbers = hasNumbers
         evalIdleUiState()
     }
 

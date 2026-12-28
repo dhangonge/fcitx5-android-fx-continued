@@ -53,6 +53,7 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
@@ -82,6 +83,7 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchInputRouter
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
@@ -301,6 +303,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private val voiceInputCommitReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (inputView?.clipboardSearchActive == true) return
             when (intent?.action) {
                 BuildConfig.APPLICATION_ID + VoiceInputIpc.PARTIAL_ACTION_SUFFIX -> {
                     val text = intent.getStringExtra(VoiceInputIpc.EXTRA_PARTIAL_TEXT).orEmpty()
@@ -554,8 +557,24 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         )
     }
 
+    private var pendingSearchReset: Job? = null
+
+    internal fun resetClipboardSearchInput() {
+        // Queue behind previous keys. Keep swallowing their editor callbacks until the main
+        // thread has processed the events emitted by reset, even if the overlay has closed.
+        val job = postFcitxJob { reset() }
+        pendingSearchReset = job
+        job.invokeOnCompletion {
+            lifecycleScope.launch(Dispatchers.Main) {
+                if (pendingSearchReset === job) pendingSearchReset = null
+            }
+        }
+    }
+
     private fun handleFcitxEvent(event: FcitxEvent<*>) {
-        if (inputView?.handleClipboardSearchEvent(event) == true) {
+        if ((pendingSearchReset != null && ClipboardSearchInputRouter.isEditorEvent(event)) ||
+            inputView?.handleClipboardSearchEvent(event) == true
+        ) {
             if (event is FcitxEvent.KeyEvent && !event.data.states.virtual) {
                 cachedKeyEvents.remove(event.data.timestamp)
             }
@@ -1709,6 +1728,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             // cursor update can't match any prediction: it's treated as a user input
             selection.resetTo(newSelStart, newSelEnd)
         }
+        // Host cursor changes, including pinned result insertion, must not reset the query.
+        if (inputView?.clipboardSearchActive == true) return
         // skip selection range update, we only care about selection cursor (zero width) here
         if (newSelStart != newSelEnd) return
         // do reset if composing is empty && input panel is not empty
@@ -1883,12 +1904,14 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onWindowHidden() {
+        inputView?.closeClipboardSearch()
         if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
         super.onWindowHidden()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
+        inputView?.closeClipboardSearch()
         MainService.stopSyncService(this)
         if (VoiceInputProviderManager.isActive()) {
             VoiceInputProviderManager.stop(this)
@@ -1909,6 +1932,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
+        inputView?.closeClipboardSearch()
         lastStartedEditorInfo = null
         if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
         Timber.d("onFinishInput")

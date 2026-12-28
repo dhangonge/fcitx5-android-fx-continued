@@ -14,9 +14,6 @@ interface ClipboardDao {
     @Insert
     suspend fun insert(clipboardEntry: ClipboardEntry): Long
 
-    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET pinned=:pinned WHERE id=:id")
-    suspend fun updatePinStatus(id: Int, pinned: Boolean)
-
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET text=:text WHERE id=:id")
     suspend fun updateText(id: Int, text: String)
 
@@ -99,12 +96,6 @@ interface ClipboardDao {
 
     @Query(
         "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND text NOT LIKE 'content://%' AND text NOT LIKE 'file://%' AND deleted=0"
-    )
-    suspend fun findAllTextEntryIdsBySource(source: String): IntArray
-
-    @Query(
-        "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
             "WHERE source=:source AND deleted=0"
     )
     suspend fun findAllEntryIdsBySource(source: String): IntArray
@@ -145,6 +136,15 @@ interface ClipboardDao {
 
     @Query(
         "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
+            "WHERE source=:source AND deleted=0 " +
+            "AND text NOT LIKE 'content://%' AND text NOT LIKE 'file://%' " +
+            "AND instr(lower(text), lower(:query)) > 0 " +
+            "ORDER BY timestamp DESC"
+    )
+    suspend fun searchAllTextBySource(source: String, query: String): List<ClipboardEntry>
+
+    @Query(
+        "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
             "WHERE deleted=0 " +
             "AND text NOT LIKE 'content://%' AND text NOT LIKE 'file://%' " +
             "AND instr(lower(text), lower(:query)) > 0 " +
@@ -170,18 +170,6 @@ interface ClipboardDao {
 
     @Query(
         "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND pinned=0 AND deleted=0"
-    )
-    suspend fun getAllUnpinnedEntriesBySource(source: String): List<ClipboardEntry>
-
-    @Query(
-        "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND deleted=0"
-    )
-    suspend fun getAllEntriesBySource(source: String): List<ClipboardEntry>
-
-    @Query(
-        "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
             "WHERE (text LIKE 'content://%' OR text LIKE 'file://%') AND pinned=0 AND deleted=0"
     )
     suspend fun getAllUnpinnedMediaEntries(): List<ClipboardEntry>
@@ -192,18 +180,24 @@ interface ClipboardDao {
     )
     suspend fun getAllMediaEntries(): List<ClipboardEntry>
 
-    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET pinned=:pinned WHERE id in (:ids)")
+    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET pinned=:pinned WHERE id IN (:ids) AND deleted=0")
     suspend fun updatePinStatusForIds(ids: List<Int>, pinned: Boolean)
 
-    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET deleted=1 WHERE id in (:ids)")
-    suspend fun markAsDeleted(vararg ids: Int)
+    @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE id IN (:ids) AND deleted=0")
+    suspend fun activeIds(ids: List<Int>): List<Int>
 
-    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET DELETED=1 WHERE timestamp<:timestamp AND pinned=0 AND deleted=0")
-    suspend fun markUnpinnedAsDeletedEarlierThan(timestamp: Long)
+    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET deleted=1 WHERE id IN (:ids)")
+    suspend fun markAsDeleted(ids: List<Int>)
+
+    @Query("DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE id IN (:ids) AND pinned=0 AND deleted=0")
+    suspend fun trimHistory(ids: List<Int>)
 
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET deleted=0 WHERE id in (:ids) AND deleted=1")
-    suspend fun undoDelete(vararg ids: Int)
+    suspend fun undoDelete(ids: List<Int>)
 
-    @Query("DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=1")
-    suspend fun realDelete()
+    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=1 AND source=:source AND id IN (:ids)")
+    suspend fun deletedBySource(ids: List<Int>, source: String): List<ClipboardEntry>
+
+    @Query("DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=1 AND id IN (:ids)")
+    suspend fun realDelete(ids: List<Int>)
 }

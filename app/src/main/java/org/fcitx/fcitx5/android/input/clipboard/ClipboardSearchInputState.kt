@@ -50,8 +50,8 @@ class ClipboardSearchInputState {
             append(text)
             append(committedText, insertionPoint, committedText.length)
         }
-        committedCursor = (insertionPoint + if (cursor < 0) text.length else cursor)
-            .coerceIn(insertionPoint, insertionPoint + text.length)
+        // Fcitx commit cursors count code points. Android text and preedit offsets use UTF-16.
+        committedCursor = insertionPoint + if (cursor < 0) text.length else moveByCodePoints(text, 0, cursor)
         clearPreedit()
     }
 
@@ -130,10 +130,10 @@ class ClipboardSearchInputState {
     }
 
     fun deleteSurrounding(before: Int, after: Int) {
-        if (deleteSelection()) return
         if (before <= 0 && after <= 0) return
-        val start = moveByCodePoints(committedText, committedCursor, -before)
-        val end = moveByCodePoints(committedText, committedCursor, after)
+        if (deleteSelection()) return
+        val start = moveByCodePoints(committedText, committedCursor, -before.coerceAtLeast(0))
+        val end = moveByCodePoints(committedText, committedCursor, after.coerceAtLeast(0))
         committedText = committedText.removeRange(start, end)
         committedCursor = start
     }
@@ -147,9 +147,8 @@ class ClipboardSearchInputState {
 
     /** Selects the whitespace-separated token around [offset]. */
     fun selectWordAt(offset: Int): Boolean {
-        if (committedText.isEmpty()) return false
-        clearPreedit()
-        val range = wordRangeAt(offset) ?: return false
+        setCursor(offset)
+        val range = wordRangeAt(committedCursor) ?: return false
         selectionAnchor = range.first
         selectionStart = range.first
         selectionEnd = range.last + 1
@@ -180,13 +179,9 @@ class ClipboardSearchInputState {
         if (!hasSelection) return false
         val edge = safeBoundary(committedText, offset.coerceIn(0, committedText.length))
         if (isStart) {
-            selectionStart = edge.coerceAtMost(selectionEnd - 1)
+            selectionStart = edge.coerceAtMost(previousBoundary(committedText, selectionEnd))
         } else {
-            selectionEnd = edge.coerceAtLeast(selectionStart + 1)
-        }
-        if (!hasSelection) {
-            clearSelection()
-            return false
+            selectionEnd = edge.coerceAtLeast(nextBoundary(committedText, selectionStart))
         }
         selectionAnchor = selectionStart
         committedCursor = selectionEnd
@@ -260,7 +255,9 @@ class ClipboardSearchInputState {
     private fun moveByCodePoints(text: String, index: Int, delta: Int): Int {
         var result = safeBoundary(text, index)
         repeat(kotlin.math.abs(delta)) {
-            result = if (delta < 0) previousBoundary(text, result) else nextBoundary(text, result)
+            val next = if (delta < 0) previousBoundary(text, result) else nextBoundary(text, result)
+            if (next == result) return result
+            result = next
         }
         return result
     }

@@ -90,6 +90,11 @@ class CommonKeyActionListener :
 
     val listener by lazy {
         KeyActionListener { action, _ ->
+            // Pickers, expanded candidates and the toolbar also dispatch directly to this listener.
+            if (service.inputView?.handleClipboardSearchKeyAction(action) == true) {
+                backspaceSwipeState = Stopped
+                return@KeyActionListener
+            }
             when (action) {
                 is FcitxKeyAction -> service.postFcitxJob {
                     sendKey(action.act, action.states.states, action.code, action.up)

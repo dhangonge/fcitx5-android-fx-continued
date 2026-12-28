@@ -13,13 +13,15 @@ internal class NumericLayoutOverrideController {
         private set
     var forcedKey: String? = null
         private set
-    var manual: Boolean = false
-        private set
+    private var manualKey: String? = null
+
+    val showingNumericLayout: Boolean
+        get() = forcedKey != null && (forcedKey == sessionKey || forcedKey == manualKey)
 
     fun beginSession(key: String?) {
         sessionKey = key
         forcedKey = key
-        manual = false
+        manualKey = null
     }
 
     fun force(key: String?) {
@@ -28,14 +30,14 @@ internal class NumericLayoutOverrideController {
 
     fun activateManual(key: String): Boolean {
         val wasActive = sessionKey != null
-        if (!wasActive) manual = true
+        if (!wasActive) manualKey = key
         forcedKey = key
         return wasActive
     }
 
     fun releaseManual(): Boolean {
-        if (!manual) return false
-        manual = false
+        if (manualKey == null) return false
+        manualKey = null
         forcedKey = sessionKey
         return true
     }
@@ -43,7 +45,7 @@ internal class NumericLayoutOverrideController {
     fun dismiss() {
         sessionKey = null
         forcedKey = null
-        manual = false
+        manualKey = null
     }
 
     fun revalidate(resolved: String?): Boolean {

@@ -80,14 +80,10 @@ class ClipboardSearchAdapter(
         onSelectionChanged?.invoke(selectedIds.size)
     }
 
-    /**
-     * Keeps the locally held pinned state in sync after a batch pin/unpin so the
-     * result list does not need a full re-query.
-     */
-    fun applyPinnedState(ids: Collection<Int>, pinned: Boolean) {
-        if (ids.isEmpty()) return
-        val idSet = ids.toHashSet()
-        submitList(currentList.map { if (it.id in idSet) it.copy(pinned = pinned) else it })
+    fun clearSelection() {
+        if (selectedIds.isEmpty()) return
+        selectedIds.clear()
+        onSelectionChanged?.invoke(0)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -129,7 +125,7 @@ class ClipboardSearchAdapter(
         val excerpt = when {
             isImage -> null
             entry.isUriEntry() -> ClipboardAdapter.TextExcerpt(
-                ClipboardAdapter.compactUriLabel(holder.ui.ctx, entry)
+                holder.ui.ctx.getString(R.string.clipboard_entry_file)
             )
             else -> ClipboardAdapter.excerpt(
                 entry.text,
@@ -148,7 +144,8 @@ class ClipboardSearchAdapter(
             entry.pinned,
             previewBitmap = cachedThumbnail,
             compactMedia = isImage,
-            excerptTruncated = excerptTruncated
+            excerptTruncated = excerptTruncated,
+            selecting = selectionMode
         )
         if (thumbnailKey != null && cachedThumbnail == null) {
             holder.thumbnailJob = scope.launch {
@@ -165,22 +162,27 @@ class ClipboardSearchAdapter(
                 }
             }
         }
+        if (!isImage && entry.isUriEntry()) {
+            holder.thumbnailJob = scope.launch {
+                val label = ClipboardAdapter.compactUriLabel(holder.ui.ctx, entry)
+                holder.ui.setEntry(label, entry.pinned, selecting = selectionMode)
+            }
+        }
         bindSelectionIndicator(holder, entry)
         // Listeners must sit on the entry root: it is clickable and consumes touches,
         // so a listener on the wrapping container would never fire.
         holder.ui.root.setOnClickListener {
             if (selectionMode) toggleSelection(entry) else onEntryClick(entry)
         }
-        holder.ui.root.setOnLongClickListener {
-            if (selectionMode) {
-                toggleSelection(entry)
-                true
-            } else false
-        }
+        holder.ui.root.setOnLongClickListener(if (selectionMode) View.OnLongClickListener {
+            toggleSelection(entry)
+            true
+        } else null)
     }
 
     private fun bindSelectionIndicator(holder: ViewHolder, entry: ClipboardEntry) {
         val indicator = holder.indicator
+        holder.ui.root.isSelected = selectionMode && entry.id in selectedIds
         indicator.visibility = if (selectionMode) View.VISIBLE else View.GONE
         if (!selectionMode) return
         if (entry.id in selectedIds) {
@@ -197,6 +199,7 @@ class ClipboardSearchAdapter(
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
+        holder.ui.root.cancelGestures()
         holder.thumbnailJob?.cancel()
         holder.thumbnailJob = null
         holder.boundThumbnailKey = null

@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.input.wm
 
 import android.view.View
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.transition.Transition
 import androidx.transition.TransitionManager
@@ -47,14 +48,14 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         remove: View,
         add: View
     ) {
-        if (disableAnimation)
-            return
+        if (disableAnimation || remove === add || (enterAnimation == null && exitAnimation == null)) return
         enterAnimation?.addTarget(add)
         exitAnimation?.addTarget(remove)
         TransitionManager.beginDelayedTransition(view, TransitionSet().apply {
             enterAnimation?.let { addTransition(it) }
             exitAnimation?.let { addTransition(it) }
-            duration = 100
+            duration = 155L
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
         })
     }
 

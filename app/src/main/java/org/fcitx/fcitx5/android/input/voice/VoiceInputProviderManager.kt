@@ -982,6 +982,14 @@ object VoiceInputProviderManager {
         }
     }
 
+    internal fun stopForClipboardSearch(service: FcitxInputMethodService) {
+        // Startup can still be loading cloud settings before there is an active callback.
+        if (!isActive() && cloudWork?.isActive != true) return
+        val floating = floatingFallbackActive
+        stop(service)
+        if (!floating) voiceFinishedCallback?.invoke()
+    }
+
     fun stop(context: Context = appContext) {
         if (context is FcitxInputMethodService && android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             context.lifecycleScope.launch { stop(context) }

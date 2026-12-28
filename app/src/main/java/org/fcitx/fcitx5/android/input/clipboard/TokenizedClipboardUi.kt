@@ -5,9 +5,6 @@
 package org.fcitx.fcitx5.android.input.clipboard
 
 import android.content.Context
-import android.text.TextUtils
-import android.graphics.Typeface
-import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import androidx.core.view.isVisible
@@ -15,17 +12,8 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
-import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
 import splitties.dimensions.dp
 import splitties.views.backgroundColor
-import splitties.views.dsl.constraintlayout.after
-import splitties.views.dsl.constraintlayout.before
-import splitties.views.dsl.constraintlayout.centerVertically
-import splitties.views.dsl.constraintlayout.constraintLayout
-import splitties.views.dsl.constraintlayout.endOfParent
-import splitties.views.dsl.constraintlayout.lParams
-import splitties.views.dsl.constraintlayout.startOfParent
-import splitties.views.dsl.constraintlayout.topOfParent
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.frameLayout
@@ -46,18 +34,20 @@ class TokenizedClipboardUi(
 
     private val keyBorder by ThemeManager.prefs.keyBorder
 
-    val backButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_back_24, theme)
+    val backButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_back_24, theme).apply {
+        contentDescription = ctx.getString(R.string.clipboard)
+    }
 
-    val copyButton = createActionButton(R.string.copy)
-    val selectAllButton = createActionButton(R.string.tokenized_clipboard_select_all)
-    val invertSelectionButton = createActionButton(R.string.tokenized_clipboard_invert_selection)
-    val clearSelectionButton = createActionButton(R.string.tokenized_clipboard_clear_selection)
-    val sendButton = createActionButton(R.string.tokenized_clipboard_send)
+    internal val copyButton = ClipboardButton(ctx, theme, R.string.copy)
+    internal val selectAllButton = ClipboardButton(ctx, theme, R.string.tokenized_clipboard_select_all)
+    internal val invertSelectionButton = ClipboardButton(ctx, theme, R.string.tokenized_clipboard_invert_selection)
+    internal val clearSelectionButton = ClipboardButton(ctx, theme, R.string.tokenized_clipboard_clear_selection)
+    internal val sendButton = ClipboardButton(ctx, theme, R.string.tokenized_clipboard_send)
 
     val recyclerView = recyclerView {
         overScrollMode = View.OVER_SCROLL_NEVER
         clipToPadding = false
-        setPaddingDp(12, 12, 12, 12)
+        setPaddingDp(4, 0, 4, 4)
     }
 
     val emptyView = textView {
@@ -67,39 +57,14 @@ class TokenizedClipboardUi(
         isVisible = false
     }
 
-    private val actionBar = horizontalLayout {
-        gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        add(copyButton, lParams(wrapContent, dp(28)))
-        add(selectAllButton, lParams(wrapContent, dp(28)))
-        add(invertSelectionButton, lParams(wrapContent, dp(28)))
-        add(clearSelectionButton, lParams(wrapContent, dp(28)))
-        add(sendButton, lParams(wrapContent, dp(28)))
-    }
+    private val actionBar = clipboardButtonRow(
+        ctx, listOf(copyButton, selectAllButton, invertSelectionButton, clearSelectionButton, sendButton)
+    )
 
-    private val topBar = constraintLayout {
-        add(backButton, lParams(dp(40), dp(40)) {
-            startOfParent()
-            topOfParent()
-        })
-        add(actionBar, lParams(wrapContent, wrapContent) {
-            endOfParent()
-            centerVertically()
-        })
-        add(textView {
-            text = ctx.getString(R.string.tokenized_clipboard)
-            typeface = Typeface.defaultFromStyle(Typeface.BOLD)
-            textSize = 16f
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setTextColor(theme.altKeyTextColor)
-            isSingleLine = true
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            includeFontPadding = false
-        }, lParams(0, dp(40)) {
-            after(backButton, dp(8))
-            before(actionBar, dp(8))
-            centerVertically()
-        })
+    private val topBar = horizontalLayout {
+        gravity = gravityCenter
+        add(backButton, lParams(dp(40), dp(40)))
+        add(actionBar, lParams(0, wrapContent) { weight = 1f })
     }
 
     override val root = verticalLayout {
@@ -127,7 +92,7 @@ class TokenizedClipboardUi(
         invertSelectionButton.isEnabled = totalCount > 0
         selectAllButton.alpha = if (totalCount > 0) 1f else 0.5f
         invertSelectionButton.alpha = if (totalCount > 0) 1f else 0.5f
-        selectAllButton.text = ctx.getString(
+        selectAllButton.setTitle(
             if (totalCount > 0 && selectedCount == totalCount) {
                 R.string.tokenized_clipboard_unselect_all
             } else {
@@ -146,15 +111,5 @@ class TokenizedClipboardUi(
         }
         emptyView.isVisible = show
         recyclerView.isVisible = !show
-    }
-
-    private fun createActionButton(textRes: Int) = textView {
-        text = ctx.getString(textRes)
-        gravity = gravityCenter
-        minWidth = dp(40)
-        textSize = 13f
-        setPaddingDp(6, 0, 6, 0)
-        background = pressHighlightDrawable(theme.keyPressHighlightColor)
-        setTextColor(theme.altKeyTextColor)
     }
 }

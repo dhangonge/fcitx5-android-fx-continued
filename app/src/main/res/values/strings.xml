@@ -309,6 +309,8 @@
     <string name="exception_table_import_both_files">Please select both of above files to import</string>
     <string name="notification_permission_message">Without the permission to post notifications, we are not able to notify you when some time-consuming operations are done.</string>
     <string name="notification_permission_title">No Notification Permission</string>
+    <string name="show_number_row">Always show a number row</string>
+    <string name="show_number_row_summary">Add a row above the text keys without replacing the toolbar or changing the keyboard height.</string>
     <string name="toolbar_num_row_on_password">Show number row on toolbar when inputting password</string>
     <string name="space_long_press_behavior">Space key long press behavior</string>
     <string name="space_behavior_none">None</string>
