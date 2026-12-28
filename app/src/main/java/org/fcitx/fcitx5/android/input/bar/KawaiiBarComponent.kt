@@ -720,7 +720,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 },
                 onClose = { service.inputView?.closeClipboardSearch() }
             )
-            view.addView(bar, FrameLayout.LayoutParams(matchParent, matchParent))
+            view.apply { add(bar, lParams(matchParent, matchParent)) }
             searchBar = bar
         }
         searching = active
