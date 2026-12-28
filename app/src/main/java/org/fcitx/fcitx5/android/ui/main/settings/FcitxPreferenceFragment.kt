@@ -11,6 +11,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
+import androidx.preference.PreferenceScreen
 import androidx.preference.isEmpty
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +30,8 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
     override fun getPageTitle(): String? = arguments?.getString("name")
     abstract suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig
     abstract suspend fun saveConfig(fcitx: FcitxAPI, newConfig: RawConfig)
+
+    protected open fun customizeScreen(screen: PreferenceScreen) {}
 
     private lateinit var raw: RawConfig
     private var configLoaded = false
@@ -105,6 +108,7 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
                 PreferenceScreenFactory.create(
                     preferenceManager, parentFragmentManager, raw, ::save
                 ).apply {
+                    customizeScreen(this)
                     if (isEmpty()) {
                         addPreference(R.string.no_config_options)
                     }

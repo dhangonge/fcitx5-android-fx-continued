@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.im
 
 import android.os.Build
 import android.view.View
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.SubtypeManager
 import org.fcitx.fcitx5.android.daemon.launchOnReady
@@ -35,6 +36,7 @@ class InputMethodListFragment : ProgressFragment(), OnItemChangedListener<InputM
     override suspend fun initialize(): View {
         val available = fcitx.runOnReady { availableIme().toSet() }
         val initialEnabled = fcitx.runOnReady { enabledIme().toList() }
+        val model = PinyinModelStatus.read()
         ui = requireContext().DynamicListUi(
             mode = BaseDynamicListUi.Mode.ChooseOne {
                 (available - entries.toSet()).toTypedArray()
@@ -48,7 +50,11 @@ class InputMethodListFragment : ProgressFragment(), OnItemChangedListener<InputM
                     )
                 }
             },
-            show = { it.displayName }
+            show = {
+                if (model == PinyinModelStatus.MissingModel && PinyinModelStatus.appliesTo(it.uniqueName)) {
+                    getString(R.string.pinyin_missing_model_label, it.displayName)
+                } else it.displayName
+            }
         )
         ui.addOnItemChangedListener(this@InputMethodListFragment)
         ui.setViewModel(viewModel)

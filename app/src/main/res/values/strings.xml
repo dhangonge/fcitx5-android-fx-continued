@@ -43,6 +43,12 @@
     <string name="setup_keyboard">Finish setting up the keyboard</string>
     <string name="setup_channel">Setup Wizard</string>
     <string name="pinyin_dict">Pinyin Dictionaries</string>
+    <string name="pinyin_missing_model_label">%1$s · Language model missing</string>
+    <string name="pinyin_missing_model">Pinyin language model missing</string>
+    <string name="pinyin_missing_predictions">Pinyin prediction data missing</string>
+    <string name="pinyin_model_summary">The pinyin-lm plugin improves candidate ranking and predictions. Tap for installation steps.</string>
+    <string name="pinyin_model_help">On the releases page, find the version matching your app and install the APK with pinyinlm in its name. Then open Plugins and reload if prompted. If it is already installed, check for loading errors.</string>
+    <string name="pinyin_model_releases">View releases</string>
     <string name="reloading">Reloading</string>
     <string name="importing">Importing</string>
     <string name="import_error">Import Error</string>
