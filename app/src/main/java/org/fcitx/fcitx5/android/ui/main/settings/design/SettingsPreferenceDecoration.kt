@@ -6,7 +6,6 @@ package org.fcitx.fcitx5.android.ui.main.settings.design
 
 import android.content.res.ColorStateList
 import android.graphics.Rect
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewTreeObserver
@@ -26,7 +25,29 @@ class SettingsPreferenceDecoration(
     private fun dp(value: Int) = (value * density).toInt()
     private var adapter: RecyclerView.Adapter<*>? = null
     private var shapes = emptyList<PreferenceShapeResolver.Shape>()
-    private class StyledRow(val position: Int, val height: Int, val background: Drawable?)
+    private class StyledRow(
+        var position: Int,
+        val height: Int,
+        val shape: PreferenceShapeResolver.Shape,
+        val card: Card?
+    )
+
+    private class Card(view: View, model: ShapeAppearanceModel) {
+        val background = MaterialShapeDrawable(model)
+        private val mask = MaterialShapeDrawable(model).apply {
+            fillColor = ColorStateList.valueOf(android.graphics.Color.WHITE)
+        }
+        val ripple = RippleDrawable(
+            ColorStateList.valueOf(MaterialColors.getColor(view, android.R.attr.colorControlHighlight)),
+            null, mask
+        )
+
+        fun reshape(model: ShapeAppearanceModel) {
+            background.shapeAppearanceModel = model
+            mask.shapeAppearanceModel = model
+        }
+    }
+
     private val styled = WeakHashMap<View, StyledRow>()
     private var highlightedKey: String? = null
     private var dirty = true
@@ -62,7 +83,7 @@ class SettingsPreferenceDecoration(
 
     private fun changed() {
         dirty = true
-        styled.clear()
+        invalidateStyles()
         list.removeCallbacks(refresh)
         list.postOnAnimation(refresh)
     }
@@ -102,11 +123,15 @@ class SettingsPreferenceDecoration(
         outRect.set(dp(16), if (position > 0 && (heading || newSection && previousIsCard)) dp(20) else 0, dp(16), if (heading) dp(8) else dp(2))
     }
 
+    private fun invalidateStyles() {
+        styled.values.forEach { it.position = RecyclerView.NO_POSITION }
+    }
+
     private fun style(view: View, position: Int) {
-        // Adapter changes and highlights clear the cache. A recycled holder may also reset its background.
+        // A recycled holder may also reset its background without changing position.
         val previous = styled[view]
         if (previous?.position == position && previous.height == view.minimumHeight &&
-            previous.background === view.background
+            previous.card?.background === view.background && previous.card?.ripple === view.foreground
         ) return
         val shape = shapes.getOrNull(position) ?: return
         val pref = (adapter as? PreferenceGroupAdapter)?.getItem(position) ?: return
@@ -120,31 +145,43 @@ class SettingsPreferenceDecoration(
         if (view.minimumHeight != height) view.minimumHeight = height
         if (shape == PreferenceShapeResolver.Shape.NONE) {
             view.background = null
+            view.foreground = null
             view.clipToOutline = false
-            styled[view] = StyledRow(position, height, null)
+            styled[view] = StyledRow(position, height, shape, null)
             return
         }
+        val card = previous?.card ?: Card(view, cardShape(shape))
+        if (previous?.card != null && previous.shape != shape) card.reshape(cardShape(shape))
+        val color = MaterialColors.getColor(
+            view,
+            if (highlighted) com.google.android.material.R.attr.colorSecondaryContainer
+            else com.google.android.material.R.attr.colorSurfaceContainerHigh
+        )
+        if (card.background.fillColor?.defaultColor != color) {
+            card.background.fillColor = ColorStateList.valueOf(color)
+        }
+        if (view.background !== card.background) view.background = card.background
+        // PreferenceViewHolder resets the background on rebind. Keep the ripple attached
+        // through ACTION_UP so Android can stop its render-thread animation.
+        if (view.foreground !== card.ripple) view.foreground = card.ripple
+        view.clipToOutline = true
+        styled[view] = StyledRow(position, height, shape, card)
+    }
+
+    private fun cardShape(shape: PreferenceShapeResolver.Shape): ShapeAppearanceModel {
         val outer = dp(20).toFloat()
         val inner = dp(4).toFloat()
         val top = if (shape == PreferenceShapeResolver.Shape.SINGLE || shape == PreferenceShapeResolver.Shape.FIRST) outer else inner
         val bottom = if (shape == PreferenceShapeResolver.Shape.SINGLE || shape == PreferenceShapeResolver.Shape.LAST) outer else inner
-        val model = ShapeAppearanceModel.builder()
+        return ShapeAppearanceModel.builder()
             .setTopLeftCornerSize(top).setTopRightCornerSize(top)
             .setBottomLeftCornerSize(bottom).setBottomRightCornerSize(bottom).build()
-        val color = MaterialColors.getColor(view, if (highlighted) com.google.android.material.R.attr.colorSecondaryContainer else com.google.android.material.R.attr.colorSurfaceContainerHigh)
-        val background = MaterialShapeDrawable(model).apply { fillColor = ColorStateList.valueOf(color) }
-        val mask = MaterialShapeDrawable(model).apply { fillColor = ColorStateList.valueOf(android.graphics.Color.WHITE) }
-        view.background = RippleDrawable(
-            ColorStateList.valueOf(MaterialColors.getColor(view, android.R.attr.colorControlHighlight)), background, mask
-        )
-        view.clipToOutline = true
-        styled[view] = StyledRow(position, height, view.background)
     }
 
     fun highlight(key: String?) {
         if (key == highlightedKey) return
         highlightedKey = key
-        styled.clear()
+        invalidateStyles()
         list.invalidate()
     }
 
