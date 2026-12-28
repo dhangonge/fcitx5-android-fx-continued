@@ -5,6 +5,7 @@
 
 package org.fcitx.fcitx5.android.input
 
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -12,6 +13,12 @@ import android.view.inputmethod.EditorInfo
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.utils.isTypeNull
+
+// Software-generated text also arrives via onKeyDown. Treating it as a physical
+// keyboard hides the IME even in the next editor when following the input device.
+internal fun isHardwareTypingKey(deviceId: Int, flags: Int, unicodeChar: Int): Boolean =
+    unicodeChar != 0 && deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD &&
+        flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
 
 class InputDeviceManager(
     private val onChange: (Boolean) -> Unit,
@@ -168,27 +175,8 @@ class InputDeviceManager(
     /**
      * @return should force show input views on hardware key down
      */
-    fun evaluateOnKeyDown(e: KeyEvent): Boolean {
-        if (startedInputView) {
-            // filter out back/home/volume buttons and combination keys
-            if (e.unicodeChar != 0) {
-                // evaluate virtual keyboard visibility when pressing physical keyboard while InputView visible
-                evaluateOnKeyDownInner()
-            }
-            // no need to force show InputView since it's already visible
-            return false
-        } else {
-            // force show InputView when focusing on text input (likely inputType is not TYPE_NULL)
-            // and pressing any digit/letter/punctuation key on physical keyboard
-            val showInputView = !isNullInputType && e.unicodeChar != 0
-            if (showInputView) {
-                evaluateOnKeyDownInner()
-            }
-            return showInputView
-        }
-    }
-
-    private fun evaluateOnKeyDownInner() {
+    fun evaluateOnHardwareTyping(): Boolean {
+        if (!startedInputView && isNullInputType) return false
         val preferHorizontalCandidateBar =
             AppPrefs.getInstance().candidates.physicalKeyboardHorizontalCandidateBar.getValue()
         isVirtualKeyboard = when (candidatesViewMode) {
@@ -197,6 +185,7 @@ class InputDeviceManager(
             FloatingCandidatesMode.InputDevice -> false
             FloatingCandidatesMode.Disabled -> !preferHorizontalCandidateBar
         }
+        return !startedInputView
     }
 
     fun evaluateOnViewClicked(service: FcitxInputMethodService) {

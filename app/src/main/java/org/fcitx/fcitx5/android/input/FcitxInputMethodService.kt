@@ -1268,7 +1268,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private fun onHardwareTypingModeEnter(event: KeyEvent) {
         if (event.keyCode == KeyEvent.KEYCODE_CAPS_LOCK) return
-        if (event.unicodeChar == 0) return
         TextKeyboard.clearCapsStateOnAll()
         setVirtualShiftLockState(false)
         setVirtualCapsLockState(event.isCapsLockOn)
@@ -1421,13 +1420,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             simulatedCapsLockPressed = true
             simulatedCapsLockPressedFromMacro = false
         }
-        onHardwareTypingModeEnter(event)
-        // request to show floating CandidatesView when pressing physical keyboard
-        if (inputDeviceManager.evaluateOnKeyDown(event)) {
-            postFcitxJob {
-                focus(true)
+        if (isHardwareTypingKey(event.deviceId, event.flags, event.unicodeChar)) {
+            onHardwareTypingModeEnter(event)
+            if (inputDeviceManager.evaluateOnHardwareTyping()) {
+                postFcitxJob { focus(true) }
+                forceShowSelf()
             }
-            forceShowSelf()
         }
         return forwardKeyEvent(event) || super.onKeyDown(keyCode, event)
     }
