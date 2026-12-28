@@ -32,4 +32,22 @@ class KeyboardGeometryTest {
         assertEquals(1, KeyboardGeometry.marginDp(2, 0.2f))
         assertEquals(0, KeyboardGeometry.marginDp(0, 0.8f))
     }
+
+    @Test fun calibrationUsesTheFullDockedWidthAtTheThreshold() {
+        val density = 2.75f
+        assertEquals(392, KeyboardGeometry.widthDp(1080, density))
+        assertTrue(KeyboardGeometry.fitsSplit(1080, density, 0, false, 375))
+        assertTrue(KeyboardGeometry.fitsSplit(1080, density, 0, false, 392))
+        assertFalse(KeyboardGeometry.fitsSplit(1080, density, 0, false, 393))
+        assertEquals(98, KeyboardGeometry.maxSidePaddingDp(1080, density))
+    }
+
+    @Test fun widerLandscapeMarginsDoNotTriggerAnEndlessResize() {
+        val width = 1080
+        val density = 2.75f
+        assertTrue(KeyboardGeometry.fitsSplit(width, density, 0, false, 375))
+        assertFalse(KeyboardGeometry.fitsSplit(width, density, 10, false, 375))
+        assertTrue(KeyboardGeometry.fitsSplit(width, density, 10, true, 375))
+        assertFalse(KeyboardGeometry.fitsSplit(900, density, 0, false, 375))
+    }
 }

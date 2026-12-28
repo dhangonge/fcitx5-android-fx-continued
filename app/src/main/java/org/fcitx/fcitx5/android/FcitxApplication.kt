@@ -30,7 +30,6 @@ import org.fcitx.fcitx5.android.data.initializeAfterRestoreRecovery
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SmartDefaultInitializer
-import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.voice.VoiceAsrProviders
@@ -134,7 +133,6 @@ class FcitxApplication : Application() {
         Timber.d("isDirectBootMode=$isDirectBootMode")
 
         AppPrefs.init(sharedPrefs)
-        SplitKeyboardStateManager.init(this)
         // Smart settings initialization (on first install)
         SmartDefaultInitializer.initialize(this, AppPrefs.getInstance())
         // record last pid for crash logs

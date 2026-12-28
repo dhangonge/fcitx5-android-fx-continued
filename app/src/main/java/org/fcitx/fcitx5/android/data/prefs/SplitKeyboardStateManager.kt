@@ -1,236 +1,44 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2021-2025 Fcitx5 for Android Contributors
+ * SPDX-FileCopyrightText: Copyright 2021-2026 Fcitx5 for Android Contributors
  */
 package org.fcitx.fcitx5.android.data.prefs
 
 import android.content.Context
 import android.content.res.Configuration
-import android.util.Log
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardGeometry
-import org.fcitx.fcitx5.android.utils.DeviceInfoCollector
-import org.fcitx.fcitx5.android.utils.DeviceType
 
-/**
- * Split keyboard state manager.
- *
- * Centralizes split keyboard state management to avoid duplicated logic and ensure consistency.
- */
-class SplitKeyboardStateManager private constructor(private val context: Context) {
+internal data class SplitCalibration(val thresholdDp: Int, val gapPercent: Int)
 
-    private val prefs = AppPrefs.getInstance()
-    private val keyboardPrefs = prefs.keyboard
+/** Use the window's density and keep uncommitted slider changes local to its preview. */
+internal class SplitKeyboardStateManager(private val context: Context) {
+    private val prefs = AppPrefs.getInstance().keyboard
+    private val metrics get() = context.resources.displayMetrics
 
-    private var cachedDeviceInfo: DeviceInfoCollector.DeviceInfo? = null
-    private var lastOrientation: Int = Configuration.ORIENTATION_UNDEFINED
-    private var lastSmallestWidthDp: Int = 0
+    var preview: SplitCalibration? = null
+    val thresholdDp get() = preview?.thresholdDp ?: prefs.splitKeyboardThreshold.getValue()
+    val gapPercent get() = (preview?.gapPercent ?: prefs.splitKeyboardGapPercent.getValue()).coerceIn(5, 60)
 
-    /**
-     * Listener for split keyboard state changes.
-     */
-    fun interface OnSplitStateChangeListener {
-        fun onSplitStateChanged(shouldSplit: Boolean)
+    fun keyboardWidthDp(measuredWidthPx: Int): Int {
+        if (measuredWidthPx > 0) return KeyboardGeometry.widthDp(measuredWidthPx, metrics.density)
+        val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return KeyboardGeometry.widthDp(metrics.widthPixels, metrics.density, sidePaddingDp(metrics.widthPixels, landscape))
     }
 
-    private val listeners = mutableListOf<OnSplitStateChangeListener>()
+    fun shouldUseSplitKeyboard(measuredWidthPx: Int) =
+        prefs.splitKeyboardEnabled.getValue() && keyboardWidthDp(measuredWidthPx) >= thresholdDp
 
-    /**
-     * Register a listener for split keyboard state changes.
-     */
-    fun registerListener(listener: OnSplitStateChangeListener) {
-        listeners.add(listener)
+    fun sidePaddingDp(widthPx: Int, landscape: Boolean): Int {
+        val padding = if (landscape) prefs.keyboardSidePaddingLandscape else prefs.keyboardSidePadding
+        return padding.getValue().coerceIn(0, KeyboardGeometry.maxSidePaddingDp(widthPx, metrics.density))
     }
 
-    /**
-     * Unregister a listener for split keyboard state changes.
-     */
-    fun unregisterListener(listener: OnSplitStateChangeListener) {
-        listeners.remove(listener)
-    }
-
-    /**
-     * Get current device info (cached).
-     * 
-     * Cache is refreshed when:
-     * 1. Cache is null (first access)
-     * 2. Screen orientation changed (portrait ↔ landscape)
-     * 3. Smallest width changed (foldable inner/outer screen switch)
-     */
-    fun getDeviceInfo(refresh: Boolean = false): DeviceInfoCollector.DeviceInfo {
-        if (refresh || shouldRefreshCache()) {
-            cachedDeviceInfo = DeviceInfoCollector.collect(context)
-            lastOrientation = context.resources.configuration.orientation
-            lastSmallestWidthDp = context.resources.configuration.smallestScreenWidthDp
-            Log.d(TAG, "Device info refreshed: orientation=$lastOrientation, smallestWidth=$lastSmallestWidthDp")
-        }
-        return cachedDeviceInfo!!
-    }
-
-    /**
-     * Check if cache should be refreshed.
-     * 
-     * Cache refresh is triggered when:
-     * 1. Orientation changed (portrait ↔ landscape)
-     * 2. Smallest width changed (foldable inner/outer screen switch)
-     */
-    private fun shouldRefreshCache(): Boolean {
-        val currentOrientation = context.resources.configuration.orientation
-        val currentSmallestWidth = context.resources.configuration.smallestScreenWidthDp
-        
-        val orientationChanged = currentOrientation != lastOrientation
-        val screenConfigChanged = currentSmallestWidth != lastSmallestWidthDp
-        
-        if (orientationChanged) {
-            Log.d(TAG, "Orientation changed: $lastOrientation → $currentOrientation")
-        }
-        if (screenConfigChanged) {
-            Log.d(TAG, "Smallest width changed: $lastSmallestWidthDp → $currentSmallestWidth")
-        }
-        
-        return orientationChanged || screenConfigChanged
-    }
-
-    /**
-     * Manually refresh device info cache.
-     * 
-     * Call this when you detect a foldable screen state change (inner/outer screen switch).
-     */
-    fun refreshDeviceInfo() {
-        Log.d(TAG, "Manual device info refresh requested")
-        getDeviceInfo(refresh = true)
-    }
-
-    /**
-     * Calculate current keyboard width (dp) based on actual screen width.
-     *
-     * This handles edge cases like:
-     * - Portrait-forced app on landscape device (narrow strip)
-     * - Multi-window / split-screen mode
-     */
-    fun calculateKeyboardWidthDp(): Int {
-        val metrics = context.resources.displayMetrics
-        val sidePadding = if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            keyboardPrefs.keyboardSidePaddingLandscape.getValue()
-        } else {
-            keyboardPrefs.keyboardSidePadding.getValue()
-        }
-        return KeyboardGeometry.widthDp(metrics.widthPixels, metrics.density, sidePadding)
-    }
-
-    fun shouldUseSplitKeyboard(viewWidthPx: Int = 0): Boolean {
-        if (!keyboardPrefs.splitKeyboardEnabled.getValue()) return false
-        val widthDp = if (viewWidthPx > 0) {
-            KeyboardGeometry.widthDp(viewWidthPx, context.resources.displayMetrics.density)
-        } else calculateKeyboardWidthDp()
-        return widthDp >= getSplitKeyboardThreshold()
-    }
-
-    /**
-     * Get split keyboard threshold.
-     */
-    fun getSplitKeyboardThreshold(): Int {
-        return keyboardPrefs.splitKeyboardThreshold.getValue()
-    }
-
-    /**
-     * Set split keyboard threshold.
-     */
-    fun setSplitKeyboardThreshold(threshold: Int) {
-        keyboardPrefs.splitKeyboardThreshold.setValue(threshold)
-    }
-
-    /**
-     * Get split keyboard gap percentage.
-     */
-    fun getSplitGapPercent(): Float {
-        return (keyboardPrefs.splitKeyboardGapPercent.getValue().coerceIn(GAP_MIN, GAP_MAX) / 100f)
-    }
-
-    /**
-     * Set split keyboard gap percentage.
-     */
-    fun setSplitGapPercent(gap: Int) {
-        keyboardPrefs.splitKeyboardGapPercent.setValue(gap.coerceIn(GAP_MIN, GAP_MAX))
-    }
-
-    /**
-     * Get recommended threshold based on device type.
-     */
-    fun getRecommendedThreshold(): Pair<Int, String> {
-        val deviceType = getDeviceInfo().deviceType
-        return when (deviceType) {
-            DeviceType.TABLET -> 420 to "split_keyboard_recommend_reason_tablet"
-            DeviceType.FOLDABLE -> {
-                val info = getDeviceInfo()
-                if (info.hasMultipleScreens) {
-                    val minSmallestWidth = info.screenConfigs.minOfOrNull { it.smallestWidthDp } ?: 440
-                    440 to "split_keyboard_recommend_reason_foldable_multi"
-                } else {
-                    440 to "split_keyboard_recommend_reason_foldable"
-                }
-            }
-            DeviceType.LARGE_PHONE -> 520 to "split_keyboard_recommend_reason_large_phone"
-            DeviceType.SMALL_PHONE -> 500 to "split_keyboard_recommend_reason_small_phone"
-            DeviceType.PHONE -> 470 to "split_keyboard_recommend_reason_phone"
-        }
-    }
-
-    /**
-     * Get recommended gap based on device type.
-     */
-    fun getRecommendedGap(): Int {
-        return when (getDeviceInfo().deviceType) {
-            DeviceType.TABLET -> 25
-            DeviceType.FOLDABLE -> 20
-            else -> 18
-        }
-    }
-
-    /**
-     * Notify all listeners of state change.
-     */
-    internal fun notifyListeners(shouldSplit: Boolean) {
-        listeners.forEach { it.onSplitStateChanged(shouldSplit) }
-    }
-
-    /**
-     * Companion object for singleton access.
-     */
-    companion object {
-        private const val TAG = "SplitKeyboardState"
-        private const val DEFAULT_THRESHOLD = 470
-        private const val DEFAULT_GAP = 20
-        private const val GAP_MIN = 5
-        private const val GAP_MAX = 60
-
-        @Volatile
-        private var instance: SplitKeyboardStateManager? = null
-
-        /**
-         * Initialize the manager (must be called before use).
-         */
-        fun init(context: Context) {
-            if (instance == null) {
-                synchronized(SplitKeyboardStateManager::class) {
-                    if (instance == null) {
-                        instance = SplitKeyboardStateManager(context.applicationContext)
-                    }
-                }
-            }
-        }
-
-        /**
-         * Get the singleton instance.
-         */
-        fun getInstance(): SplitKeyboardStateManager {
-            return instance ?: throw IllegalStateException(
-                "SplitKeyboardStateManager not initialized. Call init() first."
-            )
-        }
-
-        /**
-         * Check if manager is initialized.
-         */
-        fun isInitialized(): Boolean = instance != null
+    fun useLandscapeLayout(containerWidthPx: Int, floating: Boolean = false, oneHand: Boolean = false): Boolean {
+        if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return true
+        if (!prefs.splitKeyboardUseLandscapeLayout.getValue() || !prefs.splitKeyboardEnabled.getValue()) return false
+        val width = containerWidthPx.takeIf { it > 0 } ?: metrics.widthPixels
+        // One-handed mode already reserves the entire unused edge outside the keyboard.
+        val padding = if (oneHand) 0 else maxOf(sidePaddingDp(width, false), sidePaddingDp(width, true))
+        return KeyboardGeometry.fitsSplit(width, metrics.density, padding, floating, thresholdDp)
     }
 }

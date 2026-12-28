@@ -65,6 +65,7 @@ import org.fcitx.fcitx5.android.input.keyboard.BaseKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.DisplayMetrics
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.RealSize
+import org.fcitx.fcitx5.android.input.keyboard.KeyboardGeometry
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
@@ -941,9 +942,7 @@ class InputView(
             .takeIf { it > 0 }
             ?: width.takeIf { it > 0 }
             ?: resources.displayMetrics.widthPixels
-        val minKeyboardContentWidthPx = containerWidthPx / 2
-        val maxPaddingPx = ((containerWidthPx - minKeyboardContentWidthPx) / 2).coerceAtLeast(0)
-        return (maxPaddingPx / resources.displayMetrics.density).toInt()
+        return KeyboardGeometry.maxSidePaddingDp(containerWidthPx, resources.displayMetrics.density)
     }
 
     private fun clampKeyboardSidePaddingToSafeRange() {
@@ -1337,58 +1336,18 @@ class InputView(
         }
     }
 
-    // Whether layout-related preferences should be treated as landscape.
-    // Enabled when device is landscape OR when "use landscape layout when split" is enabled and split keyboard is active.
-    // Prefer using the actual keyboard view width when available to decide if split is active.
-    private var layoutLandscapeReevaluationPosted = false
+    private val splitState = SplitKeyboardStateManager(context)
 
     private val isLayoutLandscape: Boolean
         get() {
             if (isLandscapeOrientation) return true
-
             if (!splitKeyboardUseLandscapeLayout.getValue()) return false
-
-            // If split keyboard switch is off, don't treat as split
-            if (!keyboardPrefs.splitKeyboardEnabled.getValue()) return false
-
-            // Require manager initialized
-            if (!SplitKeyboardStateManager.isInitialized()) return false
-            val manager = SplitKeyboardStateManager.getInstance()
-
-            // Try to use actual keyboardView width when available
-            val realWidthPx = windowManager.view.width.takeIf { it > 0 }
-                ?: keyboardView.width.takeIf { it > 0 }
-                ?: -1
-
-            val shouldSplit = if (realWidthPx > 0) {
-                // Use the width-based API for an accurate decision
-                manager.shouldUseSplitKeyboard(realWidthPx)
-            } else {
-                // Fallback to manager heuristic (based on display metrics)
-                manager.shouldUseSplitKeyboard()
+            val containerWidth = when {
+                isDockedOneHandMode -> resolveOneHandWidth().coerceAtMost(oneHandContainerWidth)
+                isEffectiveFloating -> resolveFloatingWidth()
+                else -> width.takeIf { it > 0 } ?: keyboardView.width
             }
-
-            // This property is read several times while InputView is being constructed. Posting
-            // from every read used to queue a full refresh of every keyboard for each access,
-            // causing a large burst of main-thread work after the first layout. Coalesce the
-            // width-dependent recheck and only resize when the fallback decision was wrong.
-            if (realWidthPx <= 0 && !layoutLandscapeReevaluationPosted) {
-                layoutLandscapeReevaluationPosted = true
-                val fallbackShouldSplit = shouldSplit
-                keyboardView.post {
-                    layoutLandscapeReevaluationPosted = false
-                    val measuredWidth = windowManager.view.width.takeIf { it > 0 }
-                        ?: keyboardView.width.takeIf { it > 0 }
-                    if (measuredWidth != null &&
-                        manager.shouldUseSplitKeyboard(measuredWidth) != fallbackShouldSplit
-                    ) {
-                        updateKeyboardSize()
-                        requestLayout()
-                    }
-                }
-            }
-
-            return shouldSplit
+            return splitState.useLandscapeLayout(containerWidth, isEffectiveFloating, isDockedOneHandMode)
         }
 
     private val isDockedOneHandMode: Boolean
@@ -2599,21 +2558,16 @@ class InputView(
 
         keyboardView.clipToOutline = true
         keyboardView.outlineProvider = keyboardOutlineProvider
-        keyboardView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+        keyboardView.addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
             view.invalidateOutline()
+            if (right - left != oldRight - oldLeft && !isLandscapeOrientation &&
+                splitKeyboardUseLandscapeLayout.getValue() && !isDockedOneHandMode && !isEffectiveFloating
+            ) {
+                scheduleSplitRefresh()
+            }
             keyboardBackground.refreshMask()
         }
-        windowManager.view.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            val newWidth = right - left
-            val oldWidth = oldRight - oldLeft
-            if (oldWidth > 0 && newWidth > 0 && newWidth != oldWidth &&
-                !isLandscapeOrientation && splitKeyboardUseLandscapeLayout.getValue()
-            ) {
-                val manager = SplitKeyboardStateManager.getInstance()
-                if (manager.shouldUseSplitKeyboard(oldWidth) != manager.shouldUseSplitKeyboard(newWidth)) {
-                    scheduleSplitRefresh()
-                }
-            }
+        windowManager.view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             keyboardBackground.refreshMask()
         }
 

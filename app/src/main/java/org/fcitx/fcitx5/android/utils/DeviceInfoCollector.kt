@@ -191,40 +191,4 @@ object DeviceInfoCollector {
         // Simplified calculation; actual keyboard width may be slightly smaller due to padding
         return (screenWidthPx / displayMetrics.density).toInt()
     }
-
-    /**
-     * Calculate keyboard width (dp) with side padding consideration.
-     *
-     * @param context Android context
-     * @param sidePaddingDp Side padding in dp (use 0 for no side padding)
-     * @return Keyboard width in dp
-     */
-    fun calculateKeyboardWidthDp(context: Context, sidePaddingDp: Int): Int {
-        val displayMetrics = context.resources.displayMetrics
-        val screenWidthPx = displayMetrics.widthPixels
-        val sidePaddingPx = (sidePaddingDp * displayMetrics.density).toInt()
-        val keyboardWidthPx = (screenWidthPx - sidePaddingPx * 2).coerceAtLeast(0)
-        return (keyboardWidthPx / displayMetrics.density).toInt()
-    }
-
-    /**
-     * Calculate keyboard width (dp) with orientation-aware side padding.
-     *
-     * @param context Android context
-     * @param sidePaddingDpPortrait Side padding in dp for portrait orientation
-     * @param sidePaddingDpLandscape Side padding in dp for landscape orientation
-     * @return Keyboard width in dp
-     */
-    fun calculateKeyboardWidthDp(
-        context: Context,
-        sidePaddingDpPortrait: Int,
-        sidePaddingDpLandscape: Int
-    ): Int {
-        val orientation = context.resources.configuration.orientation
-        val sidePaddingDp = when (orientation) {
-            Configuration.ORIENTATION_LANDSCAPE -> sidePaddingDpLandscape
-            else -> sidePaddingDpPortrait
-        }
-        return calculateKeyboardWidthDp(context, sidePaddingDp)
-    }
 }

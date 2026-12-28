@@ -26,10 +26,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.CallSuper
-import androidx.annotation.Keep
 import androidx.annotation.DrawableRes
 import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.constraintlayout.widget.Guideline
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.allViews
 import androidx.core.view.children
@@ -49,6 +47,7 @@ import org.fcitx.fcitx5.android.core.ScancodeMapping
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
+import org.fcitx.fcitx5.android.data.prefs.SplitCalibration
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -60,7 +59,6 @@ import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.OnGestureListen
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.SwipeAxis
 import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
-import org.fcitx.fcitx5.android.utils.DeviceInfoCollector
 import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
 
 // Import Macro types
@@ -110,7 +108,7 @@ abstract class BaseKeyboard(
     var auxBarListener: ((List<AuxBarAction>, List<AuxBarAction>) -> Unit)? = null
 
     private val prefs = AppPrefs.getInstance()
-    private val splitKeyboardManager = SplitKeyboardStateManager.getInstance()
+    private val splitKeyboardManager = SplitKeyboardStateManager(context)
     private val cachedMacroScancodes = SparseIntArray(64)
     private val shiftKeyCode = KeyEvent.KEYCODE_SHIFT_LEFT
     private val shiftScanCode by lazy { mapFcitxToScanCode("Shift_L", shiftKeyCode) }
@@ -195,25 +193,13 @@ abstract class BaseKeyboard(
         const val MAX_CACHED_ROWS = 12
     }
 
-    private var lastSplitLandscapeState = false
+    private var lastSplitState = false
     private var lastSplitGap = 0f
 
     private class TouchTarget(val view: KeyView)
 
     /** Active pointer targets for the custom touch dispatch workaround. */
     private val touchTargets = hashMapOf<Int, TouchTarget>()
-
-    @Keep
-    private val splitStateChangeListener = SplitKeyboardStateManager.OnSplitStateChangeListener { shouldSplit ->
-        // Only reload if split state actually changed
-        if (shouldSplit != lastSplitLandscapeState) {
-            lastSplitLandscapeState = shouldSplit
-            reloadLayout()
-            reapplyTextScale()
-            requestLayout()
-            updateBounds()
-        }
-    }
 
     /**
      * Find a key view by its type tag. Returns the first matching view or null if not found.
@@ -233,13 +219,11 @@ abstract class BaseKeyboard(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         spaceSwipeMoveCursor.registerOnChangeListener(spaceSwipeChangeListener)
-        splitKeyboardManager.registerListener(splitStateChangeListener)
         spaceKeys.forEach { it.swipeEnabled = spaceSwipeMoveCursor.getValue() }
     }
 
     override fun onDetachedFromWindow() {
         spaceSwipeMoveCursor.unregisterOnChangeListener(spaceSwipeChangeListener)
-        splitKeyboardManager.unregisterListener(splitStateChangeListener)
         super.onDetachedFromWindow()
     }
 
@@ -269,7 +253,6 @@ abstract class BaseKeyboard(
             append("|vMargins:").append(prefs.keyVerticalMargin.getValue())
                 .append(",").append(prefs.keyVerticalMarginLandscape.getValue())
             append("|expandKeys:").append(AppPrefs.getInstance().keyboard.expandKeypressArea.getValue())
-            append("|splitGap:").append(splitKeyboardManager.getSplitGapPercent())
             append("|fontRefresh:").append(FontProviders.needsRefresh())
             // Rows are baked with the typefaces served at build time. Bump the signature
             // whenever the served font data changes so rows built while a font reload was
@@ -356,8 +339,8 @@ abstract class BaseKeyboard(
         composeAwareKeys.clear()
 
         val splitKeyboard = splitKeyboardManager.shouldUseSplitKeyboard(width)
-        lastSplitLandscapeState = splitKeyboard
-        lastSplitGap = splitGapPercent()
+        lastSplitState = splitKeyboard
+        lastSplitGap = splitKeyboardManager.gapPercent / 100f
         val sourceRows = keyLayout
         val originalHeights = resolveRowHeightPercents(sourceRows)
         val existingNumberRow = NumberRowKeys.alreadyPresent(sourceRows)
@@ -374,15 +357,17 @@ abstract class BaseKeyboard(
         keyRows = if (cachedRows != null && cachedRows.defs === sourceRows &&
             registerReusableRowState(rows, cachedRows.containers)
         ) {
+            if (splitKeyboard) cachedRows.containers.forEach { (it as SplitKeyboardRow).updateGap(lastSplitGap) }
             cachedRows.containers
         } else {
             val built = rows.map { row ->
                 val keyViews = row.map(::createKeyView).apply {
                     // Batch apply fontset mappings for all key labels.
                     forEach(::applyConfiguredFonts)
+                    forEach(::bindWaterRipple)
                 }
                 if (splitKeyboard) {
-                    buildSplitRow(row, keyViews)
+                    SplitKeyboardRow(context, row, keyViews, lastSplitGap)
                 } else {
                     buildRegularRow(row, keyViews)
                 }
@@ -663,297 +648,17 @@ abstract class BaseKeyboard(
 
     open fun preferredKeyboardHeightPercentOverride(): Int? = null
 
-    private fun splitGapPercent(): Float {
-        return splitKeyboardManager.getSplitGapPercent()
-    }
-
-    private fun resolveRowWidths(row: List<KeyDef>): List<Float> {
-        if (row.isEmpty()) return emptyList()
-        val fixedSum = row.sumOf { def ->
-            val width = def.appearance.percentWidth
-            if (width > 0f) width.toDouble() else 0.0
-        }.toFloat()
-        val flexCount = row.count { it.appearance.percentWidth <= 0f }
-        val remaining = (1f - fixedSum).coerceAtLeast(0f)
-        val flexWidth = if (flexCount > 0) remaining / flexCount else 0f
-        val widths = row.map { def ->
-            val width = def.appearance.percentWidth
-            if (width > 0f) width else flexWidth
-        }
-        val sum = widths.sum()
-        return if (sum > 0f) {
-            widths.map { it / sum }
-        } else {
-            val equal = 1f / widths.size
-            widths.map { equal }
-        }
-    }
-
-    private fun chooseSplitIndex(row: List<KeyDef>, normalizedWidths: List<Float>): Int {
-        if (row.size <= 1) return 0
-        val candidates = (0 until row.lastIndex)
-        var prefix = 0f
-        var bestIndex = 0
-        var bestDistance = Float.MAX_VALUE
-        candidates.forEach { i ->
-            prefix += normalizedWidths[i]
-            val distance = kotlin.math.abs(prefix - 0.5f)
-            if (distance < bestDistance) {
-                bestDistance = distance
-                bestIndex = i
-            }
-        }
-
-        val spaceIndices = row.mapIndexedNotNull { index, def ->
-            if (def is SpaceKey || def is MiniSpaceKey) index else null
-        }.filter { it in 1 until row.lastIndex }
-        if (spaceIndices.isNotEmpty()) {
-            var running = 0f
-            val prefixByBoundary = HashMap<Int, Float>(row.size)
-            for (i in 0 until row.lastIndex) {
-                running += normalizedWidths[i]
-                prefixByBoundary[i] = running
-            }
-            spaceIndices.forEach { spaceIndex ->
-                val aroundSpaceCandidates = listOf(spaceIndex - 1, spaceIndex)
-                    .filter { it in 0 until row.lastIndex }
-                aroundSpaceCandidates.forEach { index ->
-                    val p = prefixByBoundary[index] ?: return@forEach
-                    val d = kotlin.math.abs(p - 0.5f)
-                    if (d <= bestDistance + 0.06f) {
-                        bestDistance = d
-                        bestIndex = index
-                    }
-                }
-            }
-        }
-        return bestIndex
-    }
-
-    private fun buildSplitRow(row: List<KeyDef>, keyViews: List<KeyView>): ConstraintLayout = constraintLayout {
-        clipChildren = false
-        clipToPadding = false
-        keyViews.forEach { keyView ->
-            keyView.onWaterRippleRequest = { view, _, _ ->
-                val cx = (view.parent as? View)?.x.orZero() + view.x + view.width * 0.5f
-                val cy = (view.parent as? View)?.y.orZero() + view.y + view.height * 0.5f
-                val radius = waterRippleRadiusPx(view)
-                keyboardWaterRippleView?.startRipple(cx, cy, waterRippleColor(), radius)
-            }
-        }
-        if (row.isEmpty()) return@constraintLayout
-        val gap = splitGapPercent()
-        val normalizedWidths = resolveRowWidths(row)
-
-        val flexCount = row.count { it.appearance.percentWidth <= 0f }
-        val bridgeIndex = row.indexOfFirst { it is SpaceKey || it is MiniSpaceKey }
-            .takeIf { it in 1 until row.lastIndex && flexCount <= 1 }
-        if (bridgeIndex != null) {
-            val minSideReach = 0.06f
-            val bridgeMinWidth = (gap + minSideReach * 2f).coerceAtMost(0.75f)
-            val bridgeMaxWidth = 0.75f
-            val splitScale = (1f - gap).coerceIn(0.40f, 0.95f)
-
-            val leftIndices = 0 until bridgeIndex
-            val rightIndices = (bridgeIndex + 1)..keyViews.lastIndex
-
-            val nonBridgeIndices = row.indices.filter { it != bridgeIndex }
-            val preferredNormalWidths = nonBridgeIndices.mapNotNull { index ->
-                val width = row[index].appearance.percentWidth
-                if (width > 0f && row[index] !is SpaceKey && row[index] !is MiniSpaceKey) width else null
-            }
-            val fallbackWidths = nonBridgeIndices.mapNotNull { index ->
-                val width = row[index].appearance.percentWidth
-                if (width > 0f) width else null
-            }
-            val referenceNormalWidth = when {
-                preferredNormalWidths.isNotEmpty() -> preferredNormalWidths.sum() / preferredNormalWidths.size
-                fallbackWidths.isNotEmpty() -> fallbackWidths.sum() / fallbackWidths.size
-                else -> 1f / row.size.coerceAtLeast(1)
-            }
-
-            val desiredNonBridgeWidths = mutableMapOf<Int, Float>()
-            nonBridgeIndices.forEach { index ->
-                val width = row[index].appearance.percentWidth
-                val baseWidth = if (width > 0f) width else referenceNormalWidth
-                desiredNonBridgeWidths[index] = baseWidth * splitScale
-            }
-
-            val assignedNonBridgeWidths = desiredNonBridgeWidths.toMutableMap()
-            fun sumAssigned(): Float = assignedNonBridgeWidths.values.sum().coerceIn(0f, 1f)
-
-            val flexIndices = nonBridgeIndices.filter { row[it].appearance.percentWidth <= 0f }
-            val fixedIndices = nonBridgeIndices.filter { row[it].appearance.percentWidth > 0f }
-
-            var overflowForMinBridge = (sumAssigned() + bridgeMinWidth - 1f).coerceAtLeast(0f)
-            if (overflowForMinBridge > 0f && flexIndices.isNotEmpty()) {
-                val flexSum = flexIndices.sumOf { (assignedNonBridgeWidths[it] ?: 0f).toDouble() }.toFloat()
-                if (flexSum > 0f) {
-                    val reduce = overflowForMinBridge.coerceAtMost(flexSum)
-                    flexIndices.forEach { index ->
-                        val current = assignedNonBridgeWidths[index] ?: 0f
-                        assignedNonBridgeWidths[index] = current - reduce * (current / flexSum)
-                    }
-                    overflowForMinBridge = (sumAssigned() + bridgeMinWidth - 1f).coerceAtLeast(0f)
-                }
-            }
-            if (overflowForMinBridge > 0f && fixedIndices.isNotEmpty()) {
-                val fixedSum = fixedIndices.sumOf { (assignedNonBridgeWidths[it] ?: 0f).toDouble() }.toFloat()
-                if (fixedSum > 0f) {
-                    fixedIndices.forEach { index ->
-                        val current = assignedNonBridgeWidths[index] ?: 0f
-                        assignedNonBridgeWidths[index] = current - overflowForMinBridge * (current / fixedSum)
-                    }
-                }
-            }
-
-            var bridgeWidth = (1f - sumAssigned()).coerceAtLeast(bridgeMinWidth)
-            if (bridgeWidth > bridgeMaxWidth) {
-                val extra = bridgeWidth - bridgeMaxWidth
-                val growTargets = if (flexIndices.isNotEmpty()) flexIndices else fixedIndices
-                val targetSum = growTargets.sumOf { (assignedNonBridgeWidths[it] ?: 0f).toDouble() }.toFloat()
-                if (targetSum > 0f) {
-                    growTargets.forEach { index ->
-                        val current = assignedNonBridgeWidths[index] ?: 0f
-                        assignedNonBridgeWidths[index] = current + extra * (current / targetSum)
-                    }
-                }
-                bridgeWidth = bridgeMaxWidth
-            }
-
-            keyViews.forEachIndexed { index, view ->
-                add(view, lParams {
-                    centerVertically()
-                    matchConstraintPercentWidth = if (index == bridgeIndex) {
-                        bridgeWidth
-                    } else {
-                        assignedNonBridgeWidths[index] ?: 0f
-                    }
-                    if (index == 0) {
-                        leftOfParent()
-                    } else {
-                        leftToRightOf(keyViews[index - 1])
-                    }
-                    if (index == keyViews.lastIndex) {
-                        rightOfParent()
-                    } else {
-                        rightToLeftOf(keyViews[index + 1])
-                    }
-                })
-            }
-            return@constraintLayout
-        }
-
-        val splitIndex = chooseSplitIndex(row, normalizedWidths)
-        val sideCapacity = ((1f - gap) / 2f).coerceAtLeast(0.05f)
-
-        val leftIndices = 0..splitIndex
-        val rightIndices = (splitIndex + 1)..keyViews.lastIndex
-
-        fun adjustedSideWidths(indices: IntRange): Map<Int, Float> {
-            if (indices.isEmpty()) return emptyMap()
-            val base = indices.associateWith { normalizedWidths[it] }
-            val flexible = indices.filter { row[it].appearance.percentWidth <= 0f }
-            val fixed = indices.filter { row[it].appearance.percentWidth > 0f }
-
-            val fixedSum = fixed.sumOf { (base[it] ?: 0f).toDouble() }.toFloat()
-            val flexSum = flexible.sumOf { (base[it] ?: 0f).toDouble() }.toFloat()
-            val total = (fixedSum + flexSum).coerceAtLeast(0.0001f)
-
-            // Side without flexible keys: just scale proportionally to side capacity.
-            if (flexible.isEmpty()) {
-                val ratio = sideCapacity / total
-                return base.mapValues { (_, w) -> w * ratio }
-            }
-
-            // Keep at least part of side capacity for flexible keys (e.g. Space)
-            // to avoid "space key too tiny" when gap is large.
-            val minFlexShare = (0.30f + (gap - 0.20f) * 0.80f).coerceIn(0.30f, 0.55f)
-            val targetFlex = maxOf(
-                sideCapacity * minFlexShare,
-                (sideCapacity - fixedSum).coerceAtLeast(0f)
-            ).coerceAtMost(sideCapacity)
-            val targetFixed = (sideCapacity - targetFlex).coerceAtLeast(0f)
-
-            val fixedScale = if (fixedSum > 0f) targetFixed / fixedSum else 0f
-            val result = mutableMapOf<Int, Float>()
-            fixed.forEach { idx ->
-                result[idx] = (base[idx] ?: 0f) * fixedScale
-            }
-            val flexScale = if (flexSum > 0f) targetFlex / flexSum else 0f
-            flexible.forEach { idx ->
-                result[idx] = (base[idx] ?: 0f) * flexScale
-            }
-            return result
-        }
-
-        val leftAdjusted = adjustedSideWidths(leftIndices)
-        val rightAdjusted = adjustedSideWidths(rightIndices)
-
-        val leftGuide = Guideline(context).apply {
-            id = View.generateViewId()
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                orientation = LayoutParams.VERTICAL
-                guidePercent = (0.5f - gap / 2f).coerceIn(0.2f, 0.8f)
-            }
-        }
-        val rightGuide = Guideline(context).apply {
-            id = View.generateViewId()
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                orientation = LayoutParams.VERTICAL
-                guidePercent = (0.5f + gap / 2f).coerceIn(0.2f, 0.8f)
-            }
-        }
-        addView(leftGuide)
-        addView(rightGuide)
-
-        keyViews.forEachIndexed { index, view ->
-            add(view, lParams {
-                centerVertically()
-                val isLeftGroup = index <= splitIndex
-                matchConstraintPercentWidth = if (isLeftGroup) {
-                    leftAdjusted[index] ?: 0f
-                } else {
-                    rightAdjusted[index] ?: 0f
-                }
-                if (isLeftGroup) {
-                    if (index == 0) {
-                        leftOfParent()
-                    } else {
-                        leftToRightOf(keyViews[index - 1])
-                    }
-                    if (index == splitIndex) {
-                        rightToLeft = leftGuide.id
-                    } else {
-                        rightToLeftOf(keyViews[index + 1])
-                    }
-                } else {
-                    if (index == splitIndex + 1) {
-                        leftToRight = rightGuide.id
-                    } else {
-                        leftToRightOf(keyViews[index - 1])
-                    }
-                    if (index == keyViews.lastIndex) {
-                        rightOfParent()
-                    } else {
-                        rightToLeftOf(keyViews[index + 1])
-                    }
-                }
-            })
+    private fun bindWaterRipple(keyView: KeyView) {
+        keyView.onWaterRippleRequest = { view, _, _ ->
+            val cx = (view.parent as? View)?.x.orZero() + view.x + view.width * 0.5f
+            val cy = (view.parent as? View)?.y.orZero() + view.y + view.height * 0.5f
+            keyboardWaterRippleView?.startRipple(cx, cy, waterRippleColor(), waterRippleRadiusPx(view))
         }
     }
 
     private fun buildRegularRow(row: List<KeyDef>, keyViews: List<KeyView>): ConstraintLayout = constraintLayout Row@{
         clipChildren = false
         clipToPadding = false
-        keyViews.forEach { keyView ->
-            keyView.onWaterRippleRequest = { view, _, _ ->
-                val cx = (view.parent as? View)?.x.orZero() + view.x + view.width * 0.5f
-                val cy = (view.parent as? View)?.y.orZero() + view.y + view.height * 0.5f
-                val radius = waterRippleRadiusPx(view)
-                keyboardWaterRippleView?.startRipple(cx, cy, waterRippleColor(), radius)
-            }
-        }
         var totalWidth = 0f
         keyViews.forEachIndexed { index, view ->
             add(view, lParams {
@@ -1090,9 +795,17 @@ abstract class BaseKeyboard(
         return KeyboardGeometry.marginDp(margin.getValue(), scale)
     }
 
-    internal fun refreshSplitLayoutIfNeeded() {
+    internal fun refreshSplitLayoutIfNeeded(preview: SplitCalibration? = null) {
+        splitKeyboardManager.preview = preview
         val split = splitKeyboardManager.shouldUseSplitKeyboard(width)
-        if (split != lastSplitLandscapeState || split && lastSplitGap != splitGapPercent()) refreshStyle()
+        if (split != lastSplitState) {
+            refreshStyle()
+        } else if (split) {
+            val gap = splitKeyboardManager.gapPercent / 100f
+            if (gap == lastSplitGap) return
+            lastSplitGap = gap
+            keyRows.forEach { (it as SplitKeyboardRow).updateGap(gap) }
+        }
     }
 
     fun setHorizontalGapScale(scale: Float) {
@@ -1916,7 +1629,7 @@ abstract class BaseKeyboard(
         // Re-evaluate split keyboard when view width changes
         if (w != oldw) {
             val shouldSplit = splitKeyboardManager.shouldUseSplitKeyboard(w)
-            if (shouldSplit != lastSplitLandscapeState) {
+            if (shouldSplit != lastSplitState) {
                 reloadLayout()
                 reapplyTextScale()
                 onStyleRefreshFinished()
