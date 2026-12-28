@@ -41,7 +41,10 @@ class SettingsSearchIndexTest {
     @Test fun allLocalesBuildStaticIndexWithoutPrivateData() {
         listOf("values", "values-zh-rCN", "values-zh-rTW").forEach { locale ->
             val index = localizedIndex(locale)
-            assertEquals(122, index.entries.size)
+            val expectedIds = SettingsCatalog.home.map { "home_${it.id}" } +
+                SettingsCatalog.items.map { it.key } + SettingsCatalog.actions.map { it.key } +
+                listOf("developer", "icon_theme")
+            assertEquals(expectedIds.toSet(), index.entries.map { it.id }.toSet())
             assertEquals(index.entries.size, index.entries.map { it.id }.toSet().size)
             assertTrue(index.entries.all { it.title.isNotBlank() && it.breadcrumb.isNotBlank() })
             assertTrue(index.entries.any { it.target == SettingsTarget.Activity(SettingsTarget.ActivityId.ICON_THEME) })
@@ -49,6 +52,18 @@ class SettingsSearchIndexTest {
             assertEquals((SettingsCatalog.items.map { it.key } + SettingsCatalog.actions.map { it.key }).toSet(), focused)
             assertTrue(index.search("private-user-dictionary-name").isEmpty())
             assertTrue(index.search(" ").isEmpty())
+        }
+    }
+
+    @Test fun numberRowSearchOpensTheToolbarAndFocusesTheSwitch() {
+        mapOf(
+            "values" to "Always show a number row",
+            "values-zh-rCN" to "常驻数字行",
+            "values-zh-rTW" to "常駐數字列"
+        ).forEach { (locale, title) ->
+            val row = localizedIndex(locale).search(title).first().entry
+            assertEquals(SettingsTarget.Section("toolbar"), row.target)
+            assertEquals("show_number_row", row.focusKey)
         }
     }
 
