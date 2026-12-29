@@ -210,7 +210,9 @@ class MainService : FcitxPluginService() {
     override val stopOnUnbind: Boolean = false
 
     private lateinit var prefs: SharedPreferences
-    private var syncJob: Job? = null
+    @Volatile private var syncJob: Job? = null
+    private var syncJobTarget: SyncTarget? = null
+    @Volatile private var syncJobStartedAt = 0L
     private var healthMonitorJob: Job? = null
     private var networkReconnectJob: Job? = null
     private var scope = createScope()
@@ -261,6 +263,7 @@ class MainService : FcitxPluginService() {
     private val pendingUploadDrainMutex = Mutex()
     private val ignoredRemoteClipboardContents = linkedSetOf<ClipboardContent>()
     private val pendingUploads = PendingUploads()
+    private val uploadRetry = UploadRetry()
     private val suppressedRemoteClipboardContents = linkedSetOf<String>()
     private val uploadEchoes = UploadEchoes()
     private val remotePull = RemoteClipboardPull()
@@ -492,13 +495,20 @@ class MainService : FcitxPluginService() {
                     ServerBackend.ONECLIP -> oneClipClient?.isConnected() == true
                     ServerBackend.SYNCCLIPBOARD -> true
                 }
-                if (!connected || syncJob?.isActive != true) {
+                if (syncJob?.isActive != true) {
                     Log.w(TAG, "[Health] Event stream is disconnected, restarting $backend")
                     startPeriodicSync()
                     continue
                 }
-
                 val now = SystemClock.elapsedRealtime()
+                if (!connected) {
+                    if (now - syncJobStartedAt >= currentStaleReconnectDelayMs()) {
+                        Log.w(TAG, "[Health] Event stream connection is stalled, restarting $backend")
+                        startPeriodicSync(restart = true)
+                    }
+                    continue
+                }
+
                 if (backend == ServerBackend.ONECLIP && now - lastSuccessfulRemoteSyncAt >= currentFallbackPullDelayMs()) {
                     try {
                         checkRemoteClipboard()
@@ -513,7 +523,7 @@ class MainService : FcitxPluginService() {
 
                 if (now - lastBackendActivityAt >= currentStaleReconnectDelayMs()) {
                     Log.w(TAG, "[Health] Backend stream appears stale, forcing reconnect for $backend")
-                    startPeriodicSync()
+                    startPeriodicSync(restart = true)
                 }
             }
         }
@@ -524,15 +534,20 @@ class MainService : FcitxPluginService() {
         healthMonitorJob = null
     }
 
-    private fun startPeriodicSync() {
-        stopPeriodicSync()
-
-        if (!shouldRunSyncLoops()) {
+    @Synchronized
+    private fun startPeriodicSync(restart: Boolean = false) {
+        if (!ipc.running || !shouldRunSyncLoops()) {
+            stopPeriodicSync()
             Log.d(TAG, "[Pull] Sync loops paused by runtime state (quick-sync off or screen not interactive)")
             return
         }
+        val target = currentEndpoint()
+        if (!restart && syncJob?.isActive == true && syncJobTarget?.matches(target) == true) return
+        stopPeriodicSync()
+        syncJobTarget = target
+        syncJobStartedAt = SystemClock.elapsedRealtime()
 
-        when (currentBackend()) {
+        when (target.backend) {
             ServerBackend.CLIPCASCADE -> {
                 Log.d(TAG, "[ClipCascade] Starting persistent websocket sync")
                 startClipCascadeSync()
@@ -577,9 +592,11 @@ class MainService : FcitxPluginService() {
         }
     }
 
+    @Synchronized
     private fun stopPeriodicSync() {
         syncJob?.cancel()
         syncJob = null
+        syncJobTarget = null
         networkReconnectJob?.cancel()
         networkReconnectJob = null
         disconnectClipCascadeClient()
@@ -1158,15 +1175,18 @@ class MainService : FcitxPluginService() {
     }
 
     private fun scheduleReconnect(reason: String, immediate: Boolean = false) {
-        if (!shouldRunSyncLoops()) return
-        networkReconnectJob?.cancel()
-        networkReconnectJob = scope.launch {
-            if (!immediate) {
-                delay(NETWORK_RECONNECT_DEBOUNCE_MS)
+        handler.post {
+            if (!ipc.running || !shouldRunSyncLoops()) return@post
+            networkReconnectJob?.cancel()
+            networkReconnectJob = scope.launch(Dispatchers.Main) {
+                if (!immediate) {
+                    delay(NETWORK_RECONNECT_DEBOUNCE_MS)
+                }
+                networkReconnectJob = null
+                Log.d(TAG, "[Reconnect] Restarting sync runtime: $reason")
+                startPeriodicSync(restart = true)
+                startHealthMonitor()
             }
-            Log.d(TAG, "[Reconnect] Restarting sync runtime: $reason")
-            startPeriodicSync()
-            startHealthMonitor()
         }
     }
 
@@ -1632,13 +1652,16 @@ class MainService : FcitxPluginService() {
                 val endpoint = currentEndpoint()
                 val next = pendingUploadMutex.withLock { pendingUploads.next(endpoint, only) } ?: return
                 if (!endpoint.matches(currentEndpoint())) return
+                if (only == null && !uploadRetry.canAttempt(endpoint, SystemClock.elapsedRealtime())) return
                 try {
                     pushClipboardToCloud(endpoint, next.toClipboardContent() ?: return)
+                    uploadRetry.succeeded(endpoint)
                 } catch (e: SyncClient.StaleClipboardContentException) {
                     Log.w(TAG, "[Push] Dropping unreadable clipboard item")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    uploadRetry.failed(endpoint, SystemClock.elapsedRealtime())
                     Log.w(TAG, "[Push] Failed to upload from $reason: ${e.javaClass.simpleName}")
                     return
                 }
