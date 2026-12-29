@@ -144,6 +144,8 @@ public:
             candidates.emplace_back(candidateEntityWithLabel(list->label(i), list->candidate(i)));
         }
         PagedCandidateEntity paged(candidates, cursorIndex, layoutHint, hasPrev, hasNext);
+        paged.swipeRequestId = candidateSwipeRequestId_;
+        paged.bulk = list->toBulk() != nullptr;
         frontend_->updatePagedCandidate(paged);
     }
 
@@ -189,7 +191,7 @@ public:
         return true;
     }
 
-    std::vector<CandidateEntity> getCandidates(const int offset, const int limit) {
+    std::vector<CandidateEntity> getCandidates(const int offset, const int limit, bool paged) {
         std::vector<CandidateEntity> candidates;
         const auto &list = inputPanel().candidateList();
         if (list) {
@@ -200,7 +202,13 @@ public:
                 const int end = totalSize < 0 ? last : std::min(totalSize, last);
                 for (int i = offset; i < end; i++) {
                     try {
-                        candidates.emplace_back(candidateEntity(bulk->candidateFromAll(i)));
+                        // Match selectCandidatePaged and candidate actions even when a
+                        // keyboard-driven page change has no known global offset.
+                        if (paged && i < list->size()) {
+                            candidates.emplace_back(candidateEntity(list->candidate(i)));
+                        } else {
+                            candidates.emplace_back(candidateEntity(bulk->candidateFromAll(i)));
+                        }
                     } catch (const std::invalid_argument &e) {
                         break;
                     }
@@ -277,7 +285,7 @@ public:
         }
     }
 
-    void offsetCandidatePage(int delta) {
+    void offsetCandidatePage(int delta, int swipeRequestId) {
         if (delta == 0) {
             return;
         }
@@ -291,16 +299,21 @@ public:
         }
         if (delta > 0 && pageable->hasNext()) {
             pageable->next();
-            updateUserInterface(UserInterfaceComponent::InputPanel);
         } else if (delta < 0 && pageable->hasPrev()) {
             pageable->prev();
-            updateUserInterface(UserInterfaceComponent::InputPanel);
+        } else {
+            return;
         }
+        // Tag only the synchronous result of a swipe, not later composition updates.
+        candidateSwipeRequestId_ = swipeRequestId;
+        updateUserInterface(UserInterfaceComponent::InputPanel, swipeRequestId != 0);
+        candidateSwipeRequestId_ = 0;
     }
 
 private:
     AndroidFrontend *frontend_;
     int uid_;
+    int candidateSwipeRequestId_ = 0;
 
     inline Text filterText(const Text &orig) {
         return frontend_->instance()->outputFilter(this, orig);
@@ -491,7 +504,7 @@ void AndroidFrontend::setCandidateListCallback(const CandidateListCallback &call
 
 std::vector<CandidateEntity> AndroidFrontend::getCandidates(const int offset, const int limit) {
     if (!activeIC_) return {};
-    return activeIC_->getCandidates(offset, limit);
+    return activeIC_->getCandidates(offset, limit, pagingMode_ != 0);
 }
 
 void AndroidFrontend::deleteSurrounding(const int before, const int after) {
@@ -515,9 +528,9 @@ void AndroidFrontend::updatePagedCandidate(const PagedCandidateEntity &paged) {
     pagedCandidateCallback(paged);
 }
 
-void AndroidFrontend::offsetCandidatePage(int delta) {
+void AndroidFrontend::offsetCandidatePage(int delta, int swipeRequestId) {
     if (!activeIC_) return;
-    activeIC_->offsetCandidatePage(delta);
+    activeIC_->offsetCandidatePage(delta, swipeRequestId);
 }
 
 void AndroidFrontend::triggerCandidateListTabAction(int id) {

@@ -48,7 +48,7 @@ public:
     void deleteSurrounding(int before, int after);
     void showToast(const std::string &s);
     void setCandidatePagingMode(int mode);
-    void offsetCandidatePage(int delta);
+    void offsetCandidatePage(int delta, int swipeRequestId);
     void triggerCandidateListTabAction(int id);
     void setCandidateListCallback(const CandidateListCallback &callback);
     void setCommitStringCallback(const CommitStringCallback &callback);

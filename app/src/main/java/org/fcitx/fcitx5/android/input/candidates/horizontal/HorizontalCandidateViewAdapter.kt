@@ -6,6 +6,7 @@
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
 import android.annotation.SuppressLint
+import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.CallSuper
 import androidx.recyclerview.widget.RecyclerView
@@ -38,20 +39,34 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
     var indexOffset = 0
         private set
 
+    private var measuringItem: CandidateItemUi? = null
+
+    internal fun measureWidths(parent: ViewGroup, data: Array<CandidateWord>): IntArray {
+        val ui = measuringItem ?: createItem(parent).also { measuringItem = it }
+        ui.refreshFonts()
+        val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        return IntArray(data.size) { position ->
+            ui.updateCandidate(data[position])
+            ui.root.measure(unspecified, unspecified)
+            ui.root.measuredWidth
+        }
+    }
+
     @SuppressLint("NotifyDataSetChanged")
     fun updateCandidates(
         data: Array<CandidateWord>,
         total: Int,
         activeIndex: Int = this.activeIndex,
         indexOffset: Int = this.indexOffset,
+        geometryChanged: Boolean = false,
     ) {
         if (
-            fontsCurrent &&
+            !geometryChanged && fontsCurrent &&
             this.total == total &&
-            this.activeIndex == activeIndex &&
             this.indexOffset == indexOffset &&
             this.candidates.contentEquals(data)
         ) {
+            updateActiveIndex(activeIndex)
             return
         }
         fontGeneration = FontProviders.fontGeneration
@@ -76,26 +91,31 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
 
     override fun getItemCount() = candidates.size
 
-    @CallSuper
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
+    internal fun createItem(parent: ViewGroup): CandidateItemUi {
         val ui = CandidateItemUi(parent.context, theme)
         ui.root.apply {
             minimumWidth = dp(40)
             setPaddingDp(10, 0, 10, 0)
             layoutParams = FlexboxLayoutManager.LayoutParams(wrapContent, matchParent)
         }
-        return CandidateViewHolder(ui)
+        return ui
     }
+
+    @CallSuper
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        CandidateViewHolder(createItem(parent))
 
     @CallSuper
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
         holder.ui.refreshFonts()
-        holder.ui.setActive(position == activeIndex)
+        val sameItem = holder.idx == position + indexOffset && holder.candidate == candidates[position]
         holder.update(position + indexOffset, candidates[position])
+        holder.ui.setActive(position == activeIndex, animate = sameItem)
     }
 
     @CallSuper
     override fun onViewRecycled(holder: CandidateViewHolder) {
+        holder.ui.setActive(false)
         holder.clear()
     }
 

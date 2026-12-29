@@ -176,7 +176,9 @@ sealed class FcitxEvent<T>(open val data: T) {
             val cursorIndex: Int,
             val layoutHint: LayoutHint,
             val hasPrev: Boolean,
-            val hasNext: Boolean
+            val hasNext: Boolean,
+            val swipeRequestId: Int = 0,
+            val bulk: Boolean = false
         ) {
             companion object {
                 @Suppress("BooleanLiteralArgument")
@@ -194,6 +196,8 @@ sealed class FcitxEvent<T>(open val data: T) {
                 if (layoutHint != other.layoutHint) return false
                 if (hasPrev != other.hasPrev) return false
                 if (hasNext != other.hasNext) return false
+                if (swipeRequestId != other.swipeRequestId) return false
+                if (bulk != other.bulk) return false
 
                 return true
             }
@@ -204,6 +208,8 @@ sealed class FcitxEvent<T>(open val data: T) {
                 result = 31 * result + layoutHint.hashCode()
                 result = 31 * result + hasPrev.hashCode()
                 result = 31 * result + hasNext.hashCode()
+                result = 31 * result + swipeRequestId
+                result = 31 * result + bulk.hashCode()
                 return result
             }
         }
@@ -325,7 +331,9 @@ sealed class FcitxEvent<T>(open val data: T) {
                             params[1] as Int,
                             PagedCandidateEvent.LayoutHint.of(params[2] as Int),
                             params[3] as Boolean,
-                            params[4] as Boolean
+                            params[4] as Boolean,
+                            params[5] as Int,
+                            params[6] as Boolean
                         )
                     )
                 }

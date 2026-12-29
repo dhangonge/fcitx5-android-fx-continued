@@ -5,93 +5,85 @@
 
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
-import kotlin.math.abs
-
-internal class CandidatePaging {
-    private data class PageRows(val signature: Int, val offset: Int, val rows: List<Int>)
-
-    private val previousRows = ArrayDeque<Int>()
-    private val previousPages = ArrayDeque<PageRows>()
-    private var pendingPage = 0
-
-    fun reset() {
-        previousRows.clear()
-        previousPages.clear()
-        pendingPage = 0
-    }
-
-    // Save just the row breaks, never the candidate text. Stepping back across an
-    // engine page should undo one swipe, including on pages wider than the bar.
-    fun requestPage(delta: Int, signature: Int, offset: Int) {
-        if (pendingPage != 0) reset()
-        if (delta > 0) {
-            if (previousPages.size == 32) previousPages.removeFirst()
-            previousPages.addLast(PageRows(signature, offset, previousRows.toList()))
-        }
-        pendingPage = delta
-    }
-
-    fun acceptPage(signature: Int, count: Int, hasPrev: Boolean): Int {
-        val direction = pendingPage
-        pendingPage = 0
-        previousRows.clear()
-        if (direction > 0 && count > 0 && hasPrev) return 0
-        if (direction < 0) {
-            val saved = previousPages.removeLastOrNull()
-            if (saved != null && saved.signature == signature && saved.offset in 0 until count) {
-                previousRows.addAll(saved.rows)
-                return saved.offset
+internal object CandidatePaging {
+    /**
+     * Pack each engine page independently: selection/action indices are page-relative.
+     * Cap wide labels to make room for three readable cells when the viewport allows it.
+     */
+    fun rows(naturalWidths: IntArray, viewport: Int, divider: Int, minCellWidth: Int): List<Row> {
+        if (viewport <= divider || naturalWidths.isEmpty()) return emptyList()
+        val slots = (viewport / (minCellWidth + divider)).coerceIn(1, minOf(3, naturalWidths.size))
+        val cellLimit = viewport / slots - divider
+        val widths = naturalWidths.map { it.coerceIn(1, cellLimit) + divider }
+        val ends = mutableListOf<Int>()
+        var remaining = viewport
+        widths.forEachIndexed { index, width ->
+            if (width > remaining) {
+                ends += index
+                remaining = viewport
             }
+            remaining -= width
         }
-        previousPages.clear()
-        return 0
-    }
-
-    // Engine indices are relative to the current page. Keep the exact row breaks
-    // because candidate widths can vary considerably even within a single page.
-    fun move(
-        forward: Boolean,
-        offset: Int,
-        visible: Int,
-        count: Int,
-        hasPrev: Boolean,
-        hasNext: Boolean
-    ): Move? {
-        if (offset !in 0 until count || visible <= 0) return null
-        return when {
-            forward && offset + visible < count -> {
-                previousRows.addLast(offset)
-                Move.Row(offset + visible)
+        // Avoid a sparse last row (e.g. 4 + 1) when the previous row can share a cell.
+        if (ends.isNotEmpty()) {
+            val split = ends.last()
+            val previousStart = ends.getOrElse(ends.lastIndex - 1) { 0 }
+            var boundary = split
+            while (boundary - previousStart > widths.size - boundary + 1 && widths[boundary - 1] <= remaining) {
+                remaining -= widths[--boundary]
             }
-            !forward && offset > 0 -> Move.Row(previousRows.removeLastOrNull() ?: 0)
-            forward && hasNext -> Move.Page(1)
-            !forward && hasPrev -> Move.Page(-1)
-            else -> null
+            ends[ends.lastIndex] = boundary
+        }
+        ends += widths.size
+        return ends.mapIndexed { index, end ->
+            val start = ends.getOrElse(index - 1) { 0 }
+            Row(start, widths.subList(start, end).map { it - divider }.toIntArray())
         }
     }
 
-    sealed interface Move {
-        data class Row(val offset: Int) : Move
-        data class Page(val delta: Int) : Move
+    class Row(val start: Int, val widths: IntArray) {
+        val end get() = start + widths.size
+        fun contains(index: Int) = index in start until end
     }
 
-    companion object {
-        fun activeIndex(
-            cursor: Int,
-            offset: Int,
-            count: Int,
-            moved: Boolean,
-            highlightFirst: Boolean
-        ): Int {
-            val selected = when {
-                cursor > 0 || (cursor == 0 && moved) -> cursor
-                highlightFirst -> 0
-                else -> return -1
-            }
-            return if (selected in offset until count) selected - offset else -1
+    // Bulk lookups used by the expanded window are global; taps in the strip are not.
+    fun pageOrigin(
+        previousOrigin: Int, previousCount: Int, count: Int, hasPrev: Boolean,
+        bulk: Boolean, samePage: Boolean, forward: Boolean?
+    ): Int = when {
+        !bulk || !hasPrev -> 0
+        forward == true -> previousOrigin + previousCount
+        forward == false -> (previousOrigin - count).coerceAtLeast(0)
+        samePage -> previousOrigin
+        else -> 0
+    }
+
+    fun activeIndex(selected: Int, offset: Int, count: Int) =
+        if (selected in offset until count) selected - offset else -1
+}
+
+/** A page's initial cursor is not evidence of an explicit selection. */
+internal class CandidateSelection {
+    private var cursor = -1
+    private var moved = false
+    private var browsed = false
+
+    fun update(cursor: Int, samePage: Boolean, fromSwipe: Boolean) {
+        if (!samePage || fromSwipe) {
+            moved = false
+            browsed = fromSwipe
+        } else if (cursor >= 0 && this.cursor >= 0 && cursor != this.cursor) {
+            moved = true
         }
-
-        fun horizontal(dx: Float, dy: Float, threshold: Int) =
-            abs(dx) >= threshold && abs(dx) > abs(dy) * 1.5f
+        this.cursor = cursor
     }
+
+    fun selected(highlightFirst: Boolean): Int = when {
+        moved -> cursor
+        !browsed && cursor > 0 -> cursor
+        highlightFirst -> 0
+        else -> -1
+    }
+
+    fun reset() = update(-1, samePage = false, fromSwipe = false)
 }

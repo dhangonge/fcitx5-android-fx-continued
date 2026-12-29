@@ -430,8 +430,8 @@ public:
         return p_frontend->call<fcitx::IAndroidFrontend::setCandidatePagingMode>(mode);
     }
 
-    void offsetCandidatePage(int delta) {
-        return p_frontend->call<fcitx::IAndroidFrontend::offsetCandidatePage>(delta);
+    void offsetCandidatePage(int delta, int swipeRequestId) {
+        return p_frontend->call<fcitx::IAndroidFrontend::offsetCandidatePage>(delta, swipeRequestId);
     }
 
     void triggerCandidateListTabAction(int id) {
@@ -693,12 +693,16 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_startupFcitx(
         auto layoutHint = JRef(env, env->NewObject(GlobalRef->Integer, GlobalRef->IntegerInit, static_cast<int>(paged.layoutHint)));
         auto hasPrev = JRef(env, env->NewObject(GlobalRef->Boolean, GlobalRef->BooleanInit, paged.hasPrev));
         auto hasNext = JRef(env, env->NewObject(GlobalRef->Boolean, GlobalRef->BooleanInit, paged.hasNext));
-        auto vararg = JRef<jobjectArray>(env, env->NewObjectArray(5, GlobalRef->Object, nullptr));
+        auto swipeRequestId = JRef(env, env->NewObject(GlobalRef->Integer, GlobalRef->IntegerInit, paged.swipeRequestId));
+        auto bulk = JRef(env, env->NewObject(GlobalRef->Boolean, GlobalRef->BooleanInit, paged.bulk));
+        auto vararg = JRef<jobjectArray>(env, env->NewObjectArray(7, GlobalRef->Object, nullptr));
         env->SetObjectArrayElement(vararg, 0, candidatesArray);
         env->SetObjectArrayElement(vararg, 1, cursorIndex);
         env->SetObjectArrayElement(vararg, 2, layoutHint);
         env->SetObjectArrayElement(vararg, 3, hasPrev);
         env->SetObjectArrayElement(vararg, 4, hasNext);
+        env->SetObjectArrayElement(vararg, 5, swipeRequestId);
+        env->SetObjectArrayElement(vararg, 6, bulk);
         env->CallStaticVoidMethod(GlobalRef->Fcitx, GlobalRef->HandleFcitxEvent, 9, *vararg);
     };
     auto switchInputMethodCallback = [](const int reason, const std::string &oldIM) {
@@ -1101,9 +1105,9 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_setFcitxCandidatePagingMode(JNIEnv *env
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_org_fcitx_fcitx5_android_core_Fcitx_offsetFcitxCandidatePage(JNIEnv *env, jclass clazz, jint delta) {
+Java_org_fcitx_fcitx5_android_core_Fcitx_offsetFcitxCandidatePage(JNIEnv *env, jclass clazz, jint delta, jint swipeRequestId) {
     RETURN_IF_NOT_RUNNING
-    Fcitx::Instance().offsetCandidatePage(delta);
+    Fcitx::Instance().offsetCandidatePage(delta, swipeRequestId);
 }
 
 extern "C"

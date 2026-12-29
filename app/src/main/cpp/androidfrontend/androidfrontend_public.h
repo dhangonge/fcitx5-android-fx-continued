@@ -73,7 +73,7 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setCandidatePagingMode,
                              void(const int))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, offsetCandidatePage,
-                             void(int))
+                             void(int, int))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, triggerCandidateListTabAction,
                              void(int))

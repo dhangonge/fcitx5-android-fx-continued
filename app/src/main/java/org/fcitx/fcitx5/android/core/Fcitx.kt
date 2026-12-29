@@ -190,8 +190,8 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override suspend fun setCandidatePagingMode(mode: Int) =
         withFcitxContext { setFcitxCandidatePagingMode(mode) }
 
-    override suspend fun offsetCandidatePage(delta: Int) =
-        withFcitxContext { offsetFcitxCandidatePage(delta) }
+    override suspend fun offsetCandidatePage(delta: Int, swipeRequestId: Int) =
+        withFcitxContext { offsetFcitxCandidatePage(delta, swipeRequestId) }
 
     override suspend fun triggerCandidateListTabAction(id: Int) =
         withFcitxContext { triggerFcitxCandidateListTabAction(id) }
@@ -378,7 +378,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         external fun setFcitxCandidatePagingMode(mode: Int)
 
         @JvmStatic
-        external fun offsetFcitxCandidatePage(delta: Int)
+        external fun offsetFcitxCandidatePage(delta: Int, swipeRequestId: Int)
 
         @JvmStatic
         external fun triggerFcitxCandidateListTabAction(id: Int)

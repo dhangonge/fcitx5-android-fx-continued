@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import androidx.recyclerview.widget.RecyclerView
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.candidates.horizontal.CandidatePageMotion.DragRange
 import kotlin.math.abs
 import kotlin.math.max
@@ -35,6 +36,7 @@ internal class CandidateSwipeListener(
     private val enabled: () -> Boolean,
     private val canSwipe: (forward: Boolean) -> Boolean,
     private val onCommit: (forward: Boolean) -> Boolean,
+    private val onPageTimeout: () -> Unit,
     private val preview: (forward: Boolean) -> Bitmap? = { null }
 ) : RecyclerView.SimpleOnItemTouchListener() {
     private enum class Phase { Idle, Tracking, Dragging, AwaitingPage, Returning, Arriving }
@@ -77,6 +79,7 @@ internal class CandidateSwipeListener(
         ) cancel()
     }
     private val pageTimeout = Runnable {
+        onPageTimeout()
         val rv = host
         if (rv == null || pageObserver != null || rv.hasPendingAdapterUpdates()) {
             cancel()
@@ -106,6 +109,7 @@ internal class CandidateSwipeListener(
 
     fun cancel() {
         val rv = host ?: return
+        if (phase == Phase.AwaitingPage) onPageTimeout()
         val wasMoving = phase != Phase.Tracking
         phase = Phase.Idle
         stopTracking(rv)
@@ -337,6 +341,7 @@ internal class CandidateSwipeListener(
     }
 
     private fun animatorScale(rv: RecyclerView): Float {
+        if (AppPrefs.getInstance().advanced.disableAnimation.getValue()) return 0f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) return 0f
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ValueAnimator.getDurationScale()

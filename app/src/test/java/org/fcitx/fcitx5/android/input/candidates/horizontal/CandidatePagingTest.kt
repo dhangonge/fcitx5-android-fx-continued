@@ -5,95 +5,72 @@
 
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
-import org.fcitx.fcitx5.android.input.candidates.horizontal.CandidatePaging.Move
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CandidatePagingTest {
-    private val paging = CandidatePaging()
+    private fun rows(vararg widths: Int, viewport: Int = 300) =
+        CandidatePaging.rows(widths, viewport, 1, 52)
 
-    @Test fun showEveryLocalRowBeforeChangingEnginePage() {
-        assertEquals(Move.Row(2), paging.move(true, 0, 2, 6, false, true))
-        assertEquals(Move.Row(5), paging.move(true, 2, 3, 6, false, true))
-        assertEquals(Move.Page(1), paging.move(true, 5, 1, 6, false, true))
-        assertEquals(Move.Row(2), paging.move(false, 5, 1, 6, false, true))
-        assertEquals(Move.Row(0), paging.move(false, 2, 3, 6, false, true))
-        assertNull(paging.move(false, 0, 2, 6, false, true))
+    @Test fun packsLongCandidatesAndRebalancesASingleTail() {
+        assertEquals(listOf(3, 2), rows(70, 70, 70, 70, 70).map { it.widths.size })
+        assertEquals(listOf(3, 2), rows(300, 300, 300, 300, 300).map { it.widths.size })
+        assertEquals(listOf(5), rows(40, 40, 40, 40, 40).map { it.widths.size })
     }
 
-    @Test fun reverseAcrossEnginePagesRestoresEachLastVisibleRow() {
-        paging.move(true, 0, 2, 7, false, true)
-        paging.move(true, 2, 3, 7, false, true)
-        paging.requestPage(1, 11, 5)
-        assertEquals(0, paging.acceptPage(22, 4, true))
-        paging.move(true, 0, 3, 4, true, true)
-        paging.requestPage(1, 22, 3)
-        assertEquals(0, paging.acceptPage(33, 2, true))
-        paging.requestPage(-1, 33, 0)
-        assertEquals(3, paging.acceptPage(22, 4, true))
-        assertEquals(Move.Row(0), paging.move(false, 3, 1, 4, true, true))
-        paging.requestPage(-1, 22, 0)
-        assertEquals(5, paging.acceptPage(11, 7, false))
-        assertEquals(Move.Row(2), paging.move(false, 5, 2, 7, false, true))
-        assertEquals(Move.Row(0), paging.move(false, 2, 3, 7, false, true))
-    }
-
-    @Test fun unexpectedResultsNewInputAndWidthChangesDiscardSavedOffsets() {
-        fun leavePage() {
-            paging.requestPage(1, 11, 5)
-            paging.acceptPage(22, 6, true)
+    @Test fun preservesEveryEngineIndexAndFitsEveryRow() {
+        for (viewport in 37..401) {
+            val widths = intArrayOf(400, 43, 81, 73, 280, 20, 400, 110, 65)
+            val result = CandidatePaging.rows(widths, viewport, 1, 52)
+            assertEquals(widths.indices.toList(), result.flatMap { (it.start until it.end).toList() })
+            assertTrue(result.all { it.widths.sum() + it.widths.size <= viewport })
         }
-        leavePage()
-        paging.requestPage(-1, 22, 0)
-        assertEquals(0, paging.acceptPage(99, 7, false))
-        leavePage()
-        paging.requestPage(-1, 22, 0)
-        assertEquals(0, paging.acceptPage(11, 4, false))
-        leavePage()
-        paging.acceptPage(33, 7, false)
-        paging.requestPage(-1, 33, 0)
-        assertEquals(0, paging.acceptPage(11, 7, false))
-        leavePage()
-        paging.reset()
-        paging.requestPage(-1, 22, 0)
-        assertEquals(0, paging.acceptPage(11, 7, false))
     }
 
-    @Test fun startEndAndUnmeasuredRowsDoNotWrapOrSkip() {
-        assertNull(paging.move(true, 0, 0, 5, false, true))
-        assertNull(paging.move(false, 0, 0, 0, true, false))
-        assertNull(paging.move(true, 0, 3, 3, true, false))
-        assertEquals(Move.Page(-1), paging.move(false, 0, 3, 3, true, false))
+    @Test fun genuinelyShortEnginePagesAreNotPaddedWithDuplicates() {
+        assertTrue(rows().isEmpty())
+        assertTrue(rows(40, viewport = 0).isEmpty())
+        assertEquals(1, rows(800).single().widths.size)
+        assertEquals(2, rows(800, 800).single().widths.size)
     }
 
-    @Test fun newCompositionAndCursorShiftDoNotUseOldRowBreaks() {
-        paging.move(true, 0, 2, 5, true, true)
-        paging.move(true, 2, 2, 5, true, true)
-        paging.reset()
-        assertEquals(Move.Row(0), paging.move(false, 1, 3, 4, true, false))
+    @Test fun swipeDoesNotArmHighlightEvenIfTheEngineMovesItsCursor() {
+        val selection = CandidateSelection()
+        selection.update(0, samePage = false, fromSwipe = false)
+        assertEquals(-1, selection.selected(false))
+        selection.update(2, samePage = false, fromSwipe = true)
+        assertEquals(-1, selection.selected(false))
+        selection.update(2, samePage = true, fromSwipe = false)
+        assertEquals(-1, selection.selected(false))
+        selection.update(0, samePage = false, fromSwipe = true)
+        assertEquals(-1, selection.selected(false))
+        assertEquals(0, selection.selected(true))
+        selection.update(1, samePage = true, fromSwipe = false)
+        assertEquals(1, selection.selected(false))
+        selection.update(0, samePage = true, fromSwipe = false)
+        assertEquals(0, selection.selected(false))
     }
 
-    @Test fun highlightingDoesNotChangeSelectionOrFollowTheFirstVisibleRow() {
-        fun active(cursor: Int, offset: Int = 0, moved: Boolean = false, enabled: Boolean = true) =
-            CandidatePaging.activeIndex(cursor, offset, 7, moved, enabled)
-        assertEquals(-1, active(0, enabled = false))
-        assertEquals(0, active(0, moved = true, enabled = false))
-        assertEquals(0, active(-1))
-        assertEquals(0, active(0))
-        assertEquals(-1, active(0, offset = 3))
-        assertEquals(1, active(4, offset = 3))
-        assertEquals(2, active(2, enabled = false))
-        assertEquals(-1, CandidatePaging.activeIndex(0, 0, 0, false, true))
+    @Test fun highlightingFollowsTheSelectionNotTheViewport() {
+        assertEquals(-1, CandidatePaging.activeIndex(0, 2, 5))
+        assertEquals(1, CandidatePaging.activeIndex(3, 2, 5))
+        assertEquals(-1, CandidatePaging.activeIndex(5, 2, 5))
     }
 
-    @Test fun diagonalDragsAndSmallMovementsAreNotPageSwipes() {
-        assertFalse(CandidatePaging.horizontal(20f, 2f, 32))
-        assertFalse(CandidatePaging.horizontal(33f, 26f, 32))
-        assertFalse(CandidatePaging.horizontal(-35f, -64f, 32))
-        assertTrue(CandidatePaging.horizontal(32f, 1f, 32))
-        assertTrue(CandidatePaging.horizontal(-40f, 5f, 32))
+    @Test fun expandedBulkOffsetTracksSwipesIncludingAShortLastPage() {
+        assertEquals(5, CandidatePaging.pageOrigin(0, 5, 5, true, true, false, true))
+        assertEquals(10, CandidatePaging.pageOrigin(5, 5, 2, true, true, false, true))
+        assertEquals(5, CandidatePaging.pageOrigin(10, 2, 5, true, true, false, false))
+        assertEquals(5, CandidatePaging.pageOrigin(5, 5, 5, true, true, true, null))
+        assertEquals(0, CandidatePaging.pageOrigin(5, 5, 5, false, true, false, false))
+        assertEquals(0, CandidatePaging.pageOrigin(0, 5, 5, true, false, false, true))
+    }
+
+    @Test fun delayedDefaultCursorDoesNotCountAsUserMovement() {
+        val selection = CandidateSelection()
+        selection.update(-1, samePage = false, fromSwipe = true)
+        selection.update(0, samePage = true, fromSwipe = false)
+        assertEquals(-1, selection.selected(false))
     }
 }

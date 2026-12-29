@@ -106,7 +106,7 @@ interface FcitxAPI {
     suspend fun triggerCandidateAction(idx: Int, actionIdx: Int)
 
     suspend fun setCandidatePagingMode(mode: Int)
-    suspend fun offsetCandidatePage(delta: Int)
+    suspend fun offsetCandidatePage(delta: Int, swipeRequestId: Int = 0)
 
     suspend fun triggerCandidateListTabAction(id: Int)
 

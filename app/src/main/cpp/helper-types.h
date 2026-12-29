@@ -135,6 +135,8 @@ public:
     fcitx::CandidateLayoutHint layoutHint;
     bool hasPrev;
     bool hasNext;
+    int swipeRequestId = 0;
+    bool bulk = false;
 
     explicit PagedCandidateEntity(std::vector<CandidateEntity> candidates,
                                   int cursorIndex,

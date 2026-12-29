@@ -5,11 +5,13 @@
 
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
-import android.view.inputmethod.EditorInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
-import androidx.core.view.updateLayoutParams
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.flexbox.FlexboxLayoutManager
 import kotlinx.coroutines.channels.BufferOverflow
@@ -19,9 +21,10 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.FcitxEvent
+import org.fcitx.fcitx5.android.core.FcitxEvent.PagedCandidateEvent
+import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.core.FcitxEvent.PagedCandidateEvent
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.BooleanKey.ExpandedCandidatesEmpty
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEvent.ExpandedCandidatesUpdated
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
@@ -30,14 +33,15 @@ import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fcitx.fcitx5.android.input.candidates.expanded.decoration.FlexboxVerticalDecoration
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AlwaysFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AutoFillWidth
-import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.NeverFillWidth
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.fcitx
+import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.inputView
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.mechdancer.dependency.manager.must
 import splitties.dimensions.dp
+import splitties.views.dsl.core.wrapContent
 import kotlin.math.max
 
 class HorizontalCandidateComponent :
@@ -47,93 +51,199 @@ class HorizontalCandidateComponent :
     private val fcitx by manager.fcitx()
     private val theme by manager.theme()
     private val inputView by manager.inputView()
+    private val service by manager.inputMethodService()
     private val bar: KawaiiBarComponent by manager.must()
 
     private val fillStyle by AppPrefs.getInstance().keyboard.horizontalCandidateStyle
     private val highlightFirst by AppPrefs.getInstance().keyboard.highlightFirstCandidate
     private val swipePages by AppPrefs.getInstance().keyboard.swipeCandidatePages
-    private val maxSpanCountPref get() =
-        AppPrefs.getInstance().keyboard.run {
-            if (context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
-                expandedCandidateGridSpanCount
-            else
-                expandedCandidateGridSpanCountLandscape
-        }
+    private val maxSpanCount get() = AppPrefs.getInstance().keyboard.run {
+        if (context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+            expandedCandidateGridSpanCount.getValue()
+        else
+            expandedCandidateGridSpanCountLandscape.getValue()
+    }.coerceAtLeast(1)
 
+    private val selection = CandidateSelection()
+    private var page: PagedCandidateEvent.Data? = null
+    private var imeName: String? = null
+    private var rows = emptyList<CandidatePaging.Row>()
+    private var rowIndex = 0
+    private var layoutWidth = 0
+    private var laidOutRowWidths: IntArray? = null
     private var layoutMinWidth = 0
-    private var layoutFlexGrow = 1f
-
-    /**
-     * (for [HorizontalCandidateMode.AutoFillWidth] only)
-     * Second layout pass is needed when:
-     * [^1] total candidates count < maxSpanCount && [^2] RecyclerView cannot display all of them
-     * In that case, displayed candidates should be stretched evenly (by setting flexGrow to 1.0f).
-     */
+    private var layoutFlexGrow = 0f
     private var secondLayoutPassNeeded = false
     private var secondLayoutPassDone = false
-    private var highlightMovedInCurrentComposition = false
-    private var lastPagedCandidatesSnapshot: List<CandidateWord> = emptyList()
-    private var lastPagedCursor = -1
-    private var lastPagedHasPrev = false
-    private var lastPagedData: PagedCandidateEvent.Data? = null
-    private val paging = CandidatePaging()
+    private var renderedAnchor = 0
+    private var nextRequestId = 0
+    private data class PageRequest(val id: Int, val forward: Boolean)
+    @Volatile private var pendingPage: PageRequest? = null
+    private var pageOrigin = 0
+    private val repackOnResize = Runnable {
+        page?.let { current ->
+            if (swipePages && layoutWidth != usableWidth()) {
+                val selected = selection.selected(highlightFirst)
+                val anchor = if (rows.getOrNull(rowIndex)?.contains(selected) == true) selected else renderedAnchor
+                rebuildRows(current, anchor)
+                renderRow(current)
+            }
+        }
+    }
     private val swipeListener = CandidateSwipeListener(
-        enabled = { swipePages && lastPagedData?.candidates?.isNotEmpty() == true },
-        onSwipe = ::swipePage
+        enabled = { pendingPage == null && swipePages && rows.isNotEmpty() && layoutWidth == usableWidth() },
+        canSwipe = ::canSwipe,
+        onCommit = ::swipePage,
+        onPageTimeout = { pendingPage = null },
+        preview = ::previewRow
     )
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean) {
+        stopPaging()
+        if (!restarting) clearPage()
+    }
+
+    override fun onImeUpdate(ime: InputMethodEntry) {
+        val previous = imeName
+        imeName = ime.uniqueName
+        if (previous == null || previous == imeName) return
+        stopPaging()
+        clearPage()
+    }
+
+    private fun clearPage() {
+        page = null
+        selection.reset()
+        rows = emptyList()
+        rowIndex = 0
+        renderedAnchor = 0
+        pageOrigin = 0
+    }
+
+    private fun stopPaging() {
         swipeListener.cancel()
-        if (!restarting) resetPage()
+        pendingPage = null
     }
 
-    private fun resetPage() {
-        lastPagedData = null
-        lastPagedCandidatesSnapshot = emptyList()
-        lastPagedCursor = -1
-        lastPagedHasPrev = false
-        highlightMovedInCurrentComposition = false
-        paging.reset()
+    private fun usableWidth() = view.width - view.paddingLeft - view.paddingRight
+
+    private fun canSwipe(forward: Boolean): Boolean {
+        val current = page ?: return false
+        if (pendingPage != null || rows.isEmpty() || layoutWidth != usableWidth() ||
+            view.hasPendingAdapterUpdates()
+        ) return false
+        return if (forward) rowIndex < rows.lastIndex || current.hasNext
+        else rowIndex > 0 || current.hasPrev
     }
 
-    private fun swipePage(forward: Boolean) {
-        val page = lastPagedData ?: return
-        if (view.hasPendingAdapterUpdates()) return
-        val candidates = page.candidates
-        val move = paging.move(
-            forward, adapter.indexOffset, firstRowVisibleSlotCount(adapter.itemCount),
-            candidates.size, page.hasPrev, page.hasNext
-        )
-        when (move) {
-            is CandidatePaging.Move.Row -> {
-                val offset = move.offset
-                val active = CandidatePaging.activeIndex(
-                    lastPagedCursor, offset, candidates.size, highlightMovedInCurrentComposition, highlightFirst
-                )
-                adapter.updateCandidates(
-                    candidates.copyOfRange(offset, candidates.size), -1,
-                    active, offset
-                )
+    private fun swipePage(forward: Boolean): Boolean {
+        val current = page ?: return false
+        if (!canSwipe(forward)) return false
+        val neighbor = rowIndex + if (forward) 1 else -1
+        if (neighbor in rows.indices) {
+            rowIndex = neighbor
+            renderRow(current)
+            swipeListener.onPageChanged()
+        } else {
+            nextRequestId = if (nextRequestId == Int.MAX_VALUE) 1 else nextRequestId + 1
+            val request = PageRequest(nextRequestId, forward)
+            pendingPage = request
+            service.postFcitxJob {
+                if (pendingPage == request) offsetCandidatePage(if (forward) 1 else -1, request.id)
             }
-            is CandidatePaging.Move.Page -> {
-                paging.requestPage(move.delta, candidates.contentHashCode(), adapter.indexOffset)
-                fcitx.launchOnReady { it.offsetCandidatePage(move.delta) }
-            }
-            null -> Unit
         }
+        return true
     }
 
-    // Since expanded candidate window is created once the expand button was clicked,
-    // we need to replay the last offset
+    private fun rebuildRows(current: PagedCandidateEvent.Data, anchor: Int, lastRow: Boolean = false) {
+        layoutWidth = usableWidth()
+        val widths = if (layoutWidth > dividerDrawable.intrinsicWidth && current.candidates.isNotEmpty()) {
+            adapter.measureWidths(view, current.candidates)
+        } else {
+            intArrayOf()
+        }
+        rows = CandidatePaging.rows(widths, layoutWidth, dividerDrawable.intrinsicWidth, context.dp(52))
+        rowIndex = if (lastRow) rows.lastIndex.coerceAtLeast(0)
+        else rows.indexOfFirst { it.contains(anchor) }.coerceAtLeast(0)
+        renderedAnchor = anchor
+    }
+
+    private fun cellWidths(row: CandidatePaging.Row): IntArray {
+        val widths = row.widths
+        val grow = when (fillStyle) {
+            AlwaysFillWidth -> true
+            AutoFillWidth -> widths.size >= maxSpanCount || rows.size > 1
+            HorizontalCandidateMode.NeverFillWidth -> false
+        }
+        if (!grow) return widths
+        val extra = (layoutWidth - widths.sum() - dividerDrawable.intrinsicWidth * widths.size).coerceAtLeast(0)
+        return IntArray(widths.size) { widths[it] + extra / widths.size + if (it < extra % widths.size) 1 else 0 }
+    }
+
+    private fun renderRow(current: PagedCandidateEvent.Data) {
+        val row = rows.getOrNull(rowIndex)
+        if (row == null) {
+            renderDefault(current.candidates, -1, selection.selected(highlightFirst))
+            return
+        }
+        renderedAnchor = row.start
+        val widths = cellWidths(row)
+        val geometryChanged = laidOutRowWidths?.contentEquals(widths) != true
+        laidOutRowWidths = widths
+        secondLayoutPassNeeded = false
+        adapter.updateCandidates(
+            current.candidates.copyOfRange(row.start, row.end), -1,
+            CandidatePaging.activeIndex(selection.selected(highlightFirst), row.start, row.end), row.start,
+            geometryChanged
+        )
+    }
+
+    private fun previewRow(forward: Boolean): Bitmap? {
+        val current = page ?: return null
+        val row = rows.getOrNull(rowIndex + if (forward) 1 else -1) ?: return null
+        if (view.width <= 0 || view.height <= 0) return null
+        val ui = adapter.createItem(view)
+        ui.refreshFonts()
+        val widths = cellWidths(row)
+        val preview = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(preview)
+        val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        ui.root.layoutDirection = view.layoutDirection
+        val height = view.height - view.paddingTop - view.paddingBottom
+        val divider = dividerDrawable.intrinsicWidth
+        val inset = context.dp(8)
+        var edge = if (rtl) view.width - view.paddingRight else view.paddingLeft
+        widths.forEachIndexed { index, width ->
+            val slot = row.start + index
+            ui.updateCandidate(current.candidates[slot])
+            ui.setActive(slot == selection.selected(highlightFirst))
+            ui.root.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            )
+            ui.root.layout(0, 0, width, height)
+            val x = if (rtl) edge - width else edge
+            canvas.save()
+            canvas.translate(x.toFloat(), view.paddingTop.toFloat())
+            ui.root.draw(canvas)
+            canvas.restore()
+            val dividerLeft = if (rtl) x - divider else x + width
+            dividerDrawable.setBounds(dividerLeft, view.paddingTop + inset, dividerLeft + divider, view.height - view.paddingBottom - inset)
+            dividerDrawable.draw(canvas)
+            edge += if (rtl) -(width + divider) else width + divider
+        }
+        return preview
+    }
+
+    // Replay the row end for the expanded window, which is created on demand.
     private val _expandedCandidateOffset = MutableSharedFlow<Int>(
         replay = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
-
     val expandedCandidateOffset = _expandedCandidateOffset.asSharedFlow()
 
-    private fun refreshExpanded(childCount: Int) {
-        val expandedOffset = (adapter.indexOffset + childCount).coerceAtLeast(0)
+    private fun refreshExpanded(visible: Int) {
+        val expandedOffset = (pageOrigin + adapter.indexOffset + visible).coerceAtLeast(0)
         _expandedCandidateOffset.tryEmit(expandedOffset)
         bar.expandButtonStateMachine.push(
             ExpandedCandidatesUpdated,
@@ -141,83 +251,51 @@ class HorizontalCandidateComponent :
         )
     }
 
-    private fun firstRowVisibleSlotCount(totalCandidates: Int): Int {
-        val rv = view
-        val lm = layoutManager
-        val childCnt = lm.childCount
-        if (childCnt <= 0) return 0
-        val rightBound = rv.width - rv.paddingRight
-        var firstRowTop = Int.MIN_VALUE
+    private fun firstRowVisibleSlotCount(): Int {
+        val right = view.width - view.paddingRight
         var visible = 0
-        for (i in 0 until childCnt) {
-            val child = lm.getChildAt(i) ?: continue
-            if (firstRowTop == Int.MIN_VALUE) {
-                firstRowTop = child.top
-            }
-            if (child.top != firstRowTop) break
-            if (child.right <= rightBound) {
-                visible++
-            } else {
-                break
-            }
+        while (visible < adapter.itemCount) {
+            val child = layoutManager.findViewByPosition(visible) ?: break
+            if (child.top >= view.height - view.paddingBottom ||
+                child.left < view.paddingLeft || child.right > right
+            ) break
+            visible++
         }
-        return visible.coerceIn(0, totalCandidates)
+        return visible
     }
 
-    private fun ensureActiveCandidateVisible(
-        originalCandidates: Array<CandidateWord>,
-        total: Int,
-        activeIndex: Int,
-    ) {
-        if (originalCandidates !== lastPagedData?.candidates || activeIndex !in originalCandidates.indices) {
-            return
-        }
-        val visibleCount = firstRowVisibleSlotCount(adapter.candidates.size)
-        if (visibleCount <= 0 || visibleCount >= adapter.candidates.size) {
-            return
-        }
-        val relativeActiveIndex = activeIndex - adapter.indexOffset
-        if (relativeActiveIndex in 0 until visibleCount) {
-            return
-        }
-        val shift = relativeActiveIndex - visibleCount + 1
-        if (shift <= 0) {
-            return
-        }
-        val oldOffset = adapter.indexOffset
-        val newOffset = (oldOffset + shift).coerceAtMost(originalCandidates.lastIndex)
-        if (newOffset == oldOffset) {
-            return
-        }
-        val windowedCandidates = originalCandidates.copyOfRange(newOffset, originalCandidates.size)
-        val windowedActiveIndex = activeIndex - newOffset
-        adapter.updateCandidates(windowedCandidates, total, windowedActiveIndex, newOffset)
-        view.post {
-            ensureActiveCandidateVisible(originalCandidates, total, activeIndex)
-        }
+    private fun ensureActiveCandidateVisible(current: PagedCandidateEvent.Data, active: Int) {
+        if (page !== current || swipePages || active !in current.candidates.indices) return
+        val visible = firstRowVisibleSlotCount()
+        if (visible == 0 || active < adapter.indexOffset + visible) return
+        val offset = active - visible + 1
+        adapter.updateCandidates(current.candidates.copyOfRange(offset, current.candidates.size), -1, active - offset, offset)
+        view.post { ensureActiveCandidateVisible(current, active) }
     }
 
     val adapter: HorizontalCandidateViewAdapter by lazy {
         object : HorizontalCandidateViewAdapter(theme) {
             override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
                 super.onBindViewHolder(holder, position)
-                holder.itemView.updateLayoutParams<FlexboxLayoutManager.LayoutParams> {
-                    minWidth = layoutMinWidth
-                    flexGrow = layoutFlexGrow
-                }
+                val widths = laidOutRowWidths
+                val params = holder.itemView.layoutParams as FlexboxLayoutManager.LayoutParams
+                params.width = widths?.getOrNull(position) ?: wrapContent
+                params.minWidth = if (widths == null) layoutMinWidth else 0
+                params.flexGrow = if (widths == null) layoutFlexGrow else 0f
+                params.flexShrink = if (widths == null) 1f else 0f
+                holder.itemView.layoutParams = params
                 holder.itemView.setOnClickListener {
-                    if (holder.bindingAdapterPosition == RecyclerView.NO_POSITION) return@setOnClickListener
                     val idx = holder.idx
-                    val total = adapter.total
-                    if (idx < 0 || (total >= 0 && idx >= total)) {
-                        return@setOnClickListener
-                    }
+                    if (pendingPage != null || holder.bindingAdapterPosition == RecyclerView.NO_POSITION ||
+                        idx < 0 || (adapter.total >= 0 && idx >= adapter.total)
+                    ) return@setOnClickListener
                     fcitx.launchOnReady { it.select(idx) }
                 }
                 holder.itemView.setOnLongClickListener {
-                    swipeListener.cancel()
-                    if (holder.bindingAdapterPosition == RecyclerView.NO_POSITION) return@setOnLongClickListener true
-                    inputView.showCandidateActionMenu(holder.idx, holder.candidate.text, holder.ui.root)
+                    if (pendingPage == null && holder.bindingAdapterPosition != RecyclerView.NO_POSITION) {
+                        swipeListener.cancel()
+                        inputView.showCandidateActionMenu(holder.idx, holder.candidate.text, holder.ui.root)
+                    }
                     true
                 }
             }
@@ -230,33 +308,24 @@ class HorizontalCandidateComponent :
         }
     }
 
-    val layoutManager: FlexboxLayoutManager by lazy {
+    private val layoutManager: FlexboxLayoutManager by lazy {
         object : FlexboxLayoutManager(context) {
             override fun canScrollVertically() = false
             override fun canScrollHorizontally() = false
             override fun onLayoutCompleted(state: RecyclerView.State) {
                 super.onLayoutCompleted(state)
-                val cnt = this.childCount
-                if (secondLayoutPassNeeded) {
-                    if (cnt < adapter.candidates.size) {
-                        // [^2] RecyclerView can't display all candidates
-                        // update LayoutParams in onLayoutCompleted would trigger another
-                        // onLayoutCompleted, skip the second one to avoid infinite loop
-                        if (secondLayoutPassDone) return
-                        secondLayoutPassDone = true
-                        for (i in 0 until cnt) {
-                            getChildAt(i)!!.updateLayoutParams<LayoutParams> {
-                                flexGrow = 1f
-                            }
-                        }
-                    } else {
-                        secondLayoutPassNeeded = false
+                val visible = firstRowVisibleSlotCount()
+                if (secondLayoutPassNeeded && !secondLayoutPassDone && visible < adapter.itemCount) {
+                    secondLayoutPassDone = true
+                    for (position in 0 until visible) {
+                        val child = findViewByPosition(position) ?: continue
+                        val params = child.layoutParams as LayoutParams
+                        params.flexGrow = 1f
+                        child.layoutParams = params
                     }
                 }
-                refreshExpanded(firstRowVisibleSlotCount(adapter.itemCount))
+                refreshExpanded(visible)
             }
-            // no need to override `generate{,Default}LayoutParams`, because HorizontalCandidateViewAdapter
-            // guarantees ViewHolder's layoutParams to be `FlexboxLayoutManager.LayoutParams`
         }
     }
 
@@ -269,15 +338,28 @@ class HorizontalCandidateComponent :
         }
     }
 
-    override val view by lazy {
+    override val view: RecyclerView by lazy {
         object : RecyclerView(context) {
+            override fun draw(canvas: Canvas) {
+                swipeListener.draw(this, canvas) { super.draw(canvas) }
+            }
+
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                 super.onSizeChanged(w, h, oldw, oldh)
-                if (w != oldw) paging.reset()
-                if (fillStyle == AutoFillWidth) {
-                    val maxSpanCount = maxSpanCountPref.getValue()
-                    layoutMinWidth = w / maxSpanCount - dividerDrawable.intrinsicWidth
+                swipeListener.cancel()
+                if (w != oldw) {
+                    if (fillStyle == AutoFillWidth) {
+                        layoutMinWidth = (usableWidth() / maxSpanCount - dividerDrawable.intrinsicWidth).coerceAtLeast(0)
+                    }
+                    removeCallbacks(repackOnResize)
+                    post(repackOnResize)
                 }
+            }
+
+            override fun onDetachedFromWindow() {
+                stopPaging()
+                removeCallbacks(repackOnResize)
+                super.onDetachedFromWindow()
             }
         }.apply {
             id = R.id.candidate_view
@@ -290,88 +372,65 @@ class HorizontalCandidateComponent :
     }
 
     override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
-        swipeListener.cancel()
-        resetPage()
-        val active = if (highlightFirst && data.candidates.isNotEmpty()) 0 else -1
-        updateCandidates(data.candidates, data.total, active)
+        stopPaging()
+        clearPage()
+        renderDefault(data.candidates, data.total, if (highlightFirst) 0 else -1)
     }
 
     override fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {
-        if (data == lastPagedData && adapter.fontsCurrent) return
-        swipeListener.cancel()
-        lastPagedData = data
-        val candidates = data.candidates
-        val offset = paging.acceptPage(candidates.contentHashCode(), candidates.size, data.hasPrev)
-        val cursorIndex = data.cursorIndex
-        val normalizedCursor = when {
-            cursorIndex in candidates.indices -> cursorIndex
-            // Some engines may expose a global cursor index in paged mode.
-            cursorIndex >= 0 && candidates.isNotEmpty() -> cursorIndex % candidates.size
-            else -> -1
-        }
-
-        val isNewFirstPageSnapshot =
-            !data.hasPrev && candidates.asList() != lastPagedCandidatesSnapshot
-        if (isNewFirstPageSnapshot) {
-            highlightMovedInCurrentComposition = false
-            // Reset movement baseline for the new snapshot to avoid false positive move detection.
-            lastPagedCursor = normalizedCursor
-            lastPagedHasPrev = data.hasPrev
-        }
-
-        if (!highlightMovedInCurrentComposition && !isNewFirstPageSnapshot) {
-            val cursorChanged = lastPagedCursor >= 0 && normalizedCursor >= 0 && normalizedCursor != lastPagedCursor
-            val pageChanged = data.hasPrev != lastPagedHasPrev
-            if (cursorChanged || pageChanged) {
-                highlightMovedInCurrentComposition = true
-            }
-        }
-
-        val effectiveActiveIndex = CandidatePaging.activeIndex(
-            normalizedCursor, offset, candidates.size, highlightMovedInCurrentComposition, highlightFirst
+        val previous = page
+        val request = pendingPage?.takeIf { it.id == data.swipeRequestId }
+        val fromSwipe = data.swipeRequestId != 0
+        val samePage = previous != null && previous.hasPrev == data.hasPrev &&
+            previous.hasNext == data.hasNext && previous.bulk == data.bulk &&
+            previous.candidates.contentEquals(data.candidates)
+        val fontsChanged = !adapter.fontsCurrent
+        if (samePage && !fromSwipe && previous?.cursorIndex == data.cursorIndex && !fontsChanged) return
+        val sameSnapshot = samePage && !fromSwipe
+        val cursorChanged = previous?.cursorIndex != data.cursorIndex
+        val cursor = data.cursorIndex.takeIf { it in data.candidates.indices } ?: -1
+        if (request == null) stopPaging()
+        else pendingPage = null
+        pageOrigin = CandidatePaging.pageOrigin(
+            pageOrigin, previous?.candidates?.size ?: 0, data.candidates.size,
+            data.hasPrev, data.bulk, sameSnapshot, request?.forward
         )
-
-        lastPagedCandidatesSnapshot = candidates.asList()
-        lastPagedCursor = normalizedCursor
-        lastPagedHasPrev = data.hasPrev
-
-        updateCandidates(candidates, -1, effectiveActiveIndex, offset)
+        page = data
+        selection.update(cursor, sameSnapshot, fromSwipe)
+        val selected = selection.selected(highlightFirst)
+        if (swipePages) {
+            val anchor = when {
+                sameSnapshot && cursorChanged && selected >= 0 -> selected
+                sameSnapshot -> renderedAnchor
+                !fromSwipe && selected > 0 -> selected
+                else -> 0
+            }
+            if (sameSnapshot && !fontsChanged && layoutWidth == usableWidth() && rows.isNotEmpty()) {
+                rowIndex = rows.indexOfFirst { it.contains(anchor) }.coerceAtLeast(0)
+            } else {
+                rebuildRows(data, anchor, lastRow = request?.forward == false)
+            }
+            renderRow(data)
+        } else {
+            renderDefault(data.candidates, -1, selected)
+            if (selected > 0) view.post { ensureActiveCandidateVisible(data, selected) }
+        }
+        if (request != null) swipeListener.onPageChanged()
     }
 
-    private fun updateCandidates(
-        candidates: Array<CandidateWord>,
-        total: Int,
-        activeIndex: Int,
-        offset: Int = 0,
-    ) {
-        val maxSpanCount = maxSpanCountPref.getValue()
-        when (fillStyle) {
-            NeverFillWidth -> {
-                layoutMinWidth = 0
-                layoutFlexGrow = 0f
-                secondLayoutPassNeeded = false
-            }
-            AutoFillWidth -> {
-                layoutMinWidth = view.width / maxSpanCount - dividerDrawable.intrinsicWidth
-                layoutFlexGrow = if (candidates.size < maxSpanCount) 0f else 1f
-                // [^1] total candidates count < maxSpanCount
-                secondLayoutPassNeeded = candidates.size < maxSpanCount
-                secondLayoutPassDone = false
-            }
-            AlwaysFillWidth -> {
-                layoutMinWidth = 0
-                layoutFlexGrow = 1f
-                secondLayoutPassNeeded = false
-            }
+    private fun renderDefault(candidates: Array<CandidateWord>, total: Int, activeIndex: Int) {
+        val geometryChanged = laidOutRowWidths != null
+        laidOutRowWidths = null
+        layoutMinWidth = if (fillStyle == AutoFillWidth)
+            (usableWidth() / maxSpanCount - dividerDrawable.intrinsicWidth).coerceAtLeast(0) else 0
+        layoutFlexGrow = when (fillStyle) {
+            AlwaysFillWidth -> 1f
+            AutoFillWidth -> if (candidates.size >= maxSpanCount) 1f else 0f
+            HorizontalCandidateMode.NeverFillWidth -> 0f
         }
-        val displayed = if (offset == 0) candidates else candidates.copyOfRange(offset, candidates.size)
-        adapter.updateCandidates(displayed, total, activeIndex, offset)
-        if (offset == 0 && activeIndex > 0) {
-            view.post { ensureActiveCandidateVisible(candidates, total, activeIndex) }
-        }
-        // not sure why empty candidates won't trigger `FlexboxLayoutManager#onLayoutCompleted()`
-        if (candidates.isEmpty()) {
-            refreshExpanded(0)
-        }
+        secondLayoutPassNeeded = fillStyle == AutoFillWidth && candidates.size < maxSpanCount
+        secondLayoutPassDone = false
+        adapter.updateCandidates(candidates, total, activeIndex.takeIf { it in candidates.indices } ?: -1, 0, geometryChanged)
+        if (candidates.isEmpty()) refreshExpanded(0)
     }
 }
