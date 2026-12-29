@@ -4,6 +4,8 @@
  */
 package org.fcitx.fcitx5.android.clipboardsync
 
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipboardData
 import org.fcitx.fcitx5.android.clipboardsync.network.IncomingFile
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
@@ -13,24 +15,28 @@ internal class RemoteClipboardPull {
     private class SavedFile(
         val target: String,
         val directory: String?,
-        val committedRevision: String?,
         val revision: String,
         val item: ClipboardData
     )
 
+    private var revisions: Map<String, String> = emptyMap()
     private var pending: SavedFile? = null
+
+    fun restore(encoded: String) {
+        // Legacy profile|address keys do not identify an account.
+        revisions = Json.decodeFromString<Map<String, String>>(encoded).filterKeys { '|' !in it }
+        pending = null
+    }
 
     fun fetch(
         target: SyncTarget,
         directory: String?,
-        committedRevision: String?,
         canRead: (String) -> Boolean,
         save: IncomingFile,
         accept: (ClipboardData) -> Boolean
     ): SyncClient.FetchResult {
         val retry = pending?.takeIf {
-            it.target == target.identity && it.directory == directory &&
-                it.committedRevision == committedRevision && canRead(it.item.text)
+            it.target == target.identity && it.directory == directory && canRead(it.item.text)
         }
         var savedUri: String? = null
         val result = SyncClient.fetchClipboard(
@@ -39,7 +45,7 @@ internal class RemoteClipboardPull {
             username = target.username,
             pass = target.password,
             backend = target.backend,
-            lastRevision = retry?.revision ?: committedRevision,
+            lastRevision = retry?.revision ?: revisions[target.identity],
             preDownloadFilter = accept
         )
 
@@ -47,12 +53,19 @@ internal class RemoteClipboardPull {
         val retryItem = if (result.unchanged) retry?.item?.takeIf(accept) else null
         val saved = retryItem ?: result.item?.takeIf { it.text.isNotBlank() && it.text == savedUri }
         pending = if (saved != null && result.revision != null) {
-            SavedFile(target.identity, directory, committedRevision, result.revision, saved)
+            SavedFile(target.identity, directory, result.revision, saved)
         } else null
         return if (retryItem == null) result else result.copy(item = retryItem, unchanged = false)
     }
 
-    fun complete() {
+    fun complete(target: SyncTarget, result: SyncClient.FetchResult, persist: (String) -> Unit) {
+        val key = target.identity
+        val revision = result.revision
+        if (revisions[key] != revision) {
+            val next = if (revision == null) revisions - key else revisions + (key to revision)
+            persist(Json.encodeToString(next))
+            revisions = next
+        }
         pending = null
     }
 }

@@ -261,7 +261,6 @@ class MainService : FcitxPluginService() {
     // Cache to avoid circular updates (Pull -> Local -> Push -> Loop)
     @Volatile private var lastLocalContent: String? = null
     @Volatile private var lastRemoteContent: String? = null
-    private var lastRemoteRevision: String? = null
     @Volatile private var lastUploadedContent: String? = null
     private var lastSuccessfulRemoteSyncAt = 0L
     private var lastBackendActivityAt = 0L
@@ -271,7 +270,6 @@ class MainService : FcitxPluginService() {
     private val pendingUploadDrainMutex = Mutex()
     private val ignoredRemoteClipboardContents = linkedSetOf<String>()
     private val pendingUploads = PendingUploads()
-    private val storedRemoteRevisions = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val suppressedRemoteClipboardContents = linkedSetOf<String>()
     private val recentUploadedFiles = mutableListOf<RecentUploadedFile>()
     private val remotePull = RemoteClipboardPull()
@@ -711,7 +709,6 @@ class MainService : FcitxPluginService() {
             val result = remotePull.fetch(
                 target = endpoint,
                 directory = downloadUri?.toString(),
-                committedRevision = lastRemoteRevision,
                 canRead = { SyncClient.isReadableClipboardUri(this, Uri.parse(it)) },
                 save = { name, bytes, mime ->
                     saveSyncedFile(endpoint, downloadUri, name, bytes, mime)?.toString()
@@ -760,10 +757,8 @@ class MainService : FcitxPluginService() {
             }
 
             if (!endpoint.matches(currentEndpoint())) return
-            remotePull.complete()
-            result.revision?.takeIf { it != lastRemoteRevision }?.let {
-                lastRemoteRevision = it
-                persistRemoteRevision(endpoint, it)
+            remotePull.complete(endpoint, result) { encoded ->
+                prefs.edit().putString(PREF_REMOTE_REVISIONS, encoded).apply()
             }
         }
     }
@@ -1434,7 +1429,6 @@ class MainService : FcitxPluginService() {
 
     private fun resetRemoteCache() {
         activeEndpointIdentity = null
-        lastRemoteRevision = null
         lastRemoteContent = null
     }
 
@@ -1670,14 +1664,11 @@ class MainService : FcitxPluginService() {
                 }
             }
 
-        storedRemoteRevisions.clear()
         prefs.getString(PREF_REMOTE_REVISIONS, null)
             ?.takeIf { it.isNotBlank() }
             ?.let { serialized ->
                 runCatching {
-                    stateJson.decodeFromString<Map<String, String>>(serialized)
-                }.onSuccess { restored ->
-                    storedRemoteRevisions.putAll(restored)
+                    remotePull.restore(serialized)
                 }.onFailure { error ->
                     Log.w(TAG, "[State] Failed to restore remote revisions", error)
                 }
@@ -1718,12 +1709,6 @@ class MainService : FcitxPluginService() {
     private fun persistPendingUploadsLocked() {
         prefs.edit()
             .putString(PREF_PENDING_UPLOADS, stateJson.encodeToString(pendingUploads.snapshot()))
-            .apply()
-    }
-
-    private fun persistRemoteRevisions() {
-        prefs.edit()
-            .putString(PREF_REMOTE_REVISIONS, stateJson.encodeToString(storedRemoteRevisions))
             .apply()
     }
 
@@ -1792,18 +1777,12 @@ class MainService : FcitxPluginService() {
         if (activeEndpointIdentity == endpoint.identity) {
             return
         }
-        lastRemoteRevision = storedRemoteRevisions[endpoint.identity]
         lastRemoteContent = null
         lastLocalContent = null
         lastUploadedContent = if (prefs.getString(PREF_LAST_TARGET, null) == endpoint.identity) {
             prefs.getString(PREF_LAST_SYNCED_CONTENT, null)
         } else null
         activeEndpointIdentity = endpoint.identity
-    }
-
-    private fun persistRemoteRevision(endpoint: SyncTarget, revision: String) {
-        storedRemoteRevisions[endpoint.identity] = revision
-        persistRemoteRevisions()
     }
 
     private suspend fun flushPendingUploads(reason: String, only: PendingUploadEntry? = null) {

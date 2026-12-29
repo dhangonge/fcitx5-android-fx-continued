@@ -236,7 +236,14 @@ class ClipboardTransferTest {
         assertEquals(1, downloads.get())
     }
 
-    private val pull = RemoteClipboardPull()
+    private var pull = RemoteClipboardPull()
+    private var stored: String? = null
+
+    private fun target(account: String = "test", profile: String = "syncclipboard") =
+        SyncTarget.read(mapOf(
+            "server_address" to base, "server_profile_type" to profile, "username_$profile" to account
+        ))
+
     private val saves = mutableListOf<String>()
 
     private fun fetch(
@@ -246,17 +253,50 @@ class ClipboardTransferTest {
         profile: String = "syncclipboard",
         accept: (ClipboardData) -> Boolean = { true }
     ): SyncClient.FetchResult {
-        val endpoint = SyncTarget.read(mapOf(
-            "server_address" to base, "server_profile_type" to profile, "username_$profile" to account
-        ))
         return pull.fetch(
-            target = endpoint,
+            target = target(account, profile),
             directory = root,
-            committedRevision = revision,
             canRead = { readable && it in saves },
             save = { _, _, _ -> "content://test/${saves.size}".also { saves += it } },
             accept = accept
         )
+    }
+
+    @Test fun savedProgressSurvivesRestartsWithoutMixingAccountsOrRewritingUnchangedState() {
+        etag = "\"first\""
+        pull.restore("""{"syncclipboard|$base":"etag:old"}""")
+        val first = fetch()
+        assertNotNull(first.item)
+        pull.complete(target(), first) { stored = it }
+        assertFalse(requireNotNull(stored).contains(base))
+        pull = RemoteClipboardPull().apply { restore(requireNotNull(stored)) }
+        val same = fetch()
+        assertTrue(same.unchanged)
+        pull.complete(target(), same) { fail("Unchanged progress should not write preferences") }
+
+        val second = fetch(account = "other")
+        assertNotNull(second.item)
+        pull.complete(target(account = "other"), second) { stored = it }
+        pull = RemoteClipboardPull().apply { restore(requireNotNull(stored)) }
+        assertTrue(fetch().unchanged)
+        assertTrue(fetch(account = "other").unchanged)
+        assertEquals(2, downloads.get())
+        assertEquals(3, conditional.get())
+    }
+
+    @Test fun failedProgressWriteDoesNotLoseThePendingFile() {
+        val first = fetch()
+        assertNotNull(first.item)
+        try {
+            pull.complete(target(), first) { throw IOException("write failed") }
+            fail("Expected progress save to fail")
+        } catch (_: IOException) {
+            assertEquals(first.item, fetch().item)
+        }
+        pull.complete(target(), first) { stored = it }
+        pull = RemoteClipboardPull().apply { restore(requireNotNull(stored)) }
+        assertTrue(fetch().unchanged)
+        assertEquals(1, downloads.get())
     }
 
     @Test fun disconnectedHistoryRetriesTheSavedFileAndOnlyCommitsOnSuccess() {
@@ -268,8 +308,7 @@ class ClipboardTransferTest {
         assertEquals(1, downloads.get())
         assertEquals(4096, transferred.get())
         assertEquals(listOf(saved.text), saves)
-        pull.complete()
-        revision = first.revision
+        pull.complete(target(), first) { stored = it }
         assertNull(fetch().item)
         assertEquals(1, downloads.get())
     }
@@ -280,8 +319,8 @@ class ClipboardTransferTest {
         assertEquals(1_000_000L, image.remoteTimestamp)
         repeat(9) { assertEquals(image, fetch(profile = "oneclip").item) }
         assertEquals(listOf(image.text), saves)
-        pull.complete()
-        revision = first.revision
+        pull.complete(target(profile = "oneclip"), first) { stored = it }
+        pull = RemoteClipboardPull().apply { restore(requireNotNull(stored)) }
         assertNull(fetch(profile = "oneclip").item)
         assertEquals(1, downloads.get())
         oneClipId = "two"
@@ -295,11 +334,24 @@ class ClipboardTransferTest {
         val empty = fetch(profile = "oneclip")
         assertNull(empty.item)
         assertNotEquals(first.revision, empty.revision)
-        pull.complete()
-        revision = empty.revision
+        pull.complete(target(profile = "oneclip"), empty) { stored = it }
         oneClipId = "one"
         assertNotNull(fetch(profile = "oneclip").item)
         assertEquals(2, downloads.get())
+    }
+
+    @Test fun emptyOneClipSelectionClearsOnlyItsOwnSavedRevision() {
+        pull.complete(target(), fetch()) { stored = it }
+        oneClipId = "empty"
+        val oneClip = target(profile = "oneclip")
+        pull.complete(oneClip, fetch(profile = "oneclip")) { stored = it }
+        oneClipId = ""
+        pull.complete(oneClip, fetch(profile = "oneclip")) { stored = it }
+        pull = RemoteClipboardPull().apply { restore(requireNotNull(stored)) }
+        assertTrue(fetch().unchanged)
+        oneClipId = "empty"
+        assertNotNull(fetch(profile = "oneclip").item)
+        assertEquals(3, downloads.get())
     }
 
     @Test fun pendingImportSurvivesLateHistoryAndAChangedValidator() {
