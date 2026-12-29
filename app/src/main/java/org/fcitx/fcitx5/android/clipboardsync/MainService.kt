@@ -735,7 +735,7 @@ class MainService : FcitxPluginService() {
                 val localEcho = data.type.equals("Text", ignoreCase = true) &&
                     (remoteText == lastLocalContent || remoteText == lastUploadedContent)
                 val imported = localEcho || importRemoteClipboardEntry(data, downloadUri)
-                if (!imported && endpoint.backend == ServerBackend.SYNCCLIPBOARD) {
+                if (!imported) {
                     Log.d(TAG, "[Pull] Waiting for clipboard history before committing the revision")
                     return
                 }
@@ -1114,10 +1114,15 @@ class MainService : FcitxPluginService() {
     }
 
     private fun refreshAfterConnection() {
-        if (!shouldRunSyncLoops() || currentEndpoint().backend != ServerBackend.SYNCCLIPBOARD) return
+        if (!shouldRunSyncLoops()) return
+        when (currentBackend()) {
+            ServerBackend.CLIPCASCADE -> return
+            ServerBackend.ONECLIP -> if (oneClipClient?.isConnected() != true) return
+            ServerBackend.SYNCCLIPBOARD -> Unit
+        }
         scope.launch {
             runCatching { checkRemoteClipboard() }
-                .onFailure { Log.w(TAG, "Failed to refresh SyncClipboard after Fcitx IPC connected", it) }
+                .onFailure { Log.w(TAG, "Failed to refresh clipboard after Fcitx IPC connected", it) }
         }
     }
 

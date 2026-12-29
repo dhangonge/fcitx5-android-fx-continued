@@ -35,6 +35,7 @@ class ClipboardTransferTest {
     @Volatile private var payload = original
     @Volatile private var history: List<SyncClipboardHistoryRecord>? = listOf(record(1))
     @Volatile private var etag: String? = null
+    @Volatile private var oneClipId = "one"
     @Volatile private var offline = false
     private var revision: String? = null
     private val json = Json { encodeDefaults = true }
@@ -87,7 +88,7 @@ class ClipboardTransferTest {
                         }
                     }
                     path == "/api/current" ->
-                        ex.reply("""{"id":"one","type":"image","hasImage":true,"timestamp":1000}""".toByteArray())
+                        ex.reply("""{"id":"$oneClipId","type":"image","hasImage":true,"timestamp":1000}""".toByteArray())
                     path.endsWith("/data") || "/file/" in path || "/api/image/" in path -> {
                         downloads.incrementAndGet()
                         transferred.addAndGet(payload.size)
@@ -242,9 +243,12 @@ class ClipboardTransferTest {
         account: String = "test",
         root: String? = null,
         readable: Boolean = true,
+        profile: String = "syncclipboard",
         accept: (ClipboardData) -> Boolean = { true }
     ): SyncClient.FetchResult {
-        val endpoint = SyncTarget.read(mapOf("server_address" to base, "username_syncclipboard" to account))
+        val endpoint = SyncTarget.read(mapOf(
+            "server_address" to base, "server_profile_type" to profile, "username_$profile" to account
+        ))
         return pull.fetch(
             target = endpoint,
             directory = root,
@@ -268,6 +272,34 @@ class ClipboardTransferTest {
         revision = first.revision
         assertNull(fetch().item)
         assertEquals(1, downloads.get())
+    }
+
+    @Test fun oneClipEventsRetryHistoryWithoutSavingAnotherCopy() {
+        val first = fetch(profile = "oneclip")
+        val image = requireNotNull(first.item)
+        assertEquals(1_000_000L, image.remoteTimestamp)
+        repeat(9) { assertEquals(image, fetch(profile = "oneclip").item) }
+        assertEquals(listOf(image.text), saves)
+        pull.complete()
+        revision = first.revision
+        assertNull(fetch(profile = "oneclip").item)
+        assertEquals(1, downloads.get())
+        oneClipId = "two"
+        assertNotEquals(image.text, requireNotNull(fetch(profile = "oneclip").item).text)
+        assertEquals(2, downloads.get())
+    }
+
+    @Test fun clearingOneClipDoesNotAcknowledgeThePendingItem() {
+        val first = fetch(profile = "oneclip")
+        oneClipId = ""
+        val empty = fetch(profile = "oneclip")
+        assertNull(empty.item)
+        assertNotEquals(first.revision, empty.revision)
+        pull.complete()
+        revision = empty.revision
+        oneClipId = "one"
+        assertNotNull(fetch(profile = "oneclip").item)
+        assertEquals(2, downloads.get())
     }
 
     @Test fun pendingImportSurvivesLateHistoryAndAChangedValidator() {

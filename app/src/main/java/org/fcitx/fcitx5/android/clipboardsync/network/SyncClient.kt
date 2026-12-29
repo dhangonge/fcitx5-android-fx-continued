@@ -386,7 +386,8 @@ object SyncClient {
 
             val item = json.decodeFromString<ClipboardData>(response.body?.string().orEmpty())
             if (item.id.isBlank()) {
-                return FetchResult(null, lastRevision)
+                // An empty selection also supersedes a file waiting for history to reconnect.
+                return FetchResult(null, REVISION_ONECLIP_PREFIX + "empty")
             }
             val revision = buildOneClipRevision(item)
 
@@ -714,6 +715,7 @@ object SyncClient {
                 type = "Image",
                 text = savedUri.orEmpty(),
                 hash = itemId,
+                remoteTimestamp = (timestamp * 1000).toLong(),
                 hasData = true,
                 dataName = fileName,
                 size = bytes.size.toLong(),
