@@ -91,6 +91,14 @@ jobs:
           ./gradlew :lib:voice-asr:testDebugUnitTest :app:testFxDebugUnitTest :lib:common:assembleDebugAndroidTest
           grep -h '<testsuite ' lib/voice-asr/build/test-results/testDebugUnitTest/TEST-*.xml app/build/test-results/testFxDebugUnitTest/TEST-*.xml
 
+      - name: Check exported Room schemas
+        if: matrix.build_type == 'standard'
+        run: |
+          git add -N app/schemas
+          if ! git diff --exit-code -- app/schemas; then
+            echo "::warning::Include updated Room schemas with database changes."
+          fi
+
       # The nightly job collects every APK, so only expose this fixture on development branches.
       - name: Upload isolated editor for device tests
         if: matrix.build_type == 'standard' && github.event_name == 'push' && github.ref != 'refs/heads/dev'

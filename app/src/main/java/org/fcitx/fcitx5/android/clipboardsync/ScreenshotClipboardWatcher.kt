@@ -164,7 +164,7 @@ internal class ScreenshotClipboardWatcher(
             val uri = candidate.uri.toString()
             onScreenshotClipboardUri(uri)
             withContext(Dispatchers.IO) {
-                FcitxClipboardManager.importLocalEntry(text = uri, type = candidate.mimeType)
+                FcitxClipboardManager.importLocalEntry(text = uri, attachment = true, type = candidate.mimeType)
             }
         } catch (e: CancellationException) {
             throw e

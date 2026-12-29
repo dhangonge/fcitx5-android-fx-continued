@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.widget.Toast
 import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
 
 class ClipboardCaptureActivity : Activity() {
 
@@ -18,12 +19,10 @@ class ClipboardCaptureActivity : Activity() {
             val clip = clipboardManager.primaryClip ?: return@runCatching null
             if (clip.itemCount == 0) return@runCatching null
             val item = clip.getItemAt(0)
-            item.uri?.toString()
-                ?: item.text?.toString()?.takeIf { it.isNotEmpty() }
-                ?: item.coerceToText(this)?.toString()?.takeIf { it.isNotEmpty() }
+            ClipboardContent.from(item) ?: item.coerceToText(this)?.toString()?.let { ClipboardContent(it) }
         }.getOrNull()
 
-        val messageRes = if (capturedContent.isNullOrBlank()) {
+        val messageRes = if (capturedContent == null || capturedContent.text.isBlank()) {
             R.string.manual_capture_empty
         } else if (MainService.submitCapturedClipboard(this, capturedContent, "foreground-capture")) {
             R.string.manual_capture_success

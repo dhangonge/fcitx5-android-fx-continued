@@ -24,6 +24,7 @@ import org.fcitx.fcitx5.android.clipboardsync.network.HashUtils
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient.ServerBackend
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClipboardHistoryRecord
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -125,6 +126,20 @@ class ClipboardTransferTest {
         )
         revision = result.revision
         return listOfNotNull(result.item)
+    }
+
+    @Test fun onlySavedFilesCanBecomeLocalAttachments() {
+        val path = "content://example.invalid/document"
+        current = ClipboardData(text = path)
+        val literal = poll().single()
+        assertTrue(literal.isText)
+        assertEquals(path, literal.text)
+        current = ClipboardData(type = "File", text = path)
+        assertTrue(poll().isEmpty())
+        assertEquals(0, downloads.get())
+        current = ClipboardData(type = "File", dataName = "hello.txt", hasData = true)
+        assertFalse(poll().single().isText)
+        assertEquals(1, downloads.get())
     }
 
     @Test fun unchangedHistoryAndNoEtagDownloadOnlyOnceOverTenPolls() {
@@ -567,14 +582,14 @@ class ClipboardTransferTest {
             queue.complete(entry)
         }
         offline = true
-        queue.enqueue(a, "for A")
+        queue.enqueue(a, ClipboardContent("for A"))
         assertThrows(IOException::class.java) { drain(a) }
         val saved = json.encodeToString(queue.snapshot())
         queue = PendingUploads().apply { restore(json.decodeFromString(saved)) }
         offline = false
         drain(b)
         assertTrue(uploads.isEmpty())
-        queue.enqueue(b, "for B")
+        queue.enqueue(b, ClipboardContent("for B"))
         drain(b)
         drain(a)
         assertEquals(listOf("/b/SyncClipboard.json", "/a/SyncClipboard.json"), uploads.toList())

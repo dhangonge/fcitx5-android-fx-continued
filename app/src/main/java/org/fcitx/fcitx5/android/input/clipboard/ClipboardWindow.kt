@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -165,7 +166,8 @@ class ClipboardWindow(
             }
 
             override fun onUpload(entry: ClipboardEntry) {
-                if (!MainService.submitCapturedClipboard(context, entry.text, "manual-upload")) {
+                val item = ClipboardContent(entry.text, entry.isUriEntry())
+                if (!MainService.submitCapturedClipboard(context, item, "manual-upload")) {
                     Toast.makeText(context, R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
                 }
             }

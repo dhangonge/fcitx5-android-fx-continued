@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.input.clipboard
 
 import kotlinx.coroutines.runBlocking
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.clipboard.searchClipboardEntries
 import org.fcitx.fcitx5.android.data.clipboard.searchMediaEntries
@@ -56,12 +57,31 @@ class ClipboardManagementTest {
     }
 
     @Test
+    fun typedPathsAndRealDocumentsAreDifferentClipboardItems() {
+        for (path in listOf("file:///sample.jpg", "content://example.invalid/photo")) {
+            val text = ClipboardContent.from(path, null)!!
+            val uri = ClipboardContent.from(null, path)!!
+            assertFalse(text.attachment)
+            assertTrue(uri.attachment)
+            assertEquals(uri, ClipboardContent.from("caption", path))
+            val literal = ClipboardEntry(text = path)
+            assertFalse(literal.isUriEntry())
+            val media = literal.copy(attachment = true)
+            assertTrue(media.isUriEntry())
+            assertEquals(listOf(media), searchMediaEntries(listOf(literal, media), "", ClipboardCategory.All) {
+                error("An empty query must not access the provider")
+            })
+        }
+        assertFalse(ClipboardContent.from(null, "https://example.org")!!.attachment)
+    }
+
+    @Test
     fun mediaUsesTheSameCategoriesAsHistory() {
         val entries = listOf(
-            ClipboardEntry(id = 1, text = "file:///test.jpg", timestamp = 1, pinned = true),
-            ClipboardEntry(id = 2, text = "content://images/test.jpg", timestamp = 2,
+            ClipboardEntry(id = 1, attachment = true, text = "file:///test.jpg", timestamp = 1, pinned = true),
+            ClipboardEntry(id = 2, attachment = true, text = "content://images/test.jpg", timestamp = 2,
                 source = ClipboardEntry.SOURCE_REMOTE),
-            ClipboardEntry(id = 3, text = "content://images/test.png", timestamp = 3,
+            ClipboardEntry(id = 3, attachment = true, text = "content://images/test.png", timestamp = 3,
                 source = ClipboardEntry.SOURCE_REMOTE, pinned = true),
             ClipboardEntry(id = 4, text = "test.jpg", timestamp = 4)
         )

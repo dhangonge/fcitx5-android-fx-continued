@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.clipboardsync
 
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -36,7 +37,7 @@ class SyncTargetTest {
         assertEquals("https://b.invalid", SyncTarget.read(settings).address)
         val cleared = SyncTarget.read(settings + ("server_address" to "   "))
         assertEquals("", cleared.address)
-        assertNull(queue.enqueue(cleared, "private"))
+        assertNull(queue.enqueue(cleared, ClipboardContent("private")))
         assertEquals("", SyncTarget.read(settings - "server_address_syncclipboard").address)
         assertEquals("", SyncTarget.read(settings - "server_profile_type").address)
     }
@@ -121,9 +122,9 @@ class SyncTargetTest {
     }
 
     @Test fun switchingServersWhileOfflineAndRestartingDoesNotRedirectUploads() {
-        queue.enqueue(a, "offline-a")
+        queue.enqueue(a, ClipboardContent("offline-a"))
         assertNull(queue.next(b))
-        queue.enqueue(b, "new-b")
+        queue.enqueue(b, ClipboardContent("new-b"))
         val serialized = Json.encodeToString(queue.snapshot())
         assertFalse(serialized.contains("test-only"))
         assertFalse(serialized.contains("alice"))
@@ -138,39 +139,68 @@ class SyncTargetTest {
         queue.restore(Json.decodeFromString("""[{"content":"old","enqueuedAt":1}]"""))
         assertNull(queue.next(a))
         assertNull(queue.next(b))
-        queue.enqueue(a, "old")
+        queue.enqueue(a, ClipboardContent("old"))
         assertEquals(2, queue.snapshot().size)
         assertEquals("old", queue.next(a)?.content)
     }
 
     @Test fun accountAndProfileAreIsolatedButPasswordRotationKeepsQueue() {
-        queue.enqueue(a, "a")
+        queue.enqueue(a, ClipboardContent("a"))
         assertNull(queue.next(target(user = "bob")))
         assertNull(queue.next(target(profile = "custom")))
         val updated = target(password = "updated")
         assertFalse(updated.matches(a))
         assertEquals("a", queue.next(updated)?.content)
-        assertNull(queue.enqueue(target(address = ""), "missing target"))
+        assertNull(queue.enqueue(target(address = ""), ClipboardContent("missing target")))
     }
 
     @Test fun echoAndLateCompletionCannotDropOtherEntries() {
-        val inFlight = queue.enqueue(a, "same")!!
-        queue.enqueue(b, "same")
-        queue.enqueue(a, "other")
-        val repeated = queue.enqueue(a, "same")!!
+        val inFlight = queue.enqueue(a, ClipboardContent("same"))!!
+        queue.enqueue(b, ClipboardContent("same"))
+        queue.enqueue(a, ClipboardContent("other"))
+        val repeated = queue.enqueue(a, ClipboardContent("same"))!!
         assertFalse(queue.complete(inFlight))
         assertNull(queue.next(b, repeated))
         assertSame(repeated, queue.next(a, repeated))
-        assertTrue(queue.acknowledge(a, "same"))
+        assertTrue(queue.acknowledge(a, ClipboardContent("same")))
         assertEquals("other", queue.next(a)?.content)
         assertEquals("same", queue.next(b)?.content)
     }
 
+    @Test fun typedPathAndDocumentSurviveOfflineQueueIndependently() {
+        val path = "content://example.invalid/document"
+        val literal = ClipboardContent(path)
+        val file = ClipboardContent(path, attachment = true)
+        queue.enqueue(a, literal)
+        queue.enqueue(a, file)
+        assertEquals(2, queue.snapshot().size)
+        val restored = PendingUploads()
+        restored.restore(Json.decodeFromString(Json.encodeToString(queue.snapshot())))
+        assertEquals(false, restored.next(a)?.attachment)
+        assertTrue(restored.acknowledge(a, literal))
+        assertEquals(true, restored.next(a)?.attachment)
+        assertFalse(restored.acknowledge(a, literal))
+        assertTrue(restored.acknowledge(a, file))
+        assertNull(restored.next(a))
+    }
+
+    @Test fun oldAmbiguousQueueItemsAreNotReadOrSentAsPaths() {
+        queue.restore(listOf(
+            PendingUploadEntry("file:///test.txt", a.identity),
+            PendingUploadEntry("content://example.invalid/test", a.identity),
+            PendingUploadEntry("plain", a.identity)
+        ))
+        assertEquals("plain", queue.next(a)?.content)
+        assertTrue(queue.acknowledge(a, ClipboardContent("plain")))
+        assertNull(queue.next(a))
+        assertNull(queue.enqueue(a, ClipboardContent("not a document", attachment = true)))
+    }
+
     @Test fun boundedQueueKeepsNewestAndDeduplicatesPerTarget() {
-        repeat(70) { queue.enqueue(a, it.toString()) }
+        repeat(70) { queue.enqueue(a, ClipboardContent(it.toString())) }
         assertEquals(50, queue.snapshot().size)
         assertEquals("20", queue.next(a)?.content)
-        queue.enqueue(a, "20")
+        queue.enqueue(a, ClipboardContent("20"))
         assertEquals("21", queue.next(a)?.content)
         assertEquals(50, queue.snapshot().size)
     }

@@ -138,7 +138,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         val normalizedEntry = normalizeEntry(entry)
         if (normalizedEntry.text.isBlank()) return normalizedEntry
         return try {
-            clbDao.find(normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source)?.let {
+            clbDao.find(
+                normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source, normalizedEntry.attachment
+            )?.let {
                 val updated = it.copy(
                     timestamp = normalizedEntry.timestamp,
                     originalText = normalizedEntry.originalText,
@@ -269,7 +271,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     suspend fun updateText(id: Int, text: String) {
         lastEntry?.let {
-            if (id == it.id) updateLastEntry(it.copy(text = text))
+            if (id == it.id && !it.attachment) updateLastEntry(it.copy(text = text))
         }
         clbDao.updateText(id, text)
     }
@@ -336,6 +338,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     suspend fun importRemoteEntry(
         text: String,
+        attachment: Boolean,
         originalText: String = "",
         originalRootUri: String = "",
         type: String = android.content.ClipDescription.MIMETYPE_TEXT_PLAIN,
@@ -353,6 +356,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                     timestamp = timestamp,
                     type = type,
                     source = ClipboardEntry.SOURCE_REMOTE,
+                    attachment = attachment,
                     sensitive = sensitive
                 ),
                 notifyListeners = notifyListeners
@@ -362,6 +366,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     suspend fun importLocalEntry(
         text: String,
+        attachment: Boolean,
         type: String = android.content.ClipDescription.MIMETYPE_TEXT_PLAIN,
         timestamp: Long = System.currentTimeMillis(),
         sensitive: Boolean = false,
@@ -375,6 +380,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                     timestamp = timestamp,
                     type = type,
                     source = ClipboardEntry.SOURCE_LOCAL,
+                    attachment = attachment,
                     sensitive = sensitive
                 ),
                 notifyListeners = notifyListeners
@@ -452,9 +458,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     private fun ClipboardEntry.remoteSuppressionContent(): String? {
         if (source != ClipboardEntry.SOURCE_REMOTE) return null
         if (isUriEntry()) {
-            return originalText
-                .takeIf { it.startsWith("content://") || it.startsWith("file://") }
-                ?: text.takeIf { it.startsWith("content://") || it.startsWith("file://") }
+            return originalText.takeIf { ClipboardContent.isDocumentUri(it) } ?: text
         }
         return originalText.ifBlank { text }.takeIf { it.isNotBlank() }
     }

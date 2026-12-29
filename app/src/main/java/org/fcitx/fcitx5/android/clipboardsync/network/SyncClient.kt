@@ -112,15 +112,23 @@ object SyncClient {
                 throw UnsupportedOperationException("ClipCascade uses a live websocket session instead of polling")
             }
         }
-        val item = result.item
-        return if (item != null && !filter.accepts(item)) result.copy(item = null) else result
+        val item = result.item ?: return result
+        // A file needs a local URI returned by save(), never a path from server metadata.
+        if (!item.isText && item.text != download.localUri) return result.copy(item = null)
+        return if (filter.accepts(item)) result else result.copy(item = null)
     }
 
     private class Download(
-        val save: IncomingFile,
+        private val store: IncomingFile,
         private val filter: SyncFilterPrefs.State,
         private val accept: (ClipboardData) -> Boolean
     ) {
+        var localUri: String? = null
+            private set
+
+        fun save(name: String, bytes: ByteArray, mime: String) =
+            store(name, bytes, mime).also { localUri = it }
+
         fun allows(data: ClipboardData) = filter.accepts(data, metadataOnly = true) && accept(data)
 
         fun read(body: ResponseBody?, name: String, text: Boolean): ByteArray? {
@@ -149,7 +157,7 @@ object SyncClient {
         backend: ServerBackend,
         content: String,
         onFileRead: (ByteArray) -> Unit = {},
-        attachment: Uri? = content.toClipboardUriOrNull()
+        attachment: Uri? = null
     ) {
         when (backend) {
             ServerBackend.SYNCCLIPBOARD -> putSyncClipboard(
@@ -804,7 +812,7 @@ object SyncClient {
         context: Context,
         content: String,
         onFileRead: (ByteArray) -> Unit = {},
-        attachment: Uri? = content.toClipboardUriOrNull()
+        attachment: Uri? = null
     ): ClipCascadeClipboardData {
         if (attachment == null) return ClipCascadeClipboardData(payload = content, type = "text")
         val bytes = readClipboardUriBytes(context, attachment)
@@ -1283,10 +1291,6 @@ object SyncClient {
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
         }.getOrNull()
-    }
-
-    private fun String.toClipboardUriOrNull(): Uri? {
-        return if (startsWith("content://") || startsWith("file://")) Uri.parse(this) else null
     }
 
     private fun buildRevisionToken(data: ClipboardData): String? {

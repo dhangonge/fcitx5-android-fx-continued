@@ -11,6 +11,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import org.fcitx.fcitx5.android.common.ClipboardMetadata
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardOrigin
 import org.fcitx.fcitx5.android.utils.timestamp
 
@@ -33,7 +34,9 @@ data class ClipboardEntry(
     @ColumnInfo(defaultValue = "0")
     val deleted: Boolean = false,
     @ColumnInfo(defaultValue = "0")
-    val sensitive: Boolean = false
+    val sensitive: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val attachment: Boolean = false
 ) {
     companion object {
         const val BULLET = "•"
@@ -50,13 +53,12 @@ data class ClipboardEntry(
             val desc = clipData.description
             // TODO: handle multiple items (when does this happen?)
             val item = clipData.getItemAt(0) ?: return null
-            val str = item.text?.toString()
-                ?: item.uri?.toString()
-                ?: return null
+            val content = ClipboardContent.from(item) ?: return null
+            val str = content.text
             val origin = ClipboardOrigin.from(desc)
             // The watcher imports each capture directly, including bursts Android coalesces.
             if (origin.fromScreenshotWatcher) return null
-            val filtered = origin.transform(str, transformer)
+            val filtered = if (content.attachment) str else origin.transform(str, transformer)
             val source = if (origin.remote) SOURCE_REMOTE else SOURCE_LOCAL
             val originalRootUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && source == SOURCE_REMOTE) {
                 desc.extras?.getString(ClipboardMetadata.EXTRA_REMOTE_ROOT_URI).orEmpty()
@@ -68,16 +70,15 @@ data class ClipboardEntry(
                 originalText = if (origin.remote && filtered != str) str else "",
                 originalRootUri = originalRootUri,
                 timestamp = clipData.timestamp(),
-                type = desc.getMimeType(0),
+                type = if (content.attachment) desc.getMimeType(0) else ClipDescription.MIMETYPE_TEXT_PLAIN,
+                attachment = content.attachment,
                 source = source,
                 sensitive = origin.sensitive
             )
         }
     }
 
-    fun isUriEntry(): Boolean {
-        return text.startsWith("content://") || text.startsWith("file://")
-    }
+    fun isUriEntry() = attachment && ClipboardContent.isDocumentUri(text)
 
     fun isRemoteTextEntry(): Boolean {
         return source == SOURCE_REMOTE && !isUriEntry()

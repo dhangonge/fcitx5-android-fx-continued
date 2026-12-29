@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.clipboardsync
 import kotlinx.serialization.Serializable
 import org.fcitx.fcitx5.android.clipboardsync.network.HashUtils
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient.ServerBackend
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
 
 /** A single settings snapshot keeps the address, account and transport together during IO. */
 internal class SyncTarget private constructor(
@@ -99,8 +100,19 @@ internal class PendingUploadEntry(
     val content: String,
     // Older queues have no destination. Never guess one from the settings at startup.
     val target: String? = null,
-    val enqueuedAt: Long = System.currentTimeMillis()
-)
+    val enqueuedAt: Long = System.currentTimeMillis(),
+    // Old queues did not distinguish a typed path from an actual document.
+    val attachment: Boolean? = null
+) {
+    fun toClipboardContent(): ClipboardContent? {
+        val uri = ClipboardContent.isDocumentUri(content)
+        if ((attachment == null && uri) || (attachment == true && !uri)) return null
+        return ClipboardContent(content, attachment == true)
+    }
+
+    fun matches(target: SyncTarget, item: ClipboardContent) =
+        this.target == target.identity && toClipboardContent() == item
+}
 
 internal class PendingUploads {
     private val entries = mutableListOf<PendingUploadEntry>()
@@ -112,22 +124,26 @@ internal class PendingUploads {
 
     fun snapshot() = entries.toList()
 
-    fun enqueue(target: SyncTarget, content: String): PendingUploadEntry? {
-        if (content.isBlank() || target.address.isBlank()) return null
-        entries.removeAll { it.target == target.identity && it.content == content }
-        val entry = PendingUploadEntry(content, target.identity)
+    fun enqueue(target: SyncTarget, item: ClipboardContent): PendingUploadEntry? {
+        if (item.text.isBlank() || target.address.isBlank()) return null
+        if (item.attachment && !ClipboardContent.isDocumentUri(item.text)) return null
+        entries.removeAll { it.matches(target, item) }
+        val entry = PendingUploadEntry(item.text, target.identity, attachment = item.attachment)
         entries.add(entry)
         if (entries.size > LIMIT) entries.removeAt(0)
         return entry
     }
 
     fun next(target: SyncTarget, only: PendingUploadEntry? = null): PendingUploadEntry? =
-        entries.firstOrNull { it.target == target.identity && (only == null || it === only) }
+        entries.firstOrNull {
+            it.target == target.identity && (only == null || it === only) &&
+                it.toClipboardContent() != null
+        }
 
     fun complete(entry: PendingUploadEntry) = entries.remove(entry)
 
-    fun acknowledge(target: SyncTarget, content: String) =
-        entries.removeAll { it.target == target.identity && it.content == content }
+    fun acknowledge(target: SyncTarget, item: ClipboardContent) =
+        entries.removeAll { it.matches(target, item) }
 
     private companion object {
         const val LIMIT = 50

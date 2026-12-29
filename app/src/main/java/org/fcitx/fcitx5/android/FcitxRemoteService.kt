@@ -16,6 +16,7 @@ import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.core.reloadPinyinDict
 import org.fcitx.fcitx5.android.core.reloadQuickPhrase
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardOrigin
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardTransformers
@@ -92,10 +93,14 @@ class FcitxRemoteService : Service() {
             sensitive: Boolean
         ) {
             checkCaller()
-            val filteredText = ClipboardOrigin(remote = true, sensitive = sensitive).transform(text, null)
+            // The IPC sender supplies the original local URI only for downloaded files.
+            val attachment = text == originalText && ClipboardContent.isDocumentUri(text)
+            val origin = ClipboardOrigin(remote = true, sensitive = sensitive)
+            val filteredText = if (attachment) text else origin.transform(text, null)
             runBlocking {
                 ClipboardManager.importRemoteEntry(
                     text = filteredText,
+                    attachment = attachment,
                     originalText = when {
                         originalText.isNotEmpty() -> originalText
                         filteredText != text -> text
