@@ -71,6 +71,7 @@ class CandidatePageMotionTest {
         val arrive = CandidatePageMotion.Spring(-80f, -300f, -700f)
         assertTrue(arrive.offset(1.0 / 120) in -300f..-80f)
         assertTrue(arrive.offset(1.0 / 60) < arrive.offset(1.0 / 120))
+        assertTrue(abs(arrive.offset(0.25) + 300f) < 3f)
         assertTrue(abs(arrive.offset(0.6) + 300f) < 0.04f)
         assertTrue(arrive.isAtRest(0.6, arrive.offset(0.6)))
     }

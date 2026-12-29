@@ -141,9 +141,13 @@ internal class CandidateSwipeListener(
 
     override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-            // Never allow a tap to select a row that doesn't match the content under the finger.
-            if (phase == Phase.AwaitingPage || phase == Phase.Arriving) return true
-            cancel() // A new touch can immediately take over after a rejected swipe.
+            if (phase == Phase.AwaitingPage) return true
+            // Once the residual motion fits inside touch slop, let a new tap or swipe
+            // take over instead of locking input for the entire spring tail.
+            if (phase == Phase.Arriving && abs(offset + incomingSide * bounds.width()) >
+                configuration.scaledTouchSlop
+            ) return true
+            cancel()
             if (canTrack(rv)) beginTracking(rv, e)
             return false
         }
@@ -335,7 +339,8 @@ internal class CandidateSwipeListener(
             return
         }
         val width = bounds.width().toFloat()
-        offset = x.coerceIn(-width, width)
+        // A fast reversal must never pull a preview through the opposite edge.
+        offset = if (incomingSide < 0f) x.coerceIn(0f, width) else x.coerceIn(-width, 0f)
         rv.invalidate()
         Choreographer.getInstance().postFrameCallback(frame)
     }

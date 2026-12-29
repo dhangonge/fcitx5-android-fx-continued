@@ -13,6 +13,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.animation.DecelerateInterpolator
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.withSave
@@ -114,6 +115,13 @@ class CandidateItemUi(
                     ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
                 ) > 0f
             }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val handled = super.onTouchEvent(event)
+            // A swipe cancels the child's press before capturing the outgoing page.
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) resetMotion()
+            return handled
+        }
 
         override fun setPressed(pressed: Boolean) {
             val changed = pressed != isPressed

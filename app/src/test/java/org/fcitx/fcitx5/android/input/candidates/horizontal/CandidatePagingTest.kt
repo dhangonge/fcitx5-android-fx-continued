@@ -19,6 +19,13 @@ class CandidatePagingTest {
         assertEquals(listOf(5), rows(40, 40, 40, 40, 40).map { it.widths.size })
     }
 
+    @Test fun longLabelsCanReclaimSpaceNotUsedByShortNeighbors() {
+        val mixed = rows(400, 40, 40).single()
+        assertEquals(listOf(217, 40, 40), mixed.widths.toList())
+        assertEquals(listOf(140, 40, 40), rows(140, 40, 40).single().widths.toList())
+        assertEquals(listOf(149, 149), rows(300, 300, 300, 300, 300).last().widths.toList())
+    }
+
     @Test fun preservesEveryEngineIndexAndFitsEveryRow() {
         for (viewport in 37..401) {
             val widths = intArrayOf(400, 43, 81, 73, 280, 20, 400, 110, 65)

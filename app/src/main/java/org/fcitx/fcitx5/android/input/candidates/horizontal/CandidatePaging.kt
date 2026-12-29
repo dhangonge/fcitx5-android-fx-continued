@@ -37,7 +37,23 @@ internal object CandidatePaging {
         ends += widths.size
         return ends.mapIndexed { index, end ->
             val start = ends.getOrElse(index - 1) { 0 }
-            Row(start, widths.subList(start, end).map { it - divider }.toIntArray())
+            val cells = IntArray(end - start) { widths[start + it] - divider }
+            // The cap only sets row breaks. Give spare space back to compressed words
+            // before distributing it as blank padding, including in NeverFillWidth.
+            var extra = viewport - cells.sum() - divider * cells.size
+            while (extra > 0) {
+                val clipped = cells.indices.count { cells[it] < naturalWidths[start + it] }
+                if (clipped == 0) break
+                val share = (extra / clipped).coerceAtLeast(1)
+                for (slot in cells.indices) {
+                    val needed = naturalWidths[start + slot] - cells[slot]
+                    if (needed <= 0) continue
+                    val restored = minOf(needed, share, extra)
+                    cells[slot] += restored
+                    extra -= restored
+                }
+            }
+            Row(start, cells)
         }
     }
 

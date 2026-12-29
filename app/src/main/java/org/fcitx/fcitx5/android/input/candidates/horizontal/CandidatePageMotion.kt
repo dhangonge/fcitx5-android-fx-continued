@@ -69,7 +69,7 @@ internal object CandidatePageMotion {
             abs(offset - target) < 0.5f && abs(velocity(seconds)) < 5f
 
         private companion object {
-            const val FREQUENCY = 19f
+            const val FREQUENCY = 26f
         }
     }
 }
