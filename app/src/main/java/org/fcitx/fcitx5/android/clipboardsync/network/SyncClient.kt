@@ -7,6 +7,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -230,6 +231,27 @@ object SyncClient {
         )
     }
 
+    // The current endpoint supplies an HTTP validator. History only carries the content hash.
+    @Serializable
+    private data class CurrentRevision(val etag: String? = null, val token: String? = null) {
+        fun encode(): String? = when {
+            etag == null -> token
+            token?.startsWith(REVISION_HASH_PREFIX) == true -> REVISION_CURRENT_PREFIX + json.encodeToString(this)
+            else -> REVISION_ETAG_PREFIX + etag
+        }
+
+        companion object {
+            fun decode(value: String?): CurrentRevision = when {
+                value == null -> CurrentRevision()
+                value.startsWith(REVISION_CURRENT_PREFIX) -> runCatching {
+                    json.decodeFromString<CurrentRevision>(value.removePrefix(REVISION_CURRENT_PREFIX))
+                }.getOrElse { CurrentRevision() }
+                value.startsWith(REVISION_ETAG_PREFIX) -> CurrentRevision(etag = value.removePrefix(REVISION_ETAG_PREFIX))
+                else -> CurrentRevision(token = value)
+            }
+        }
+    }
+
     private fun fetchSyncClipboardCurrent(
         save: IncomingFile,
         serverUrl: String,
@@ -238,18 +260,20 @@ object SyncClient {
         lastRevision: String?,
         preDownloadFilter: ((ClipboardData) -> Boolean)?
     ): FetchResult {
-        val previousEtag = lastRevision
-            ?.takeIf { it.startsWith(REVISION_ETAG_PREFIX) }
-            ?.removePrefix(REVISION_ETAG_PREFIX)
-
-        val (partialData, newEtag) = fetchClipboardJson(serverUrl, username, pass, previousEtag)
+        val previous = CurrentRevision.decode(lastRevision)
+        val (partialData, newEtag) = fetchClipboardJson(serverUrl, username, pass, previous.etag)
         if (partialData == null) {
-            val revision = newEtag?.let { REVISION_ETAG_PREFIX + it } ?: lastRevision
+            val revision = previous.copy(etag = newEtag ?: previous.etag).encode()
             return FetchResult(null, revision, unchanged = true)
         }
         val token = buildRevisionToken(partialData)
-        val revision = newEtag?.let { REVISION_ETAG_PREFIX + it } ?: token
-        if (lastRevision != null && (revision == lastRevision || token == lastRevision)) {
+        val revision = CurrentRevision(newEtag, token).encode()
+        val unchanged = if (previous.token != null && token != null) {
+            token == previous.token
+        } else {
+            newEtag != null && newEtag == previous.etag
+        }
+        if (unchanged) {
             return FetchResult(null, revision, unchanged = true)
         }
         if (preDownloadFilter?.invoke(partialData) == false) return FetchResult(null, revision)
@@ -290,7 +314,7 @@ object SyncClient {
             return bootstrapCursor?.let { currentResult.withHistory(it) } ?: currentResult
         }
 
-        val queriedRecords = mutableListOf<SyncClipboardHistoryRecord>()
+        val queriedRecords = linkedMapOf<String, SyncClipboardHistoryRecord>()
         var page = 1
         while (true) {
             val pageRecords = querySyncClipboardHistoryPage(
@@ -300,17 +324,20 @@ object SyncClient {
                 page = page,
                 modifiedAfter = cursor.modifiedAfter
             ) ?: return null
-            if (pageRecords.isEmpty()) {
-                break
+            val count = queriedRecords.size
+            for (record in pageRecords) {
+                val id = syncClipboardHistoryProfileId(record)
+                val old = queriedRecords[id]
+                if (old == null || historyRecordModifiedAtMillis(record) > historyRecordModifiedAtMillis(old)) {
+                    queriedRecords[id] = record
+                }
             }
-            queriedRecords += pageRecords
-            if (pageRecords.size < SYNCCLIPBOARD_HISTORY_PAGE_SIZE) {
-                break
-            }
+            // Some servers ignore page and keep returning the same full page.
+            if (pageRecords.size < SYNCCLIPBOARD_HISTORY_PAGE_SIZE || queriedRecords.size == count) break
             page += 1
         }
 
-        val sortedRecords = filterAndSortHistoryRecords(queriedRecords, cursor)
+        val sortedRecords = filterAndSortHistoryRecords(queriedRecords.values, cursor)
         if (sortedRecords.isEmpty()) {
             // Re-selecting a previous item does not necessarily advance history.
             return fetchSyncClipboardCurrent(
@@ -325,8 +352,8 @@ object SyncClient {
             val metadata = historyRecordToClipboardData(record)
             if (preDownloadFilter?.invoke(metadata) == false) continue
             val revision = buildRevisionToken(metadata)
-            if (revision != null && revision == cursor.currentRevision) {
-                return FetchResult(null, revision, unchanged = true).withHistory(nextCursor)
+            if (revision != null && revision == CurrentRevision.decode(cursor.currentRevision).token) {
+                return FetchResult(null, cursor.currentRevision, unchanged = true).withHistory(nextCursor)
             }
             val data = if (record.hasData) {
                 downloadSyncClipboardHistoryData(save, serverUrl, username, pass, record, metadata)
@@ -1004,14 +1031,12 @@ object SyncClient {
     }
 
     private fun filterAndSortHistoryRecords(
-        records: List<SyncClipboardHistoryRecord>,
+        records: Collection<SyncClipboardHistoryRecord>,
         cursor: SyncClipboardHistoryCursor
     ): List<SyncClipboardHistoryRecord> {
         val cursorMillis = parseIsoTimestampMillis(cursor.modifiedAfter)
         val seenIds = cursor.seenProfileIdsAtModifiedAfter.toHashSet()
-        return records
-            .distinctBy(::syncClipboardHistoryProfileId)
-            .asSequence()
+        return records.asSequence()
             .filter { record ->
                 val modifiedAt = historyRecordModifiedAtMillis(record)
                 when {
@@ -1331,6 +1356,7 @@ object SyncClient {
         return base + normalizedPath
     }
 
+    private const val REVISION_CURRENT_PREFIX = "synccurrent:"
     private const val REVISION_ETAG_PREFIX = "etag:"
     private const val REVISION_HASH_PREFIX = "hash:"
     private const val REVISION_SYNCCLIPBOARD_HISTORY_PREFIX = "synchistory:"

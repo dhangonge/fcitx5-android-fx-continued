@@ -28,6 +28,8 @@ class ClipboardTransferTest {
     private val downloads = AtomicInteger()
     private val transferred = AtomicInteger()
     private val conditional = AtomicInteger()
+    private val historyRequests = AtomicInteger()
+    @Volatile private var historyPage: ((Int) -> List<SyncClipboardHistoryRecord>)? = null
     private val uploads = CopyOnWriteArrayList<String>()
     private val original = ByteArray(4096) { it.toByte() }
     @Volatile private var payload = original
@@ -57,7 +59,9 @@ class ClipboardTransferTest {
                 val body = ex.requestBody.use { it.readBytes() }
                 when {
                     path.endsWith("/api/history/query") -> {
-                        val page = history
+                        historyRequests.incrementAndGet()
+                        val number = body.toString(Charsets.UTF_8).substringAfter("page=").substringBefore('&').toInt()
+                        val page = historyPage?.invoke(number) ?: history
                         if (page == null) ex.reply(byteArrayOf(), 404)
                         else ex.reply(json.encodeToString(page).toByteArray())
                     }
@@ -132,6 +136,67 @@ class ClipboardTransferTest {
         assertEquals(3, downloads.get())
     }
 
+    @Test fun lateHistoryAfterConditionalResponseDoesNotDownloadTheCurrentImageAgain() {
+        etag = "W/\"one\""
+        val first = poll().single()
+        assertTrue(poll().isEmpty())
+        history = listOf(record(2))
+        assertTrue(poll().isEmpty())
+        assertTrue(poll().isEmpty())
+        assertEquals(2, conditional.get())
+        assertEquals(1, downloads.get())
+
+        payload = original.reversedArray()
+        etag = "\"two\""
+        assertNotEquals(first.text, poll().single().text)
+        assertEquals(2, downloads.get())
+    }
+
+    @Test fun changedOrMissingEtagKeepsAnUnchangedHashAndUpgradesOldValidators() {
+        history = null
+        etag = "\"old\""
+        revision = "etag:\"old\""
+        assertTrue(poll().isEmpty())
+        assertEquals(1, conditional.get())
+        etag = "\"new\""
+        assertNotNull(poll().single())
+        etag = "\"newer\""
+        assertTrue(poll().isEmpty())
+        etag = null
+        assertTrue(poll().isEmpty())
+        assertEquals(1, downloads.get())
+        payload = original.reversedArray()
+        assertEquals(1, poll().size)
+        assertEquals(2, downloads.get())
+    }
+
+    @Test fun repeatedFullHistoryPageStopsWhenItDoesNotAddItems() {
+        poll()
+        val records = List(50) { record(2).copy(hash = "updated-$it") }
+        historyPage = { page -> if (page <= 3) records else emptyList() }
+        assertEquals(1, poll().size)
+        assertEquals(3, historyRequests.get())
+        assertEquals(2, downloads.get())
+    }
+
+    @Test fun overlappingHistoryPagesKeepNewerEditsAndContinueToTheLastPage() {
+        poll()
+        val first = List(50) { record(2).copy(hash = "entry-$it") }
+        val second = first.takeLast(1) + List(49) { record(3).copy(hash = "next-$it") }
+        val newest = record(4).copy(hash = first.first().hash)
+        historyPage = { page ->
+            when (page) {
+                1 -> first
+                2 -> second
+                3 -> listOf(newest)
+                else -> emptyList()
+            }
+        }
+        assertEquals(newest.hash, poll().single().hash)
+        assertEquals(4, historyRequests.get())
+        assertEquals(2, downloads.get())
+    }
+
     @Test fun latestEligibleHistoryItemIsTheOnlyDownloadAndIsNotFetchedAgain() {
         poll()
         payload = original.reversedArray()
@@ -203,6 +268,18 @@ class ClipboardTransferTest {
         revision = first.revision
         assertNull(fetch().item)
         assertEquals(1, downloads.get())
+    }
+
+    @Test fun pendingImportSurvivesLateHistoryAndAChangedValidator() {
+        etag = "\"one\""
+        val first = requireNotNull(fetch().item)
+        history = listOf(record(2))
+        assertEquals(first, fetch().item)
+        etag = "\"two\""
+        assertEquals(first, fetch().item)
+        assertEquals(first, fetch().item)
+        assertEquals(1, downloads.get())
+        assertEquals(1, saves.size)
     }
 
     @Test fun newerSelectionReplacesTheUncommittedFileWithoutReplayingIt() {
