@@ -12,6 +12,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.Credentials
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -432,49 +433,50 @@ object SyncClient {
         content: String,
         onFileRead: (ByteArray) -> Unit
     ) {
+        val uri = content.toClipboardUriOrNull()
+        if (uri == null) {
+            putSyncClipboardText(serverUrl, username, pass, content)
+            return
+        }
+        val fileName = getFileName(context, uri) ?: "unknown_file"
+        val bytes = readClipboardUriBytes(context, uri)
+            ?: throw StaleClipboardContentException("Clipboard URI is no longer readable")
+        putSyncClipboardFile(serverUrl, username, pass, fileName, bytes, onFileRead)
+    }
+
+    private fun fileUrl(base: String, name: String) =
+        base.toHttpUrl().newBuilder().addPathSegment("file").addPathSegment(name).build()
+
+    internal fun putSyncClipboardFile(
+        serverUrl: String,
+        username: String,
+        pass: String,
+        fileName: String,
+        bytes: ByteArray,
+        onFileRead: (ByteArray) -> Unit
+    ) {
         val (baseUrl, jsonUrl) = getBaseAndJsonUrl(serverUrl)
         val credential = Credentials.basic(username, pass)
-        val uri = content.toClipboardUriOrNull()
+        val request = Request.Builder()
+            .url(fileUrl(baseUrl, fileName))
+            .header("Authorization", credential)
+            .put(bytes.toRequestBody(OCTET_STREAM_TYPE))
+            .build()
 
-        try {
-            if (uri != null) {
-                val fileName = getFileName(context, uri) ?: "unknown_file"
-                val bytes = readClipboardUriBytes(context, uri)
-                    ?: throw StaleClipboardContentException("Clipboard URI is no longer readable: $uri")
-
-                Log.d(TAG, "[Push] Uploading file (${bytes.size} bytes)")
-                val fileUrl = "${baseUrl}file/$fileName"
-                val fileBody = bytes.toRequestBody(OCTET_STREAM_TYPE)
-                val fileReq = Request.Builder()
-                    .url(fileUrl)
-                    .header("Authorization", credential)
-                    .put(fileBody)
-                    .build()
-
-                client.newCall(fileReq).execute().use {
-                    if (!it.isSuccessful) throw IOException("File upload failed: ${it.code}")
-                }
-
-                val data = ClipboardData(
-                    type = "File",
-                    text = fileName,
-                    // SyncClipboard server rejects Android-side file hashes here.
-                    // Leave it empty and let the server accept the uploaded file metadata.
-                    hash = "",
-                    hasData = true,
-                    dataName = fileName,
-                    size = bytes.size.toLong()
-                )
-
-                uploadSyncClipboardJson(jsonUrl, credential, data)
-                onFileRead(bytes)
-            } else {
-                putSyncClipboardText(serverUrl, username, pass, content)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "[Push] Error", e)
-            throw e
+        onFileRead(bytes)
+        client.newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("File upload failed: ${it.code}")
         }
+        // Let the server generate its own file hash.
+        val data = ClipboardData(
+            type = "File",
+            text = fileName,
+            hash = "",
+            hasData = true,
+            dataName = fileName,
+            size = bytes.size.toLong()
+        )
+        uploadSyncClipboardJson(jsonUrl, credential, data)
     }
 
     internal fun putSyncClipboardText(serverUrl: String, username: String, pass: String, content: String) {
@@ -499,8 +501,8 @@ object SyncClient {
             if (uri != null && isImageUri(context, uri)) {
                 val bytes = readClipboardUriBytes(context, uri)
                     ?: throw StaleClipboardContentException("Clipboard image URI is no longer readable: $uri")
-                uploadOneClipImage(serverUrl, bytes)
                 onFileRead(bytes)
+                uploadOneClipImage(serverUrl, bytes)
             } else if (uri != null && !isReadableClipboardUri(context, uri)) {
                 throw StaleClipboardContentException("Clipboard URI is no longer readable: $uri")
             } else {
@@ -562,10 +564,8 @@ object SyncClient {
 
         val (baseUrl, _) = getBaseAndJsonUrl(serverUrl)
         val credential = Credentials.basic(username, pass)
-        val fileUrl = "${baseUrl}file/${data.dataName}"
-
         val fileReq = Request.Builder()
-            .url(fileUrl)
+            .url(fileUrl(baseUrl, data.dataName))
             .header("Authorization", credential)
             .get()
             .build()
@@ -1345,7 +1345,7 @@ object SyncClient {
     private fun getBaseAndJsonUrl(serverUrl: String): Pair<String, String> {
         var url = resolveUrl(serverUrl)
         if (url.endsWith("SyncClipboard.json", ignoreCase = true)) {
-            val base = url.substringBeforeLast("SyncClipboard.json")
+            val base = url.dropLast("SyncClipboard.json".length)
             return base to url
         }
         if (!url.endsWith("/")) url += "/"

@@ -10,7 +10,9 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipboardData
@@ -31,6 +33,7 @@ class ClipboardTransferTest {
     private val historyRequests = AtomicInteger()
     @Volatile private var historyPage: ((Int) -> List<SyncClipboardHistoryRecord>)? = null
     private val uploads = CopyOnWriteArrayList<String>()
+    @Volatile private var beforePutResponse: (() -> Unit)? = null
     private val original = ByteArray(4096) { it.toByte() }
     @Volatile private var payload = original
     @Volatile private var history: List<SyncClipboardHistoryRecord>? = listOf(record(1))
@@ -67,6 +70,7 @@ class ClipboardTransferTest {
                         else ex.reply(json.encodeToString(page).toByteArray())
                     }
                     ex.requestMethod == "PUT" -> {
+                        beforePutResponse?.invoke()
                         if (offline) ex.reply(byteArrayOf(), 503)
                         else {
                             uploads += path
@@ -417,6 +421,61 @@ class ClipboardTransferTest {
         assertFalse(SyncClient.contentMatches(chunks(original.copyOf(original.size - 1)), original))
         assertFalse(SyncClient.contentMatches(chunks(original + 1.toByte()), original))
         assertFalse(SyncClient.contentMatches(chunks(original.reversedArray()), original))
+    }
+
+    @Test fun theServerCanEchoTheUploadBeforeAcknowledgingIt() = runBlocking {
+        val echoes = UploadEchoes()
+        val name = "截图 1 + 2 #%.png"
+        val hash = HashUtils.calculateFileHash(name, payload)
+        val checks = CopyOnWriteArrayList<Boolean>()
+        beforePutResponse = {
+            checks += echoes.matches("a", hash, name, payload.size.toLong())
+            checks += echoes.matches("a", payload)
+            checks += echoes.matches("b", payload)
+            checks += echoes.snapshot().isEmpty()
+        }
+        val sent = echoes.upload("a") { started ->
+            SyncClient.putSyncClipboardFile("$base/sub/SYNCCLIPBOARD.JSON", "test", "test", name, payload, started)
+        }
+        assertEquals(listOf("/sub/file/$name", "/sub/SYNCCLIPBOARD.JSON"), uploads)
+        assertEquals(List(2) { listOf(true, true, false, true) }.flatten(), checks)
+        assertEquals(payload.size.toLong(), requireNotNull(sent).size)
+        val saved = Json.encodeToString(echoes.snapshot())
+        val restored = UploadEchoes().apply { restore(Json.decodeFromString(saved)) }
+        assertTrue(restored.matches("a", payload))
+        assertFalse(restored.matches("a", payload.reversedArray()))
+    }
+
+    @Test fun rejectedUploadDoesNotSuppressALaterRemoteFile() = runBlocking {
+        val echoes = UploadEchoes()
+        offline = true
+        val observed = AtomicBoolean()
+        beforePutResponse = { observed.set(echoes.matches("a", payload)) }
+        try {
+            echoes.upload("a") { started ->
+                SyncClient.putSyncClipboardFile(base, "test", "test", "photo.png", payload, started)
+            }
+            fail("Expected the server to reject the file")
+        } catch (_: IOException) {
+            assertTrue(observed.get())
+        }
+        assertFalse(echoes.matches("a", payload))
+        assertTrue(echoes.snapshot().isEmpty())
+    }
+
+    @Test fun consecutiveScreenshotsAndTextUseOnlySuccessfulRecentFiles() = runBlocking {
+        var now = 1000L
+        val echoes = UploadEchoes { now }
+        val second = original.reversedArray()
+        echoes.upload("a") { it(original) }
+        echoes.upload("a") { it(second) }
+        assertNull(echoes.upload("a") { })
+        assertTrue(echoes.matches("a", original))
+        assertTrue(echoes.matches("a", second))
+        assertFalse(echoes.matches("b", second))
+        now += 600_001L
+        assertFalse(echoes.matches("a", original))
+        assertFalse(echoes.matches("a", second))
     }
 
     @Test fun differentServerCannotDrainOfflineItemsAfterProcessRestart() {

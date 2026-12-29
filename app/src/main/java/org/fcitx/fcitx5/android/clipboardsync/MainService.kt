@@ -47,7 +47,6 @@ import org.fcitx.fcitx5.android.clipboardsync.ui.ClipboardSyncSettingsActivity
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipCascadeClient
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipCascadeClipboardData
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipboardData
-import org.fcitx.fcitx5.android.clipboardsync.network.HashUtils
 import org.fcitx.fcitx5.android.clipboardsync.network.OneClipEventClient
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient.ServerBackend
@@ -108,8 +107,6 @@ class MainService : FcitxPluginService() {
         private const val PREF_SUPPRESSED_REMOTE_ITEMS = "suppressed_remote_items"
         private const val PREF_RECENT_UPLOADED_FILES = "recent_uploaded_files"
         private const val MAX_SUPPRESSED_REMOTE_ITEMS = 256
-        private const val MAX_RECENT_UPLOADED_FILES = 64
-        private const val RECENT_UPLOADED_FILE_TTL_MS = 10 * 60 * 1000L
 
         private fun isCredentialStorageUnlocked(context: Context): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return true
@@ -284,7 +281,7 @@ class MainService : FcitxPluginService() {
     private val ignoredRemoteClipboardContents = linkedSetOf<String>()
     private val pendingUploads = PendingUploads()
     private val suppressedRemoteClipboardContents = linkedSetOf<String>()
-    private val recentUploadedFiles = mutableListOf<RecentUploadedFile>()
+    private val uploadEchoes = UploadEchoes()
     private val remotePull = RemoteClipboardPull()
     private val stateJson = Json {
         ignoreUnknownKeys = true
@@ -1532,14 +1529,7 @@ class MainService : FcitxPluginService() {
 
     private fun isRecentUploadedFileEcho(endpoint: SyncTarget, data: ClipboardData): Boolean {
         if (!isBinaryClipboardData(data) || data.hash.isBlank()) return false
-        return isRecentUpload(endpoint, data.hash, inferIncomingFileName(data), data.size)
-    }
-
-    private fun isRecentUpload(endpoint: SyncTarget, hash: String, name: String?, size: Long): Boolean {
-        pruneRecentUploadedFiles()
-        return synchronized(recentUploadedFiles) {
-            recentUploadedFiles.any { it.matches(endpoint.identity, hash, name, size) }
-        }
+        return uploadEchoes.matches(endpoint.identity, data.hash, inferIncomingFileName(data), data.size)
     }
 
     private fun saveSyncedFile(
@@ -1552,9 +1542,7 @@ class MainService : FcitxPluginService() {
         SyncMedia.add(prefs, SyncMedia.RECEIVED, bytes.size.toLong())
         if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return null
         if (!shouldAcceptIncomingBinary(name, bytes.size.toLong())) return null
-        if (synchronized(recentUploadedFiles) { recentUploadedFiles.isNotEmpty() } &&
-            isRecentUpload(endpoint, HashUtils.sha256(bytes), null, bytes.size.toLong())
-        ) return null
+        if (uploadEchoes.matches(endpoint.identity, bytes)) return null
         return SyncClient.saveIncomingBytes(this, directory, name, bytes, mimeType)
             ?: throw IOException("Could not save incoming clipboard file")
     }
@@ -1698,19 +1686,18 @@ class MainService : FcitxPluginService() {
                 }
             }
 
-        recentUploadedFiles.clear()
         prefs.getString(PREF_RECENT_UPLOADED_FILES, null)
             ?.takeIf { it.isNotBlank() }
             ?.let { serialized ->
                 runCatching {
                     stateJson.decodeFromString<List<RecentUploadedFile>>(serialized)
                 }.onSuccess { restored ->
-                    recentUploadedFiles += restored
+                    uploadEchoes.restore(restored)
+                    if (uploadEchoes.snapshot().size != restored.size) persistRecentUploadedFiles()
                 }.onFailure { error ->
                     Log.w(TAG, "[State] Failed to restore recent uploaded files", error)
                 }
             }
-        pruneRecentUploadedFiles()
     }
 
     private fun persistPendingUploadsLocked() {
@@ -1730,7 +1717,7 @@ class MainService : FcitxPluginService() {
 
     private fun persistRecentUploadedFiles() {
         prefs.edit()
-            .putString(PREF_RECENT_UPLOADED_FILES, stateJson.encodeToString(synchronized(recentUploadedFiles) { recentUploadedFiles.toList() }))
+            .putString(PREF_RECENT_UPLOADED_FILES, stateJson.encodeToString(uploadEchoes.snapshot()))
             .apply()
     }
 
@@ -1749,34 +1736,6 @@ class MainService : FcitxPluginService() {
     private suspend fun acknowledgePendingUploads(endpoint: SyncTarget, content: String) {
         pendingUploadMutex.withLock {
             if (pendingUploads.acknowledge(endpoint, content)) persistPendingUploadsLocked()
-        }
-    }
-
-    private fun rememberUploadedFile(uploaded: RecentUploadedFile) {
-        SyncMedia.add(prefs, SyncMedia.SENT, uploaded.size)
-        synchronized(recentUploadedFiles) {
-            recentUploadedFiles.removeAll { it.target == uploaded.target && it.hash == uploaded.hash }
-            recentUploadedFiles += uploaded
-        }
-        pruneRecentUploadedFiles()
-        persistRecentUploadedFiles()
-    }
-
-    private fun pruneRecentUploadedFiles() {
-        val cutoff = System.currentTimeMillis() - RECENT_UPLOADED_FILE_TTL_MS
-        var changed = false
-        synchronized(recentUploadedFiles) {
-            changed = recentUploadedFiles.removeAll { it.uploadedAt < cutoff } || changed
-            val overflow = recentUploadedFiles.size - MAX_RECENT_UPLOADED_FILES
-            if (overflow > 0) {
-                repeat(overflow) {
-                    recentUploadedFiles.removeAt(0)
-                }
-                changed = true
-            }
-        }
-        if (changed) {
-            persistRecentUploadedFiles()
         }
     }
 
@@ -1826,13 +1785,9 @@ class MainService : FcitxPluginService() {
             throw IOException("Server address is blank")
         }
 
-        var uploaded: RecentUploadedFile? = null
-        val onFileRead: (ByteArray) -> Unit = { bytes ->
-            uploaded = RecentUploadedFile(endpoint.identity, HashUtils.sha256(bytes), bytes.size.toLong())
-        }
-        if (backend == ServerBackend.CLIPCASCADE) {
+        val uploaded = uploadEchoes.upload(endpoint.identity) { onFileRead ->
             val activeClient = cascadeSession?.takeIf { it.target.matches(endpoint) }?.client
-            if (activeClient?.isConnected() == true) {
+            if (backend == ServerBackend.CLIPCASCADE && activeClient?.isConnected() == true) {
                 val outgoing = SyncClient.buildClipCascadeClipboardData(this@MainService, text, onFileRead)
                 activeClient.sendClipboard(
                     payload = outgoing.payload,
@@ -1842,10 +1797,11 @@ class MainService : FcitxPluginService() {
             } else {
                 SyncClient.putClipboard(this@MainService, url, user, pass, backend, text, onFileRead)
             }
-        } else {
-            SyncClient.putClipboard(this@MainService, url, user, pass, backend, text, onFileRead)
         }
-        uploaded?.let(::rememberUploadedFile)
+        if (uploaded != null) {
+            SyncMedia.add(prefs, SyncMedia.SENT, uploaded.size)
+            persistRecentUploadedFiles()
+        }
         if (!endpoint.matches(currentEndpoint())) return
         lastUploadedContent = text
         persistLastSyncedContent(endpoint, text)
