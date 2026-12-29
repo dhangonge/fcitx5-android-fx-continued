@@ -31,7 +31,10 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 // A phone in landscape often has room for the header alone above the keyboard.
 internal fun clipboardSearchPaneWidth(width: Int, height: Int, density: Float): Int {
     if (width <= height || height >= 520 * density || width < 560 * density) return 0
-    return (width * 2 / 5).coerceIn((240 * density).toInt(), (384 * density).toInt())
+    // Leave a 360 dp keyboard where possible, then share the space up to a
+    // phone-width panel so the batch actions can fit without scrolling.
+    val available = minOf(width / 2, width - (360 * density).toInt())
+    return available.coerceIn((240 * density).toInt(), (384 * density).toInt())
 }
 
 internal class ClipboardSearchDraft(

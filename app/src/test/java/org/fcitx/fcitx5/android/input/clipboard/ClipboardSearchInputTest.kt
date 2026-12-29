@@ -70,8 +70,27 @@ class ClipboardSearchInputTest {
         assertEquals(0, clipboardSearchPaneWidth(530, 350, 1f))
         assertEquals(0, clipboardSearchPaneWidth(1200, 800, 1f))
         assertEquals(240, clipboardSearchPaneWidth(560, 360, 1f))
-        assertEquals(920, clipboardSearchPaneWidth(2300, 980, 2.75f))
+        assertEquals(280, clipboardSearchPaneWidth(640, 360, 1f))
+        assertEquals(360, clipboardSearchPaneWidth(720, 360, 1f))
+        assertEquals(375, clipboardSearchPaneWidth(750, 360, 1f))
+        assertEquals(1056, clipboardSearchPaneWidth(2304, 980, 2.75f))
         assertEquals(384, clipboardSearchPaneWidth(1550, 470, 1f))
+    }
+
+    @Test
+    fun resizingLandscapeSearchKeepsBothSidesUsable() {
+        for (density in listOf(1f, 1.5f, 2.625f, 2.75f, 3.5f)) {
+            var lastWidth = 0
+            for (widthDp in 560..1100) {
+                val width = (widthDp * density).toInt()
+                val panel = clipboardSearchPaneWidth(width, (360 * density).toInt(), density)
+                assertTrue(panel >= lastWidth)
+                assertTrue(panel in (240 * density).toInt()..minOf(width / 2, (384 * density).toInt()))
+                val minKeyboard = minOf(360, widthDp - 240)
+                assertTrue(width - panel >= (minKeyboard * density).toInt())
+                lastWidth = panel
+            }
+        }
     }
 
     @Test
