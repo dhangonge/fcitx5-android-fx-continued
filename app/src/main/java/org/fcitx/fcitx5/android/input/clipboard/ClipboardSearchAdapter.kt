@@ -80,6 +80,13 @@ class ClipboardSearchAdapter(
         onSelectionChanged?.invoke(selectedIds.size)
     }
 
+    internal fun restoreSelection(ids: List<Int>, entries: List<ClipboardEntry>) {
+        val available = entries.mapTo(hashSetOf()) { it.id }
+        selectedIds.clear()
+        ids.filterTo(selectedIds) { it in available }
+        onSelectionChanged?.invoke(selectedIds.size)
+    }
+
     fun clearSelection() {
         if (selectedIds.isEmpty()) return
         selectedIds.clear()

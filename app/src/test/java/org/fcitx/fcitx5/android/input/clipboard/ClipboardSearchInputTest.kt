@@ -39,6 +39,42 @@ class ClipboardSearchInputTest {
         FcitxEvent.KeyEvent(FcitxEvent.KeyEvent.Data(KeySym(sym), KeyStates.Virtual, unicode, up, 0))
 
     @Test
+    fun searchRebuildKeepsTheVisibleQueryWithoutReplayingPreedit() {
+        state.commit("🐧甲乙", 2)
+        router.handleEvent(preedit("ni", 1))
+        val saved = ClipboardSearchInputState().apply { restoreFrom(state) }
+        state.clear()
+        assertEquals("🐧甲ni乙", saved.text)
+        assertEquals("", saved.preeditText)
+        assertEquals(4, saved.displayCursor)
+        saved.commit("新")
+        assertEquals("🐧甲n新i乙", saved.text)
+    }
+
+    @Test
+    fun restoredSelectionSurvivesClosingTheOldOverlay() {
+        state.commit("一 🐧𠮷 三")
+        state.selectWordAt(2)
+        val saved = ClipboardSearchInputState().apply { restoreFrom(state) }
+        state.clear()
+        assertTrue(saved.hasSelection)
+        assertEquals(2, saved.selectionStart)
+        assertEquals(6, saved.selectionEnd)
+        saved.commit("二")
+        assertEquals("一 二 三", saved.text)
+    }
+
+    @Test
+    fun shortWideWindowsLeaveRoomForBothPanes() {
+        assertEquals(0, clipboardSearchPaneWidth(1080, 2400, 2.75f))
+        assertEquals(0, clipboardSearchPaneWidth(530, 350, 1f))
+        assertEquals(0, clipboardSearchPaneWidth(1200, 800, 1f))
+        assertEquals(240, clipboardSearchPaneWidth(560, 360, 1f))
+        assertEquals(920, clipboardSearchPaneWidth(2300, 980, 2.75f))
+        assertEquals(384, clipboardSearchPaneWidth(1550, 470, 1f))
+    }
+
+    @Test
     fun compositionAndCommitAreBothConsumedBySearch() {
         assertTrue(router.handleEvent(preedit("ni")))
         assertEquals("ni", state.text)

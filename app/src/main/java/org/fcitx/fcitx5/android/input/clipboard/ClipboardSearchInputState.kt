@@ -42,6 +42,17 @@ class ClipboardSearchInputState {
     val hasSelection: Boolean
         get() = selectionStart in 0 until selectionEnd
 
+    // Fcitx resets during a configuration change. Keep the visible preedit as
+    // editable search text, without replaying it into the host or the engine.
+    internal fun restoreFrom(state: ClipboardSearchInputState) {
+        committedText = state.text
+        committedCursor = state.displayCursor
+        selectionStart = state.selectionStart
+        selectionEnd = state.selectionEnd
+        selectionAnchor = state.selectionAnchor
+        clearPreedit()
+    }
+
     fun commit(text: String, cursor: Int = -1) {
         deleteSelection()
         val insertionPoint = committedCursor

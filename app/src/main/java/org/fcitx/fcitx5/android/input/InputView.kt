@@ -49,7 +49,9 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.flexbox.FlexWrap
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchDraft
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchOverlay
+import org.fcitx.fcitx5.android.input.clipboard.clipboardSearchPaneWidth
 import org.fcitx.fcitx5.android.input.config.ConfigChangeListener
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcaster
@@ -1009,7 +1011,7 @@ class InputView(
     }
 
     private fun updateOneHandHandleVisibility() {
-        oneHandHandle.visibility = if (isOneHanded && !isFloating) VISIBLE else GONE
+        oneHandHandle.visibility = if (isDockedOneHandMode) VISIBLE else GONE
     }
 
     private fun syncOneHandHandleUi(bringToFront: Boolean = false) {
@@ -1188,6 +1190,7 @@ class InputView(
     private val clipboardMaskSensitive by clipboardPrefs.clipboardMaskSensitive
     private val clipboardEntryRadius by ThemeManager.prefs.clipboardEntryRadius
     private var restoreFloatingAfterClipboardSearch = false
+    private var searchPaneWidth = 0
     private val clipboardSearchOverlay by lazy {
         ClipboardSearchOverlay(
             context = themedContext,
@@ -1351,7 +1354,7 @@ class InputView(
         }
 
     private val isDockedOneHandMode: Boolean
-        get() = isOneHanded && !isFloating
+        get() = isOneHanded && !isFloating && searchPaneWidth == 0
 
     /**
      * Full container width available for docked one-handed layout.
@@ -2169,17 +2172,6 @@ class InputView(
             }
         }
 
-        if (clipboardSearchActive) {
-            val searchLocation = IntArray(2)
-            clipboardSearchOverlay.root.getLocationInWindow(searchLocation)
-            rect.union(
-                searchLocation[0],
-                searchLocation[1],
-                searchLocation[0] + clipboardSearchOverlay.root.width,
-                searchLocation[1] + clipboardSearchOverlay.root.height
-            )
-        }
-
         var auxBarRectForRegion: Rect? = null
         if (auxBarScrollView.visibility == View.VISIBLE) {
             val auxLocation = IntArray(2)
@@ -2282,6 +2274,15 @@ class InputView(
         }
 
         outRegion.set(rect)
+        if (clipboardSearchActive) {
+            val search = clipboardSearchOverlay.root
+            val location = IntArray(2)
+            search.getLocationInWindow(location)
+            outRegion.op(
+                location[0], location[1], location[0] + search.width, location[1] + search.height,
+                Region.Op.UNION
+            )
+        }
         if (preeditRectForRegion != null) {
             outRegion.op(preeditRectForRegion, Region.Op.UNION)
         }
@@ -2965,7 +2966,42 @@ class InputView(
         return location[1]
     }
 
-    fun openClipboardSearch() {
+    internal fun clipboardSearchDraft() =
+        if (clipboardSearchActive) clipboardSearchOverlay.draft() else null
+
+    private fun updateSearchPane() {
+        val paneWidth = if (clipboardSearchActive && !isPhysicalCandidateBarMode) {
+            clipboardSearchPaneWidth(
+                width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels,
+                height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels,
+                resources.displayMetrics.density
+            )
+        } else 0
+        if (searchPaneWidth == paneWidth) return
+        searchPaneWidth = paneWidth
+        val beside = paneWidth > 0
+        clipboardSearchOverlay.root.updateLayoutParams<LayoutParams> {
+            width = if (beside) paneWidth else matchParent
+            endToEnd = if (beside) unset else ConstraintLayout.LayoutParams.PARENT_ID
+            bottomToTop = if (beside) unset else keyboardView.id
+            bottomToBottom = if (beside) ConstraintLayout.LayoutParams.PARENT_ID else unset
+        }
+        keyboardView.updateLayoutParams<LayoutParams> { marginStart = paneWidth }
+        preedit.ui.root.updateLayoutParams<LayoutParams> { marginStart = paneWidth }
+        if (isOneHanded) {
+            updateOneHandHandleVisibility()
+            updateKeyboardSize()
+            updateOneHandGapScale(force = true)
+        }
+        syncKeyboardBoundsAfterLayout()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (clipboardSearchActive) post { if (isAttachedToWindow) updateSearchPane() }
+    }
+
+    internal fun openClipboardSearch(draft: ClipboardSearchDraft? = null) {
         if (clipboardSearchActive) return
         VoiceInputProviderManager.stopForClipboardSearch(service)
         service.finishComposing()
@@ -2974,8 +3010,9 @@ class InputView(
         restoreFloatingAfterClipboardSearch = isFloating
         if (isFloating) toggleFloatingMode(persist = false)
         service.resetClipboardSearchInput()
-        clipboardSearchOverlay.open()
+        clipboardSearchOverlay.open(draft)
         clipboardSearchOverlay.root.visibility = VISIBLE
+        updateSearchPane()
         clipboardSearchOverlay.root.bringToFront()
         kawaiiBar.setClipboardSearchActive(true)
         service.window.window?.decorView?.requestLayout()
@@ -2986,6 +3023,7 @@ class InputView(
         keyboardWindow.cancelPendingInput()
         clipboardSearchOverlay.close()
         clipboardSearchOverlay.root.visibility = GONE
+        updateSearchPane()
         service.resetClipboardSearchInput()
         kawaiiBar.setClipboardSearchActive(false)
         if (restoreFloatingAfterClipboardSearch && !isFloating) toggleFloatingMode(persist = false)

@@ -90,6 +90,7 @@ import org.fcitx.fcitx5.android.input.clipboard.ClipboardPasteResult
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchInputRouter
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
+import org.fcitx.fcitx5.android.input.cursor.canRetainEditorState
 import org.fcitx.fcitx5.android.input.cursor.compatibleTextEditor
 import org.fcitx.fcitx5.android.input.cursor.matchesRestartedComposition
 import org.fcitx.fcitx5.android.input.cursor.shouldSendEditorArrow
@@ -1043,7 +1044,19 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
          * https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r36/core/java/android/inputmethodservice/InputMethodService.java#1876
          */
         if (hasMeaningfulDiff) {
+            // Only carry a search across the framework's synchronous rebuild. A later
+            // startInput (even in the same WebView) may belong to a different field.
+            val editor = currentInputEditorInfo
+            val connection = currentInputConnection
+            val draft = if (editor != null && connection != null && isInputViewShown &&
+                canRetainEditorState(editor.inputType, editor.imeOptions)
+            ) inputView?.clipboardSearchDraft() else null
             super.onConfigurationChanged(newConfig)
+            if (draft != null && isInputViewShown && inputDeviceManager.isVirtualKeyboard &&
+                currentInputEditorInfo === editor && currentInputConnection === connection
+            ) {
+                inputView?.openClipboardSearch(draft)
+            }
         }
         lastKnownConfig = newConfig
     }

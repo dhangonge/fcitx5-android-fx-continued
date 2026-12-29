@@ -28,6 +28,20 @@ import org.fcitx.fcitx5.android.data.clipboard.shouldDismissClipboardSearch
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.theme.Theme
 
+// A phone in landscape often has room for the header alone above the keyboard.
+internal fun clipboardSearchPaneWidth(width: Int, height: Int, density: Float): Int {
+    if (width <= height || height >= 520 * density || width < 560 * density) return 0
+    return (width * 2 / 5).coerceIn((240 * density).toInt(), (384 * density).toInt())
+}
+
+internal class ClipboardSearchDraft(
+    val input: ClipboardSearchInputState,
+    val category: ClipboardCategory,
+    val explicitCategory: Boolean,
+    val pinned: Boolean,
+    val selectedIds: List<Int>?
+)
+
 class ClipboardSearchOverlay(
     private val context: Context,
     private val theme: Theme,
@@ -117,19 +131,25 @@ class ClipboardSearchOverlay(
         showInitialState()
     }
 
-    fun open() {
-        inputState.clear()
-        selectedCategory = ClipboardCategory.Local
-        categoryExplicitlySelected = false
-        isPinned = false
+    internal fun draft() = ClipboardSearchDraft(
+        ClipboardSearchInputState().apply { restoreFrom(inputState) },
+        selectedCategory, categoryExplicitlySelected, isPinned,
+        if (selectionMode) adapter.selectedEntryIds() else null
+    )
+
+    internal fun open(draft: ClipboardSearchDraft?) {
+        if (draft == null) inputState.clear() else inputState.restoreFrom(draft.input)
+        selectedCategory = draft?.category ?: ClipboardCategory.Local
+        categoryExplicitlySelected = draft?.explicitCategory ?: false
+        isPinned = draft?.pinned ?: false
         ui.panel.translationX = 0f
         ui.panel.translationY = 0f
         adapter.submitList(emptyList())
         setSelectionMode(false)
         ui.setSelectedCategory(selectedCategory)
         ui.setPinned(isPinned)
-        ui.renderInput(inputState)
-        showInitialState()
+        setSelectionMode(draft?.selectedIds != null)
+        onInputChanged(force = true, selectedIds = draft?.selectedIds)
     }
 
     fun close() {
@@ -199,7 +219,7 @@ class ClipboardSearchOverlay(
 
     private fun onInputChanged() = onInputChanged(force = false)
 
-    private fun onInputChanged(force: Boolean) {
+    private fun onInputChanged(force: Boolean, selectedIds: List<Int>? = null) {
         ui.renderInput(inputState)
         val query = inputState.text.trim()
         val search = Search(query, selectedCategory, !categoryExplicitlySelected)
@@ -233,6 +253,9 @@ class ClipboardSearchOverlay(
                 return@launch
             }
             if (search != lastSearch) return@launch
+            if (selectedIds != null && selectionMode) {
+                adapter.restoreSelection(selectedIds, result.entries)
+            }
             adapter.submitList(result.entries)
             if (result.entries.isEmpty()) {
                 ui.showMessage(ui.ctx.getString(R.string.clipboard_search_no_results))

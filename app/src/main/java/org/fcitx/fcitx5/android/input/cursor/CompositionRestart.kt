@@ -12,12 +12,16 @@ import android.view.inputmethod.EditorInfo
 internal fun compatibleTextEditor(oldType: Int, newType: Int, oldOptions: Int, newOptions: Int): Boolean {
     val lineFlags = InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE
     val actionFlags = EditorInfo.IME_MASK_ACTION or EditorInfo.IME_FLAG_NO_ENTER_ACTION
-    if (oldType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT ||
-        (oldType xor newType) and lineFlags.inv() != 0 ||
-        (oldOptions xor newOptions) and actionFlags.inv() != 0 ||
-        newOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+    return (oldType xor newType) and lineFlags.inv() == 0 &&
+        (oldOptions xor newOptions) and actionFlags.inv() == 0 &&
+        canRetainEditorState(newType, newOptions)
+}
+
+internal fun canRetainEditorState(inputType: Int, options: Int): Boolean {
+    if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT ||
+        options and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
     ) return false
-    return when (newType and InputType.TYPE_MASK_VARIATION) {
+    return when (inputType and InputType.TYPE_MASK_VARIATION) {
         InputType.TYPE_TEXT_VARIATION_PASSWORD,
         InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
         InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD -> false
