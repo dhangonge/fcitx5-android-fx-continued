@@ -9,6 +9,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.CharacterStyle
+import android.text.style.MetricAffectingSpan
 import android.util.AttributeSet
 import android.view.Gravity
 import android.widget.TextView
@@ -19,11 +25,6 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import android.graphics.Typeface
-import android.text.Spanned
-import android.text.TextPaint
-import android.text.style.CharacterStyle
-import android.text.style.MetricAffectingSpan
 
 @SuppressLint("AppCompatCustomView")
 class AutoScaleTextView @JvmOverloads constructor(
@@ -50,6 +51,14 @@ class AutoScaleTextView @JvmOverloads constructor(
 
     var scaleMode = Mode.None
 
+    /** Override span colors without replacing (and remeasuring) the styled text. */
+    internal var foregroundColorOverride: Int? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     // Keep a cached copy of the source text so that drawTextWithSpans can read
     // CharacterStyle spans without re-allocating a String on every draw.
     private var text: CharSequence = ""
@@ -58,6 +67,8 @@ class AutoScaleTextView @JvmOverloads constructor(
     private var needsMeasureText = true
     private val fontMetrics = Paint.FontMetrics()
     private val textBounds = Rect()
+    private var needsMeasureInkBounds = true
+    private var inkBounds: Rect? = null
 
     private var needsCalculateTransform = true
     private var baselineX = 0.0f
@@ -173,8 +184,60 @@ class AutoScaleTextView @JvmOverloads constructor(
                 )
             }
             needsMeasureText = false
+            needsMeasureInkBounds = true
         }
         return textBounds
+    }
+
+    /** Bounds of the visible glyphs, in view coordinates, after autoscaling. */
+    internal fun getRenderedTextBounds(out: RectF): Boolean {
+        if (width <= 0 || height <= 0 || plainText.isEmpty()) return false
+        if (needsCalculateTransform) {
+            calculateTransform(width, height)
+            needsCalculateTransform = false
+        }
+        val bounds = inkBounds ?: Rect().also { inkBounds = it }
+        if (needsMeasureInkBounds) {
+            measureInkBounds(bounds)
+            needsMeasureInkBounds = false
+        }
+        if (bounds.isEmpty) return false
+        out.set(
+            baselineX + bounds.left * textScaleX,
+            baselineY + bounds.top * textScaleY,
+            baselineX + bounds.right * textScaleX,
+            baselineY + bounds.bottom * textScaleY
+        )
+        return out.intersect(0f, 0f, width.toFloat(), height.toFloat())
+    }
+
+    private fun measureInkBounds(out: Rect) {
+        val spanned = text as? Spanned
+        if (spanned == null) {
+            paint.getTextBounds(plainText, 0, plainText.length, out)
+            return
+        }
+        out.setEmpty()
+        val runBounds = Rect()
+        val runPaint = TextPaint()
+        var start = 0
+        var x = 0f
+        while (start < plainText.length) {
+            val end = spanned.nextSpanTransition(start, plainText.length, CharacterStyle::class.java)
+            runPaint.set(paint)
+            spanned.getSpans(start, end, MetricAffectingSpan::class.java).forEach {
+                it.updateMeasureState(runPaint)
+            }
+            runPaint.getTextBounds(plainText, start, end, runBounds)
+            if (!runBounds.isEmpty) {
+                out.union(
+                    floor(x + runBounds.left).toInt(), runBounds.top,
+                    ceil(x + runBounds.right).toInt(), runBounds.bottom
+                )
+            }
+            x += runPaint.measureText(plainText, start, end)
+            start = end
+        }
     }
 
     private fun measureStyledText(styled: Spanned): Float {
@@ -295,7 +358,7 @@ class AutoScaleTextView @JvmOverloads constructor(
             needsCalculateTransform = false
         }
         val paint = paint
-        paint.color = currentTextColor
+        paint.color = foregroundColorOverride ?: currentTextColor
         canvas.withSave {
             translate(scrollX.toFloat(), scrollY.toFloat())
             translate(baselineX, baselineY)
@@ -319,6 +382,7 @@ class AutoScaleTextView @JvmOverloads constructor(
             spanned.getSpans(start, end, CharacterStyle::class.java).forEach {
                 it.updateDrawState(runPaint)
             }
+            foregroundColorOverride?.let { runPaint.color = it }
             canvas.drawText(plainText, start, end, x, 0f, runPaint)
             x += runPaint.measureText(plainText, start, end)
             start = end
