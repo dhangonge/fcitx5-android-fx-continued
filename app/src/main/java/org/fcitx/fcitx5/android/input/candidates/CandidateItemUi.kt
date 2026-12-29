@@ -107,7 +107,7 @@ class CandidateItemUi(
             add(text, lParams(wrapContent, matchParent) { gravity = gravityCenter })
         }
 
-        private fun canAnimate(): Boolean = isAttachedToWindow && isShown && isLaidOut &&
+        private fun motionEnabled(): Boolean = isAttachedToWindow && isShown && isLaidOut &&
             !disableAnimation && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ValueAnimator.areAnimatorsEnabled()
             } else {
@@ -130,7 +130,7 @@ class CandidateItemUi(
 
             pressAnimation?.cancel()
             val target = if (pressed) 1f else 0f
-            if (!canAnimate()) {
+            if (!motionEnabled()) {
                 pressProgress = target
                 pressScale = 1f
                 invalidate()
@@ -155,7 +155,7 @@ class CandidateItemUi(
             selectionAnimation?.cancel()
             selectionInset = 0f
             // Apply the selected colors immediately for contrast; only ease the pill's edges.
-            if (active && animate && canAnimate()) {
+            if (active && animate && motionEnabled()) {
                 selectionAnimation = ValueAnimator.ofFloat(2f * density, 0f).apply {
                     duration = 125L
                     interpolator = easing

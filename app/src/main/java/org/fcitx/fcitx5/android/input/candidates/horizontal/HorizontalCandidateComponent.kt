@@ -279,7 +279,7 @@ class HorizontalCandidateComponent :
                 super.onBindViewHolder(holder, position)
                 val widths = laidOutRowWidths
                 val params = holder.itemView.layoutParams as FlexboxLayoutManager.LayoutParams
-                params.width = widths?.getOrNull(position) ?: wrapContent
+                params.width = widths?.getOrNull(position) ?: holder.itemView.wrapContent
                 params.minWidth = if (widths == null) layoutMinWidth else 0
                 params.flexGrow = if (widths == null) layoutFlexGrow else 0f
                 params.flexShrink = if (widths == null) 1f else 0f
