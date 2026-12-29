@@ -1,3 +1,7 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+ */
 package org.fcitx.fcitx5.android.clipboardsync
 
 import android.Manifest
@@ -7,124 +11,93 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.fcitx.fcitx5.android.common.ClipboardMetadata
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager as FcitxClipboardManager
 
-class ScreenshotClipboardWatcher(
+internal class ScreenshotClipboardWatcher(
     private val context: Context,
     private val clipboardManager: ClipboardManager,
     private val onScreenshotClipboardUri: (String) -> Unit
 ) {
-    companion object {
-        private const val TAG = "FcitxScreenshotWatcher"
-        private const val QUERY_LIMIT = 5
-        private const val RETRY_DELAY_MS = 1200L
-        private const val POLL_INTERVAL_MS = 5000L
-        private const val PREF_HANDLED_SCREENSHOTS = "screenshot_sync_handled_items"
-        private const val MAX_HANDLED_SCREENSHOTS = 256
-        private const val SCREENSHOT_RECENT_WINDOW_SECONDS = 120L
-        private val SCREENSHOT_MARKERS = listOf(
-            "screenshots",
-            "screenshot",
-            "screen_shot",
-            "screen-shot",
-            "截屏",
-            "截图"
-        )
+    private companion object {
+        const val TAG = "FcitxScreenshotWatcher"
+        const val RETRY_DELAY_MS = 1200L
+        const val POLL_INTERVAL_MS = 5000L
+        const val PREF_HANDLED_SCREENSHOTS = "screenshot_sync_handled_items"
     }
 
-    private val handler = Handler(Looper.getMainLooper())
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-    private var registered = false
-    private var startedAtSeconds = 0L
-    private val handledScreenshotKeys = linkedSetOf<String>()
-    private var handledKeysLoaded = false
-    private var pendingQuery = false
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    private val observer = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean) {
-            scheduleQuery()
-        }
-
-        override fun onChange(selfChange: Boolean, uri: Uri?) {
-            scheduleQuery()
-        }
-    }
+    private var watch: Job? = null
 
     fun start() {
-        if (registered) return
-        if (!hasImageReadPermission()) {
-            Log.w(TAG, "Screenshot watcher not started: image read permission is missing")
-            return
-        }
-        startedAtSeconds = System.currentTimeMillis() / 1000
-        runCatching {
-            context.contentResolver.registerContentObserver(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                true,
-                observer
-            )
-            registered = true
-            Log.d(TAG, "Screenshot clipboard watcher registered")
-            schedulePeriodicQuery()
-        }.onFailure {
-            Log.w(TAG, "Failed to register screenshot watcher", it)
+        if (watch?.isActive == true || !hasImageReadPermission()) return
+        val policy = ScreenshotPolicy(
+            System.currentTimeMillis(),
+            prefs.getString("download_path", null),
+            prefs.getStringSet(PREF_HANDLED_SCREENSHOTS, emptySet()).orEmpty()
+        )
+        watch = CoroutineScope(Dispatchers.Main.immediate).launch {
+            val changes = Channel<Unit>(Channel.CONFLATED)
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    changes.trySend(Unit)
+                }
+            }
+            try {
+                context.contentResolver.registerContentObserver(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer
+                )
+                var timeout = POLL_INTERVAL_MS
+                while (isActive) {
+                    val changed = withTimeoutOrNull(timeout) { changes.receive() } != null
+                    if (changed) delay(500L)
+                    val candidates = withContext(Dispatchers.IO) { queryScreenshots(policy) }
+                    timeout = if (changed && candidates.isEmpty()) RETRY_DELAY_MS else POLL_INTERVAL_MS
+                    for (candidate in candidates) {
+                        copyScreenshotToClipboard(policy, candidate)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Screenshot watcher stopped: ${e.javaClass.simpleName}")
+            } finally {
+                changes.close()
+                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+            }
         }
     }
 
     fun stop() {
-        if (!registered) return
-        handler.removeCallbacksAndMessages(null)
-        runCatching {
-            context.contentResolver.unregisterContentObserver(observer)
-        }.onFailure {
-            Log.w(TAG, "Failed to unregister screenshot watcher", it)
-        }
-        registered = false
-        pendingQuery = false
+        watch?.cancel()
+        watch = null
     }
 
-    private fun scheduleQuery() {
-        if (!registered || pendingQuery) return
-        pendingQuery = true
-        handler.postDelayed({
-            pendingQuery = false
-            queryLatestScreenshot()?.let(::copyScreenshotToClipboard)
-                ?: handler.postDelayed({
-                    queryLatestScreenshot()?.let(::copyScreenshotToClipboard)
-                }, RETRY_DELAY_MS)
-        }, 500L)
-    }
-
-    private fun schedulePeriodicQuery() {
-        handler.postDelayed(object : Runnable {
-            override fun run() {
-                if (!registered) return
-                queryLatestScreenshot()?.let(::copyScreenshotToClipboard)
-                handler.postDelayed(this, POLL_INTERVAL_MS)
-            }
-        }, POLL_INTERVAL_MS)
-    }
-
-    private fun queryLatestScreenshot(): ScreenshotCandidate? {
-        if (!hasImageReadPermission()) return null
+    private fun queryScreenshots(policy: ScreenshotPolicy): List<ScreenshotCandidate> {
+        if (!hasImageReadPermission()) return emptyList()
+        val now = System.currentTimeMillis()
         val projection = mutableListOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.DATE_ADDED,
-            MediaStore.Images.Media.DATE_MODIFIED,
             MediaStore.Images.Media.DATE_TAKEN,
             MediaStore.Images.Media.MIME_TYPE,
             MediaStore.Images.Media.BUCKET_DISPLAY_NAME
@@ -134,130 +107,70 @@ class ScreenshotClipboardWatcher(
                 add(MediaStore.Images.Media.IS_PENDING)
             }
         }.toTypedArray()
-        val sortOrder = "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
-
-        return runCatching {
+        val recent = mutableListOf<ScreenshotCandidate>()
+        try {
             context.contentResolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 projection,
-                null,
-                null,
-                sortOrder
+                "${MediaStore.Images.Media.DATE_ADDED} >= ?",
+                arrayOf(policy.earliestSecond(now).toString()),
+                "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
             )?.use { cursor ->
                 val idIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                 val nameIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                 val addedIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-                val modifiedIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
                 val takenIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
                 val mimeIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
                 val bucketIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-                val pathIndex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
-                } else {
-                    -1
-                }
-                val pendingIndex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    cursor.getColumnIndex(MediaStore.Images.Media.IS_PENDING)
-                } else {
-                    -1
-                }
+                val pathIndex = cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                val pendingIndex = cursor.getColumnIndex(MediaStore.Images.Media.IS_PENDING)
 
-                var checked = 0
-                while (cursor.moveToNext() && checked < QUERY_LIMIT) {
-                    checked += 1
+                while (cursor.moveToNext() && cursor.position < ScreenshotPolicy.HISTORY_LIMIT) {
                     if (pendingIndex >= 0 && cursor.getInt(pendingIndex) != 0) continue
                     val mimeType = cursor.getString(mimeIndex).orEmpty()
                     if (!mimeType.startsWith("image/")) continue
-
-                    val dateAdded = cursor.getLong(addedIndex)
-                    val dateModified = cursor.getLong(modifiedIndex)
-                    val dateTakenSeconds = cursor.getLong(takenIndex).takeIf { it > 0L }?.div(1000L) ?: 0L
-                    val eventTime = maxOf(dateAdded, dateModified, dateTakenSeconds)
-                    if (eventTime + 3 < startedAtSeconds) continue
-
-                    val displayName = cursor.getString(nameIndex).orEmpty()
-                    val bucket = cursor.getString(bucketIndex).orEmpty()
-                    val relativePath = if (pathIndex >= 0) cursor.getString(pathIndex).orEmpty() else ""
-                    val looksLikeScreenshot = looksLikeScreenshot(displayName, bucket, relativePath)
-                    if (!looksLikeScreenshot) continue
-                    if (eventTime < System.currentTimeMillis() / 1000 - SCREENSHOT_RECENT_WINDOW_SECONDS) continue
-
-                    val mediaId = cursor.getLong(idIndex)
-                    val uri = ContentUris.withAppendedId(
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        mediaId
+                    val id = cursor.getLong(idIndex)
+                    val added = cursor.getLong(addedIndex)
+                    val path = if (pathIndex >= 0) cursor.getString(pathIndex).orEmpty() else ""
+                    val accepted = policy.accept(
+                        id, cursor.getString(nameIndex).orEmpty(), cursor.getString(bucketIndex).orEmpty(),
+                        path, added, cursor.getLong(takenIndex), now
                     )
-                    val key = screenshotKey(mediaId, displayName, dateAdded)
-                    if (isHandled(key)) continue
-                    return@use ScreenshotCandidate(uri, key)
+                    if (!accepted) continue
+                    val candidate = ScreenshotCandidate(id, added, mimeType)
+                    val readable = runCatching {
+                        context.contentResolver.openInputStream(candidate.uri)?.use { it.read() >= 0 }
+                    }.getOrNull() == true
+                    if (readable) recent.add(candidate)
                 }
-                null
             }
-        }.onFailure {
-            Log.w(TAG, "Failed to query latest screenshot", it)
-        }.getOrNull()
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not query recent screenshots: ${e.javaClass.simpleName}")
+        }
+        return recent.asReversed()
     }
 
-    private fun copyScreenshotToClipboard(candidate: ScreenshotCandidate) {
-        val uri = candidate.uri
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.close()
-            val mimeType = context.contentResolver.getType(uri) ?: "image/*"
-            scope.launch {
-                FcitxClipboardManager.importLocalEntry(
-                    text = uri.toString(),
-                    type = mimeType,
-                    timestamp = System.currentTimeMillis(),
-                    notifyListeners = true
-                )
+    private suspend fun copyScreenshotToClipboard(policy: ScreenshotPolicy, candidate: ScreenshotCandidate) {
+        try {
+            val clip = ClipData("Screenshot", arrayOf(candidate.mimeType), ClipData.Item(candidate.uri))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                clip.description.extras = PersistableBundle().apply {
+                    putString(ClipboardMetadata.EXTRA_SOURCE, ClipboardMetadata.SOURCE_SCREENSHOT)
+                }
             }
-            clipboardManager.setPrimaryClip(
-                ClipData.newUri(context.contentResolver, "Screenshot", uri)
-            )
-            markHandled(candidate.key)
-            onScreenshotClipboardUri(uri.toString())
-            Log.d(TAG, "Copied screenshot URI to clipboard: $uri")
-        }.onFailure {
-            Log.w(TAG, "Failed to copy screenshot URI to clipboard: $uri", it)
+            clipboardManager.setPrimaryClip(clip)
+            val handled = policy.markHandled(candidate.id, candidate.addedSeconds)
+            prefs.edit().putStringSet(PREF_HANDLED_SCREENSHOTS, handled).apply()
+            val uri = candidate.uri.toString()
+            onScreenshotClipboardUri(uri)
+            withContext(Dispatchers.IO) {
+                FcitxClipboardManager.importLocalEntry(text = uri, type = candidate.mimeType)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not copy screenshot: ${e.javaClass.simpleName}")
         }
-    }
-
-    private fun screenshotKey(
-        mediaId: Long,
-        displayName: String,
-        dateAdded: Long
-    ): String {
-        return "$mediaId|$displayName|$dateAdded"
-    }
-
-    private fun isHandled(key: String): Boolean {
-        ensureHandledKeysLoaded()
-        return key in handledScreenshotKeys
-    }
-
-    private fun markHandled(key: String) {
-        ensureHandledKeysLoaded()
-        handledScreenshotKeys.remove(key)
-        handledScreenshotKeys.add(key)
-        while (handledScreenshotKeys.size > MAX_HANDLED_SCREENSHOTS) {
-            val first = handledScreenshotKeys.firstOrNull() ?: break
-            handledScreenshotKeys.remove(first)
-        }
-        prefs.edit()
-            .putStringSet(PREF_HANDLED_SCREENSHOTS, handledScreenshotKeys.toSet())
-            .apply()
-    }
-
-    private fun ensureHandledKeysLoaded() {
-        if (handledKeysLoaded) return
-        handledScreenshotKeys.clear()
-        handledScreenshotKeys.addAll(prefs.getStringSet(PREF_HANDLED_SCREENSHOTS, emptySet()).orEmpty())
-        handledKeysLoaded = true
-    }
-
-    private fun looksLikeScreenshot(displayName: String, bucket: String, relativePath: String): Boolean {
-        val haystack = "$displayName/$bucket/$relativePath".lowercase()
-        return SCREENSHOT_MARKERS.any { marker -> marker in haystack }
     }
 
     private fun hasImageReadPermission(): Boolean {
@@ -266,12 +179,10 @@ class ScreenshotClipboardWatcher(
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
-    private data class ScreenshotCandidate(
-        val uri: Uri,
-        val key: String
-    )
+    private class ScreenshotCandidate(val id: Long, val addedSeconds: Long, val mimeType: String) {
+        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+    }
 }

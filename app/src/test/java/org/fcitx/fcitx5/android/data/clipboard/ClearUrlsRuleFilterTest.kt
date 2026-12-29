@@ -102,6 +102,11 @@ class ClearUrlsRuleFilterTest {
         assertFalse(remote.allowAutomaticExport)
         assertEquals(clean, remote.transform(source, observe))
         assertTrue(observed.isEmpty())
+        val screenshot = ClipboardOrigin(remote = false, sensitive = false, fromScreenshotWatcher = true)
+        assertFalse(screenshot.allowAutomaticExport)
+        val uri = "content://media/external/images/media/42"
+        assertEquals(uri, screenshot.transform(uri, observe))
+        assertTrue(observed.isEmpty())
         val local = ClipboardOrigin(remote = false, sensitive = false)
         assertTrue(local.allowAutomaticExport)
         assertEquals(clean, local.transform(source, observe))

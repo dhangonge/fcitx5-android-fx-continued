@@ -384,7 +384,12 @@ class MainService : FcitxPluginService() {
             resetRemoteCache()
             ensureEndpointState(currentEndpoint())
             resetFailureState()
+            screenshotClipboardWatcher.stop()
+            updateScreenshotWatcher()
             refreshSyncRuntime()
+        } else if (key == "download_path") {
+            screenshotClipboardWatcher.stop()
+            updateScreenshotWatcher()
         } else if (
             key == SyncFilterPrefs.PREF_FILTER_BLOCKED_EXTENSIONS ||
             key == SyncFilterPrefs.PREF_FILTER_MAX_FILE_SIZE ||

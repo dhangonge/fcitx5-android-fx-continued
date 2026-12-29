@@ -367,7 +367,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         sensitive: Boolean = false,
         notifyListeners: Boolean = true
     ): ClipboardEntry? {
-        if (text.isBlank()) return null
+        if (text.isBlank() || !enabledPref.getValue()) return null
         return mutex.withLock {
             insertOrUpdateEntry(
                 ClipboardEntry(

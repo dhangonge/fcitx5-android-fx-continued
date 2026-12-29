@@ -8,8 +8,12 @@ import android.content.ClipDescription
 import android.os.Build
 import org.fcitx.fcitx5.android.common.ClipboardMetadata
 
-internal data class ClipboardOrigin(val remote: Boolean, val sensitive: Boolean) {
-    val allowAutomaticExport get() = !sensitive && !remote
+internal data class ClipboardOrigin(
+    val remote: Boolean,
+    val sensitive: Boolean,
+    val fromScreenshotWatcher: Boolean = false
+) {
+    val allowAutomaticExport get() = !sensitive && !remote && !fromScreenshotWatcher
 
     fun transform(text: String, transformer: ((String) -> String)?): String {
         if (sensitive) return text
@@ -20,9 +24,11 @@ internal data class ClipboardOrigin(val remote: Boolean, val sensitive: Boolean)
     companion object {
         fun from(description: ClipDescription): ClipboardOrigin {
             val extras = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) description.extras else null
+            val source = extras?.getString(ClipboardMetadata.EXTRA_SOURCE)
             return ClipboardOrigin(
-                remote = extras?.getString(ClipboardMetadata.EXTRA_SOURCE) == ClipboardMetadata.SOURCE_REMOTE,
-                sensitive = extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+                remote = source == ClipboardMetadata.SOURCE_REMOTE,
+                sensitive = extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true,
+                fromScreenshotWatcher = source == ClipboardMetadata.SOURCE_SCREENSHOT
             )
         }
     }

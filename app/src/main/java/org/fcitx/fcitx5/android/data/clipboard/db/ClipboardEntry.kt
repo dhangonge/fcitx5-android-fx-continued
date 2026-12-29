@@ -54,6 +54,8 @@ data class ClipboardEntry(
                 ?: item.uri?.toString()
                 ?: return null
             val origin = ClipboardOrigin.from(desc)
+            // The watcher imports each capture directly, including bursts Android coalesces.
+            if (origin.fromScreenshotWatcher) return null
             val filtered = origin.transform(str, transformer)
             val source = if (origin.remote) SOURCE_REMOTE else SOURCE_LOCAL
             val originalRootUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && source == SOURCE_REMOTE) {
