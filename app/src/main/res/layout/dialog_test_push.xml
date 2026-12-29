@@ -20,6 +20,7 @@
 
         <EditText
             android:id="@+id/test_push_text_edit"
+            android:saveEnabled="false"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"

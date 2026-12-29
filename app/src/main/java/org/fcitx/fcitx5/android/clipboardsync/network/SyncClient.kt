@@ -21,6 +21,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.encodeUtf8
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.clipboardsync.SyncFilterPrefs
 import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import java.io.IOException
@@ -147,7 +148,8 @@ object SyncClient {
         pass: String,
         backend: ServerBackend,
         content: String,
-        onFileRead: (ByteArray) -> Unit = {}
+        onFileRead: (ByteArray) -> Unit = {},
+        attachment: Uri? = content.toClipboardUriOrNull()
     ) {
         when (backend) {
             ServerBackend.SYNCCLIPBOARD -> putSyncClipboard(
@@ -156,6 +158,7 @@ object SyncClient {
                 username = username,
                 pass = pass,
                 content = content,
+                uri = attachment,
                 onFileRead = onFileRead
             )
 
@@ -163,6 +166,7 @@ object SyncClient {
                 context = context,
                 serverUrl = serverUrl,
                 content = content,
+                uri = attachment,
                 onFileRead = onFileRead
             )
 
@@ -174,7 +178,7 @@ object SyncClient {
                 )
                 try {
                     client.connect { }
-                    val outgoing = buildClipCascadeClipboardData(context, content, onFileRead)
+                    val outgoing = buildClipCascadeClipboardData(context, content, onFileRead, attachment)
                     client.sendClipboard(
                         payload = outgoing.payload,
                         type = outgoing.type,
@@ -453,9 +457,9 @@ object SyncClient {
         username: String,
         pass: String,
         content: String,
+        uri: Uri?,
         onFileRead: (ByteArray) -> Unit
     ) {
-        val uri = content.toClipboardUriOrNull()
         if (uri == null) {
             putSyncClipboardText(serverUrl, username, pass, content)
             return
@@ -515,25 +519,22 @@ object SyncClient {
         context: Context,
         serverUrl: String,
         content: String,
+        uri: Uri?,
         onFileRead: (ByteArray) -> Unit
     ) {
-        val uri = content.toClipboardUriOrNull()
-        try {
+        if (uri == null) {
             primeOneClipSession(serverUrl)
-            if (uri != null && isImageUri(context, uri)) {
-                val bytes = readClipboardUriBytes(context, uri)
-                    ?: throw StaleClipboardContentException("Clipboard image URI is no longer readable: $uri")
-                onFileRead(bytes)
-                uploadOneClipImage(serverUrl, bytes)
-            } else if (uri != null && !isReadableClipboardUri(context, uri)) {
-                throw StaleClipboardContentException("Clipboard URI is no longer readable: $uri")
-            } else {
-                uploadOneClipText(serverUrl, content)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "[Push] OneClip upload failed", e)
-            throw e
+            uploadOneClipText(serverUrl, content)
+            return
         }
+        if (!isImageUri(context, uri)) {
+            throw StaleClipboardContentException(context.getString(R.string.sync_oneclip_images_only))
+        }
+        val bytes = readClipboardUriBytes(context, uri)
+            ?: throw StaleClipboardContentException("Clipboard image is no longer readable")
+        primeOneClipSession(serverUrl)
+        onFileRead(bytes)
+        uploadOneClipImage(serverUrl, bytes)
     }
 
     @Throws(IOException::class)
@@ -802,30 +803,17 @@ object SyncClient {
     fun buildClipCascadeClipboardData(
         context: Context,
         content: String,
-        onFileRead: (ByteArray) -> Unit = {}
+        onFileRead: (ByteArray) -> Unit = {},
+        attachment: Uri? = content.toClipboardUriOrNull()
     ): ClipCascadeClipboardData {
-        val uri = content.toClipboardUriOrNull()
-        if (uri != null) {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            if (bytes != null) {
-                val fileName = getFileName(context, uri) ?: "clipcascade-file"
-                onFileRead(bytes)
-                val payloadType = if (isImageUri(context, uri)) {
-                    "image"
-                } else {
-                    "file_eager"
-                }
-                return ClipCascadeClipboardData(
-                    payload = Base64.encodeToString(bytes, Base64.NO_WRAP),
-                    type = payloadType,
-                    filename = fileName
-                )
-            }
-        }
-
+        if (attachment == null) return ClipCascadeClipboardData(payload = content, type = "text")
+        val bytes = readClipboardUriBytes(context, attachment)
+            ?: throw StaleClipboardContentException("Clipboard file is no longer readable")
+        onFileRead(bytes)
         return ClipCascadeClipboardData(
-            payload = content,
-            type = "text"
+            payload = Base64.encodeToString(bytes, Base64.NO_WRAP),
+            type = if (isImageUri(context, attachment)) "image" else "file_eager",
+            filename = getFileName(context, attachment) ?: "clipcascade-file"
         )
     }
 
@@ -1259,30 +1247,15 @@ object SyncClient {
             .getOrElse { 0L }
     }
 
-    private fun getFileName(context: Context, uri: Uri): String? {
-        var result: String? = null
-        if (uri.scheme == "content") {
-            runCatching {
-                context.contentResolver.query(uri, null, null, null, null)
-            }.getOrNull()?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index != -1) {
-                        result = cursor.getString(index)
-                    }
-                }
+    internal fun getFileName(context: Context, uri: Uri): String? {
+        val name = if (uri.scheme == "content") runCatching {
+            val projection = arrayOf(OpenableColumns.DISPLAY_NAME)
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
             }
-        }
-        if (result == null) {
-            result = uri.path
-            if (result != null) {
-                val cut = result.lastIndexOf('/')
-                if (cut != -1) {
-                    result = result.substring(cut + 1)
-                }
-            }
-        }
-        return result
+        }.getOrNull() else null
+        return name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')
     }
 
     private fun isImageUri(context: Context, uri: Uri): Boolean {

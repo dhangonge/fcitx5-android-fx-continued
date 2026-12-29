@@ -4,38 +4,26 @@ import android.Manifest
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
 import android.text.InputType
 import android.text.format.Formatter
-import android.view.LayoutInflater
 import android.view.View
-import android.widget.Button
 import android.widget.EditText
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
 import androidx.preference.SwitchPreferenceCompat
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.clipboardsync.SyncFilterPrefs
 import org.fcitx.fcitx5.android.clipboardsync.SyncMedia
 import org.fcitx.fcitx5.android.clipboardsync.SyncTarget
-import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
 import org.fcitx.fcitx5.android.clipboardsync.service.QuickSyncTileService
 
 class SettingsActivity : AppCompatActivity() {
@@ -97,12 +85,6 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        private var progressDialog: AlertDialog? = null
-        private var errorDialog: AlertDialog? = null
-        private var testPushDialog: AlertDialog? = null
-        private var testPushTextEdit: EditText? = null
-        private var testPushSelectedFileView: TextView? = null
-        private var testPushSelectedUri: Uri? = null
         private val quickSyncPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
             if (key == SyncMedia.SENT || key == SyncMedia.RECEIVED) {
                 updateMediaUsage(prefs)
@@ -113,19 +95,6 @@ class SettingsActivity : AppCompatActivity() {
             syncQuickSyncSwitchState(prefs)
             context?.let { QuickSyncTileService.requestTileRefresh(it) }
         }
-
-        private val openTestPushDocument =
-            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                if (uri == null) return@registerForActivityResult
-                runCatching {
-                    requireContext().contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                }
-                testPushSelectedUri = uri
-                updateTestPushSelectedFileSummary()
-            }
 
         private val screenshotPermissionLauncher =
             registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -199,14 +168,23 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             findPreference<Preference>("test_connection")?.setOnPreferenceClickListener {
-                testConnection()
+                showServerTest(push = false)
                 true
             }
             findPreference<Preference>("test_push")?.setOnPreferenceClickListener {
-                showTestPushDialog()
+                showServerTest(push = true)
                 true
             }
-            updateActionPreferencesEnabled(isQuickSyncEnabled(prefs))
+        }
+
+        private fun showServerTest(push: Boolean) {
+            val prefs = preferenceManager.sharedPreferences ?: return
+            if (SyncTarget.read(prefs.all).address.isBlank()) {
+                Toast.makeText(requireContext(), R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
+                showEditor(SyncProfileDialog())
+                return
+            }
+            showEditor(SyncTestDialog.newInstance(push))
         }
 
         private fun migrateSyncIntervalPreferenceType(prefs: SharedPreferences) {
@@ -238,15 +216,6 @@ class SettingsActivity : AppCompatActivity() {
             preferenceManager.sharedPreferences
                 ?.unregisterOnSharedPreferenceChangeListener(quickSyncPreferenceListener)
             super.onStop()
-        }
-
-        override fun onDestroyView() {
-            progressDialog?.dismiss()
-            progressDialog = null
-            errorDialog?.dismiss()
-            errorDialog = null
-            testPushDialog?.dismiss()
-            super.onDestroyView()
         }
 
         private fun initializeServerProfileState() {
@@ -296,7 +265,7 @@ class SettingsActivity : AppCompatActivity() {
             } else {
                 getString(R.string.local_quick_sync_summary)
             }
-            updateActionPreferencesEnabled(enabled)
+            findPreference<Preference>(SCREENSHOT_SYNC_KEY)?.isEnabled = enabled
         }
 
         private fun isQuickSyncEnabled(prefs: SharedPreferences?): Boolean {
@@ -305,11 +274,6 @@ class SettingsActivity : AppCompatActivity() {
 
         private fun isQuickSyncUnreachable(prefs: SharedPreferences?): Boolean {
             return prefs?.getBoolean(QUICK_SYNC_UNREACHABLE_KEY, false) == true
-        }
-
-        private fun updateActionPreferencesEnabled(enabled: Boolean) {
-            findPreference<Preference>("test_push")?.isEnabled = enabled
-            findPreference<Preference>(SCREENSHOT_SYNC_KEY)?.isEnabled = enabled
         }
 
         private fun screenshotImagePermission(): String {
@@ -346,6 +310,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             val address = prefs.getString(SERVER_ADDRESS_KEY, "").orEmpty().trim()
             preference?.summary = "$alias\n" + address.ifBlank { getString(R.string.please_set_server_address) }
+            findPreference<Preference>("test_push")?.isEnabled = address.isNotBlank()
         }
 
         private fun updateDownloadPathSummary() {
@@ -400,106 +365,6 @@ class SettingsActivity : AppCompatActivity() {
             updateCredentialPreferenceSummary(username, password)
         }
 
-        private fun showTestPushDialog() {
-            val context = requireContext()
-            val view = LayoutInflater.from(context).inflate(R.layout.dialog_test_push, null)
-            val textEdit = view.findViewById<EditText>(R.id.test_push_text_edit)
-            val selectedFileView = view.findViewById<TextView>(R.id.test_push_selected_file)
-            val pickFileButton = view.findViewById<Button>(R.id.test_push_pick_file_button)
-            val clearFileButton = view.findViewById<Button>(R.id.test_push_clear_file_button)
-
-            testPushTextEdit = textEdit
-            testPushSelectedFileView = selectedFileView
-            updateTestPushSelectedFileSummary()
-
-            pickFileButton.setOnClickListener {
-                openTestPushDocument.launch(arrayOf("*/*"))
-            }
-            clearFileButton.setOnClickListener {
-                testPushSelectedUri = null
-                updateTestPushSelectedFileSummary()
-            }
-
-            val dialog = MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.local_test_push)
-                .setView(view)
-                .setPositiveButton(R.string.local_test_push_send, null)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create()
-
-            dialog.setOnShowListener {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
-                    submitTestPush(dialog)
-                }
-            }
-            dialog.setOnDismissListener {
-                if (testPushDialog === dialog) {
-                    testPushDialog = null
-                    testPushTextEdit = null
-                    testPushSelectedFileView = null
-                    testPushSelectedUri = null
-                }
-            }
-
-            testPushDialog = dialog
-            dialog.show()
-        }
-
-        private fun updateTestPushSelectedFileSummary() {
-            val targetView = testPushSelectedFileView ?: return
-            val uri = testPushSelectedUri
-            if (uri == null) {
-                targetView.text = getString(R.string.local_test_push_no_file)
-                return
-            }
-            val displayName = resolveDisplayName(uri) ?: uri.toString()
-            targetView.text = getString(R.string.local_test_push_file_selected, displayName)
-        }
-
-        private fun resolveDisplayName(uri: Uri): String? {
-            if (uri.scheme != "content") {
-                return uri.lastPathSegment?.substringAfterLast('/')
-            }
-            requireContext().contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index != -1) {
-                        return cursor.getString(index)
-                    }
-                }
-            }
-            return null
-        }
-
-        private fun submitTestPush(dialog: AlertDialog) {
-            val context = context ?: return
-            val prefs = preferenceManager.sharedPreferences ?: return
-            val target = SyncTarget.read(prefs.all)
-            val address = target.address
-
-            if (address.isBlank()) {
-                Toast.makeText(context, R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
-                return
-            }
-
-            val selectedUri = testPushSelectedUri
-            val text = testPushTextEdit?.text?.toString()?.trim().orEmpty()
-            val content = selectedUri?.toString() ?: text
-            if (content.isBlank()) {
-                Toast.makeText(context, R.string.local_test_push_empty, Toast.LENGTH_SHORT).show()
-                return
-            }
-
-            runServerTest(
-                target, R.string.local_test_push_running, R.string.local_test_push_success,
-                R.string.local_test_push_failed, onSuccess = { dialog.dismiss() }
-            ) {
-                SyncClient.putClipboard(
-                    context.applicationContext, address, target.username, target.password, target.backend, content
-                )
-            }
-        }
-
         private fun updateCredentialPreferenceSummary(username: String, password: String) {
             val usernameSummary = username.ifBlank { getString(R.string.credential_not_set) }
             val passwordSummary = if (password.isBlank()) {
@@ -509,59 +374,6 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>(SYNC_ACCOUNT_KEY)?.summary =
                 getString(R.string.sync_account_summary, usernameSummary, passwordSummary)
-        }
-
-        private fun testConnection() {
-            val context = context ?: return
-            val prefs = preferenceManager.sharedPreferences ?: return
-            val target = SyncTarget.read(prefs.all)
-            val address = target.address
-
-            if (address.isBlank()) {
-                Toast.makeText(context, R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
-                return
-            }
-
-            runServerTest(
-                target, R.string.testing_connection, R.string.connection_success, R.string.connection_failed
-            ) {
-                SyncClient.testConnection(address, target.username, target.password, target.backend).getOrThrow()
-            }
-        }
-
-        private fun runServerTest(
-            target: SyncTarget,
-            title: Int,
-            success: Int,
-            failure: Int,
-            onSuccess: () -> Unit = {},
-            operation: () -> Unit
-        ) {
-            val context = requireContext()
-            if (progressDialog != null) return
-            progressDialog = MaterialAlertDialogBuilder(context)
-                .setTitle(title)
-                .setMessage(getString(R.string.connecting_to, target.address))
-                .setCancelable(false)
-                .show()
-
-            viewLifecycleOwner.lifecycleScope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching(operation) }
-                progressDialog?.dismiss()
-                progressDialog = null
-                val settings = preferenceManager.sharedPreferences ?: return@launch
-                if (!target.matches(SyncTarget.read(settings.all))) return@launch
-                if (result.isSuccess) {
-                    Toast.makeText(context, success, Toast.LENGTH_SHORT).show()
-                    onSuccess()
-                } else {
-                    errorDialog = MaterialAlertDialogBuilder(context)
-                        .setTitle(failure)
-                        .setMessage(result.exceptionOrNull()?.message ?: getString(R.string.unknown_error))
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show()
-                }
-            }
         }
     }
 

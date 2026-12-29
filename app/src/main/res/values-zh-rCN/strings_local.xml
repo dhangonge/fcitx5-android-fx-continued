@@ -87,6 +87,7 @@
     <string name="storage_location_pick">选择目录</string>
     <string name="local_test_connection">测试连接</string>
     <string name="local_click_test">点击测试服务器可用性</string>
+    <string name="sync_oneclip_images_only">OneClip 仅支持文本和图片，请选择图片或清除已选文件。</string>
     <string name="local_test_push">测试推送</string>
     <string name="local_test_push_summary">手动推送文本或文件到当前服务端</string>
     <string name="local_test_push_hint">可直接输入测试文本，或选择一个文件进行推送。已选择文件时会优先推送文件。</string>

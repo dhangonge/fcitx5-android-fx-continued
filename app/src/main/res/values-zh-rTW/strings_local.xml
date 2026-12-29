@@ -75,6 +75,7 @@
     <string name="storage_location_pick">選擇資料夾</string>
     <string name="local_test_connection">測試連線</string>
     <string name="local_click_test">點擊測試伺服器可用性</string>
+    <string name="sync_oneclip_images_only">OneClip 僅支援文字和圖片，請選擇圖片或清除已選檔案。</string>
     <string name="local_test_push">測試推送</string>
     <string name="local_test_push_summary">手動推送文字或檔案到目前伺服器</string>
     <string name="local_test_push_hint">可直接輸入測試文字，或選擇一個檔案進行推送。已選擇檔案時會優先推送檔案。</string>

@@ -82,6 +82,7 @@
     <string name="storage_location_pick">Choose folder</string>
     <string name="local_test_connection">Test connection</string>
     <string name="local_click_test">Tap to test server availability</string>
+    <string name="sync_oneclip_images_only">OneClip supports only text and images. Choose an image or clear the file selection.</string>
     <string name="local_test_push">Test push</string>
     <string name="local_test_push_summary">Manually push text or file to the current server</string>
     <string name="local_test_push_hint">Enter test text or choose a file. If a file is selected, file push is preferred.</string>
