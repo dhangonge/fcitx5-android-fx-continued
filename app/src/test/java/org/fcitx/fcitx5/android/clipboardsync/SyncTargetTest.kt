@@ -51,6 +51,75 @@ class SyncTargetTest {
         assertEquals("custom", SyncTarget.read(selfHosted).profileKey)
     }
 
+    @Test fun explicitEmptyAccountDoesNotReturnToDefaultsAfterSwitchingProfiles() {
+        val settings = mapOf(
+            "server_profile_type" to "syncclipboard",
+            "server_address" to "https://a.invalid",
+            "username_syncclipboard" to "",
+            "password_syncclipboard" to "",
+            "username_custom" to "other",
+            "password_custom" to "other-test",
+            "username" to "last-user",
+            "password" to "last-test",
+            SyncTarget.MIGRATION_VERSION_KEY to 1
+        )
+        val cleared = SyncTarget.read(settings)
+        assertEquals("", cleared.username)
+        assertEquals("", cleared.password)
+        val other = SyncTarget.select(settings, "custom", "https://b.invalid")
+        assertEquals("other", other.username)
+        assertEquals("other-test", other.password)
+        val restored = SyncTarget.select(settings + ("username" to other.username), "syncclipboard", cleared.address)
+        assertTrue(cleared.matches(restored))
+        assertTrue(SyncTarget.legacyAccountChanges(settings).isEmpty())
+    }
+
+    @Test fun singleAccountMigrationKeepsTheOriginalPairTogether() {
+        val old = mapOf("server_address" to "https://a.invalid", "username" to "alice", "password" to "kept")
+        val before = SyncTarget.read(old)
+        val other = SyncTarget.select(old, "syncclipboard", "https://b.invalid")
+        assertNotEquals(before.username, other.username)
+        assertNotEquals(before.password, other.password)
+        val migrated = old + SyncTarget.legacyAccountChanges(old)
+        assertEquals("alice", migrated["username_custom"])
+        assertEquals("kept", migrated["password_custom"])
+        assertTrue(before.matches(SyncTarget.read(migrated)))
+        val next = SyncTarget.select(migrated, "syncclipboard", "https://b.invalid")
+        assertNotEquals(before.username, next.username)
+        assertNotEquals(before.password, next.password)
+    }
+
+    @Test fun aGlobalAccountMirrorIsNeverMixedIntoAPartialProfile() {
+        val existing = mapOf(
+            "server_profile_type" to "syncclipboard",
+            "server_address" to "https://a.invalid",
+            "username_syncclipboard" to "alice",
+            "username" to "other",
+            "password" to "foreign-test",
+            "password_custom" to "custom-test"
+        )
+        val migrated = existing + SyncTarget.legacyAccountChanges(existing)
+        val current = SyncTarget.read(migrated)
+        assertEquals("alice", current.username)
+        assertNotEquals("foreign-test", current.password)
+        assertEquals("custom-test", migrated["password_custom"])
+        assertEquals("", SyncTarget.select(migrated, "oneclip", "https://b.invalid").password)
+    }
+
+    @Test fun removeOldSeededValuesOnlyDuringTheFirstMigration() {
+        val old = mapOf(
+            "server_profile_type" to "oneclip",
+            "username_oneclip" to "admin",
+            "password_oneclip" to "admin123",
+            "password_clipcascade" to "123456"
+        )
+        val changes = SyncTarget.legacyAccountChanges(old)
+        assertEquals("", changes["username_oneclip"])
+        assertEquals("", changes["password_oneclip"])
+        assertEquals("admin123", changes["password_clipcascade"])
+        assertTrue(SyncTarget.legacyAccountChanges(old + (SyncTarget.MIGRATION_VERSION_KEY to 1)).isEmpty())
+    }
+
     @Test fun switchingServersWhileOfflineAndRestartingDoesNotRedirectUploads() {
         queue.enqueue(a, "offline-a")
         assertNull(queue.next(b))

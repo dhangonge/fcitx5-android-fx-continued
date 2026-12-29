@@ -29,6 +29,8 @@ internal class SyncTarget private constructor(
             else -> "custom"
         }
 
+        const val MIGRATION_VERSION_KEY = "credential_migration_version"
+
         fun read(settings: Map<String, *>): SyncTarget {
             fun value(key: String) = (settings[key] as? String).orEmpty()
             val selected = value("server_profile_type")
@@ -39,12 +41,55 @@ internal class SyncTarget private constructor(
                 else -> ""
             }.trim()
             val profile = selected.ifBlank { legacyProfile(address) }
+            val legacy = (settings[MIGRATION_VERSION_KEY] as? Int ?: 0) < 1
+            // Global account fields used to mirror the last profile. Only an installation
+            // predating per-profile accounts can safely use them as its sole account.
+            val singleAccount = legacy && settings.keys.none {
+                it.startsWith("username_") || it.startsWith("password_")
+            }
+            return forProfile(settings, profile, address, singleAccount)
+        }
+
+        fun select(settings: Map<String, *>, profile: String, address: String): SyncTarget =
+            forProfile(settings, profile, address.trim(), false)
+
+        private fun forProfile(
+            settings: Map<String, *>,
+            profile: String,
+            address: String,
+            singleAccount: Boolean
+        ): SyncTarget {
+            fun account(key: String) = settings["${key}_$profile"] as? String
+                ?: if (singleAccount) settings[key] as? String else null
+
+            val username = account("username")
+            val password = account("password")
             val oneClip = profile == "oneclip"
             return SyncTarget(
                 profile, address,
-                value("username_$profile").ifBlank { if (oneClip) "" else "admin" },
-                value("password_$profile").ifBlank { if (oneClip) "" else "admin123" }
+                if (oneClip) username.orEmpty() else username ?: "admin",
+                if (oneClip) password.orEmpty() else password ?: "admin123"
             )
+        }
+
+        fun legacyAccountChanges(settings: Map<String, *>): Map<String, String> {
+            if ((settings[MIGRATION_VERSION_KEY] as? Int ?: 0) >= 1) return emptyMap()
+            val target = read(settings)
+            return buildMap {
+                put("username_${target.profileKey}", target.username)
+                put("password_${target.profileKey}", target.password)
+                // Drop the placeholders seeded by the first multi-profile UI.
+                if ((get("username_oneclip") ?: settings["username_oneclip"]) == "admin") {
+                    put("username_oneclip", "")
+                }
+                val oneClipPassword = get("password_oneclip") ?: settings["password_oneclip"]
+                if (oneClipPassword == "123456" || oneClipPassword == "admin123") {
+                    put("password_oneclip", "")
+                }
+                if ((get("password_clipcascade") ?: settings["password_clipcascade"]) == "123456") {
+                    put("password_clipcascade", "admin123")
+                }
+            }
         }
     }
 }
