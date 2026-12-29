@@ -26,25 +26,17 @@ class ClipboardIpcControllerTest {
 
     private val events = ConcurrentLinkedQueue<() -> Unit>()
     private val bindings = mutableListOf<Binding>()
-    private val registrations = mutableListOf<() -> Boolean>()
     private val timers = mutableListOf<Timer>()
     private val pending get() = timers.filter { it.job.isActive }
     private var unbound = 0
-    private var unregistered = 0
     private var ready = 0
-    private var registerSucceeds = true
+    private var bindSucceeds = true
     private val controller = ClipboardIpcController<String>(
         post = { events.add(it) },
         schedule = { _, action -> Timer(action).also { timers.add(it) }.job },
         bind = { connected, disconnected ->
             bindings += Binding(connected, disconnected)
-            fun() { unbound++ }
-        },
-        register = { _, isCurrent ->
-            if (registerSucceeds) {
-                registrations += isCurrent
-                fun() { unregistered++ }
-            } else null
+            if (bindSucceeds) fun() { unbound++ } else null
         },
         onReady = { ready++ }
     )
@@ -72,9 +64,8 @@ class ClipboardIpcControllerTest {
         assertSame(snapshot, controller.snapshot)
         drain()
         controller.start()
-        assertEquals(1, unregistered)
         assertEquals(1, unbound)
-        assertFalse(registrations.single()())
+        assertNull(controller.snapshot?.remote)
         assertEquals(1, bindings.size)
         pending.single().fire()
         connect()
@@ -99,7 +90,6 @@ class ClipboardIpcControllerTest {
         assertNull(controller.snapshot)
         assertEquals(1, bindings.size)
         assertEquals(1, unbound)
-        assertEquals(1, unregistered)
         assertTrue(pending.isEmpty())
     }
 
@@ -120,7 +110,6 @@ class ClipboardIpcControllerTest {
         assertEquals("binder", current.remote)
         assertEquals(2, ready)
         assertEquals(1, unbound)
-        assertTrue(registrations.last()())
         assertTrue(pending.isEmpty())
     }
 
@@ -142,18 +131,18 @@ class ClipboardIpcControllerTest {
         assertTrue(pending.isEmpty())
     }
 
-    @Test fun failedRegistrationReleasesBindingAndRetriesWithoutUnregistering() {
-        registerSucceeds = false
+    @Test fun rejectedBindAndItsLateCallbackCannotCancelARetry() {
+        bindSucceeds = false
         connect()
         assertEquals(0, ready)
-        assertEquals(1, unbound)
-        assertEquals(0, unregistered)
-        registerSucceeds = true
+        assertEquals(0, unbound)
+        bindSucceeds = true
         pending.single().fire()
         connect()
+        assertEquals(1, ready)
+        assertEquals("binder", controller.snapshot?.remote)
         controller.stop()
-        assertEquals(2, unbound)
-        assertEquals(1, unregistered)
+        assertEquals(1, unbound)
         assertTrue(pending.isEmpty())
     }
 }

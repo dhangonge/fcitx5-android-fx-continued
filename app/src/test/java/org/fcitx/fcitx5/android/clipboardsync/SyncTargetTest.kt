@@ -27,6 +27,45 @@ class SyncTargetTest {
     private val a = target()
     private val b = target("https://b.invalid")
 
+    @Test fun manualUploadsAndBlankAddressesDoNotSubscribeToClipboardChanges() {
+        val settings = mapOf("server_address" to a.address)
+        assertNull(ClipboardUploadSession.refresh(null, settings, 10))
+        assertNull(ClipboardUploadSession.refresh(null, settings + ("quick_sync" to false), 10))
+        assertNull(ClipboardUploadSession.refresh(null, mapOf("quick_sync" to true), 10))
+        val active = ClipboardUploadSession.refresh(null, settings + ("quick_sync" to true), 20)!!
+        assertNull(ClipboardUploadSession.refresh(active, settings + ("quick_sync" to false), 30))
+        assertNull(ClipboardUploadSession.refresh(active, mapOf("quick_sync" to true, "server_address" to " "), 30))
+    }
+
+    @Test fun refreshKeepsTheCopyTimeBoundaryUntilTheAccountChanges() {
+        val settings = mapOf(
+            "quick_sync" to true,
+            "server_address" to a.address,
+            "server_profile_type" to a.profileKey,
+            "username_syncclipboard" to a.username
+        )
+        val first = ClipboardUploadSession.refresh(null, settings, 10)!!
+        val same = ClipboardUploadSession.refresh(first, settings + ("sync_interval" to 20), 30)!!
+        assertSame(first, same)
+        assertTrue(same.accepts(20))
+        val other = ClipboardUploadSession.refresh(same, settings + ("username_syncclipboard" to "bob"), 40)!!
+        assertFalse(other.accepts(20))
+        assertFalse(other.accepts(40))
+        assertTrue(other.accepts(41))
+        assertTrue(other.accepts(null))
+        assertEquals("bob", other.target.username)
+    }
+
+    @Test fun reEnablingSyncDoesNotReplayCopiesFromThePausedInterval() {
+        val settings = mapOf("quick_sync" to true, "server_address" to a.address)
+        val first = ClipboardUploadSession.refresh(null, settings, 10)
+        val stopped = ClipboardUploadSession.refresh(first, settings + ("quick_sync" to false), 20)
+        val resumed = ClipboardUploadSession.refresh(stopped, settings, 30)!!
+        assertFalse(resumed.accepts(15))
+        assertFalse(resumed.accepts(25))
+        assertTrue(resumed.accepts(35))
+    }
+
     @Test fun missingOrExplicitlyClearedAddressesNeverSelectAnotherServer() {
         assertEquals("", SyncTarget.read(emptyMap<String, String>()).address)
         val settings = mapOf(

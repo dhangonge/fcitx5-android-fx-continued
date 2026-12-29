@@ -571,27 +571,67 @@ class ClipboardTransferTest {
         assertTrue(saves.isEmpty())
     }
 
+    private fun PendingUploads.drain(target: SyncTarget) {
+        while (true) {
+            val entry = next(target) ?: return
+            SyncClient.putSyncClipboardText(target.address, target.username, target.password, entry.content)
+            complete(entry)
+        }
+    }
+
+    @Test fun delayedEventsAndPendingCopiesNeverReachTheNewServer() {
+        val other = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val received = CopyOnWriteArrayList<String>()
+        other.createContext("/") { exchange ->
+            exchange.use {
+                val body = it.requestBody.bufferedReader().use { reader -> reader.readText() }
+                received += json.decodeFromString<ClipboardData>(body).text
+                it.reply(byteArrayOf())
+            }
+        }
+        other.start()
+        try {
+            val settings = mapOf("server_address" to base, "quick_sync" to true)
+            val a = ClipboardUploadSession.refresh(null, settings, 100)!!
+            val b = ClipboardUploadSession.refresh(
+                a, settings + ("server_address" to "http://127.0.0.1:${other.address.port}"), 200
+            )!!
+            val queue = PendingUploads()
+            fun copy(session: ClipboardUploadSession, time: Long, value: String) {
+                if (session.accepts(time)) queue.enqueue(session.target, ClipboardContent(value))
+            }
+            copy(a, 150, "first")
+            copy(b, 150, "first")
+            queue.drain(b.target)
+            assertTrue(received.isEmpty())
+            copy(b, 250, "second")
+            queue.drain(b.target)
+            assertEquals(listOf("second"), received.toList())
+            assertEquals("first", queue.next(a.target)?.content)
+            queue.drain(a.target)
+            assertEquals(listOf("/SyncClipboard.json"), uploads.toList())
+            assertTrue(queue.snapshot().isEmpty())
+        } finally {
+            other.stop(0)
+        }
+    }
+
     @Test fun differentServerCannotDrainOfflineItemsAfterProcessRestart() {
         fun target(path: String) = SyncTarget.read(mapOf("server_address" to "$base/$path"))
         val a = target("a")
         val b = target("b")
         var queue = PendingUploads()
-        fun drain(target: SyncTarget) {
-            val entry = queue.next(target) ?: return
-            SyncClient.putSyncClipboardText(target.address, target.username, target.password, entry.content)
-            queue.complete(entry)
-        }
         offline = true
         queue.enqueue(a, ClipboardContent("for A"))
-        assertThrows(IOException::class.java) { drain(a) }
+        assertThrows(IOException::class.java) { queue.drain(a) }
         val saved = json.encodeToString(queue.snapshot())
         queue = PendingUploads().apply { restore(json.decodeFromString(saved)) }
         offline = false
-        drain(b)
+        queue.drain(b)
         assertTrue(uploads.isEmpty())
         queue.enqueue(b, ClipboardContent("for B"))
-        drain(b)
-        drain(a)
+        queue.drain(b)
+        queue.drain(a)
         assertEquals(listOf("/b/SyncClipboard.json", "/a/SyncClipboard.json"), uploads.toList())
     }
 }

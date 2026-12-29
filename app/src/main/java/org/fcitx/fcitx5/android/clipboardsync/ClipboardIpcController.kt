@@ -8,14 +8,12 @@ import kotlinx.coroutines.Job
 
 /**
  * start/stop and scheduled actions run on the service's main looper. Binder callbacks and
- * failed IO operations only enqueue events there. Each successful acquisition returns its
- * own cleanup action; null means the acquisition failed.
+ * failed IO operations only enqueue events there. A successful bind returns its cleanup action.
  */
 internal class ClipboardIpcController<R : Any>(
     private val post: (() -> Unit) -> Unit,
     private val schedule: (Long, () -> Unit) -> Job,
     private val bind: ((R) -> Unit, () -> Unit) -> (() -> Unit)?,
-    private val register: (remote: R, isCurrent: () -> Boolean) -> (() -> Unit)?,
     private val onReady: () -> Unit
 ) {
     // The only state read outside the looper. IO must report the exact snapshot it used,
@@ -28,7 +26,6 @@ internal class ClipboardIpcController<R : Any>(
 
     val running: Boolean get() = snapshot != null
     private var unbind: (() -> Unit)? = null
-    private var unregister: (() -> Unit)? = null
     private var timer: Job? = null
 
     fun start() {
@@ -62,15 +59,9 @@ internal class ClipboardIpcController<R : Any>(
     }
 
     private fun connected(pending: Snapshot<R>, remote: R) {
-        val ready = Snapshot(remote, pending.generation)
-        unregister = register(remote) { snapshot === ready }
-        if (unregister == null) {
-            retry()
-            return
-        }
         timer?.cancel()
         timer = null
-        snapshot = ready
+        snapshot = Snapshot(remote, pending.generation)
         onReady()
     }
 
@@ -89,8 +80,6 @@ internal class ClipboardIpcController<R : Any>(
         snapshot = next
         timer?.cancel()
         timer = null
-        unregister?.invoke()
-        unregister = null
         unbind?.invoke()
         unbind = null
     }

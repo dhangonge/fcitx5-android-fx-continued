@@ -95,6 +95,31 @@ internal class SyncTarget private constructor(
     }
 }
 
+/** A delayed Android clipboard notification can outlive the selected server or account. */
+internal class ClipboardUploadSession private constructor(
+    val target: SyncTarget,
+    private val startedAt: Long
+) {
+    // ClipDescription only includes a copy timestamp from Android 8 onwards.
+    fun accepts(copiedAt: Long?) = copiedAt == null || copiedAt > startedAt
+
+    companion object {
+        const val ENABLED_KEY = "quick_sync"
+
+        fun refresh(
+            current: ClipboardUploadSession?,
+            settings: Map<String, *>,
+            now: Long
+        ): ClipboardUploadSession? {
+            if (settings[ENABLED_KEY] != true) return null
+            val target = SyncTarget.read(settings)
+            if (target.address.isBlank()) return null
+            if (current != null && current.target.matches(target)) return current
+            return ClipboardUploadSession(target, now)
+        }
+    }
+}
+
 @Serializable
 internal class PendingUploadEntry(
     val content: String,

@@ -17,9 +17,6 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.os.Message
 import android.os.PersistableBundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -37,8 +34,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.fcitx.fcitx5.android.common.ClipboardMetadata
 import org.fcitx.fcitx5.android.common.FcitxPluginService
-import org.fcitx.fcitx5.android.common.PluginMessage
-import org.fcitx.fcitx5.android.common.ipc.IClipboardEntryTransformer
 import org.fcitx.fcitx5.android.common.ipc.IFcitxRemoteService
 import org.fcitx.fcitx5.android.common.ipc.bindFcitxRemoteService
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
@@ -62,7 +57,7 @@ class MainService : FcitxPluginService() {
 
     companion object {
         private const val TAG = "FcitxClipboardSync"
-        private const val PREF_QUICK_SYNC = "quick_sync"
+        private const val PREF_QUICK_SYNC = ClipboardUploadSession.ENABLED_KEY
         private const val DEFAULT_QUICK_SYNC_ENABLED = false
         private const val PREF_SCREENSHOT_SYNC = "screenshot_sync"
         private const val PREF_QUICK_SYNC_UNREACHABLE = "quick_sync_unreachable"
@@ -213,23 +208,6 @@ class MainService : FcitxPluginService() {
     }
 
     override val stopOnUnbind: Boolean = false
-    override val handler: Handler = object : Handler(Looper.getMainLooper()) {
-        override fun handleMessage(msg: Message) {
-            when (msg.what) {
-                PluginMessage.WHAT_LOCAL_CLIPBOARD_UPDATED -> {
-                    val content = msg.data?.getString(PluginMessage.KEY_CLIPBOARD_TEXT).orEmpty()
-                    handleLocalClipboardUpdate(ClipboardContent(content), "fcitx-sync-message")
-                }
-
-                PluginMessage.WHAT_UPLOAD_CLIPBOARD_REQUEST -> {
-                    val content = msg.data?.getString(PluginMessage.KEY_CLIPBOARD_TEXT).orEmpty()
-                    forceUploadClipboard(ClipboardContent(content), "fcitx-upload-request")
-                }
-
-                else -> super.handleMessage(msg)
-            }
-        }
-    }
 
     private lateinit var prefs: SharedPreferences
     private var syncJob: Job? = null
@@ -245,7 +223,6 @@ class MainService : FcitxPluginService() {
             }
         },
         bind = ::bindClipboardService,
-        register = ::registerTransformer,
         onReady = ::refreshAfterConnection
     )
     private var selfStarted = false
@@ -264,7 +241,7 @@ class MainService : FcitxPluginService() {
     private val screenshotClipboardWatcher by lazy {
         ScreenshotClipboardWatcher(this, clipboardManager, ::handleScreenshotClipboardUri)
     }
-    private var clipboardListenerRegistered = false
+    private var clipboardListener: LocalClipboardListener? = null
     private var prefsListenerRegistered = false
     private class CascadeSession(val target: SyncTarget, val client: ClipCascadeClient)
     @Volatile private var cascadeSession: CascadeSession? = null
@@ -312,8 +289,15 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
-        handleSystemClipboardChanged()
+    // History transformers run later, possibly after a server switch. Only the system
+    // event owns an automatic upload, even when clipboard history is enabled.
+    private inner class LocalClipboardListener(val session: ClipboardUploadSession) :
+        ClipboardManager.OnPrimaryClipChangedListener {
+        override fun onPrimaryClipChanged() {
+            if (clipboardListener !== this) return
+            val content = readClipboardContent(session) ?: return
+            handleLocalClipboardUpdate(session.target, content, "system-clipboard")
+        }
     }
 
     private val screenStateReceiver = object : BroadcastReceiver() {
@@ -359,7 +343,6 @@ class MainService : FcitxPluginService() {
         ipc.start()
         ensureSelfStarted()
         updateForegroundState()
-        registerClipboardListenerIfNeeded()
         registerPrefsListenerIfNeeded()
         registerNetworkCallbackIfNeeded()
         registerScreenStateReceiverIfNeeded()
@@ -371,7 +354,7 @@ class MainService : FcitxPluginService() {
         if (!ipc.running) return
         Log.d(TAG, "MainService stop")
         ipc.stop()
-        unregisterClipboardListenerIfNeeded()
+        setClipboardSession(null)
         unregisterPrefsListenerIfNeeded()
         unregisterNetworkCallbackIfNeeded()
         unregisterScreenStateReceiverIfNeeded()
@@ -424,15 +407,14 @@ class MainService : FcitxPluginService() {
     }
 
     private fun handleLocalClipboardUpdate(
+        endpoint: SyncTarget,
         content: ClipboardContent,
-        origin: String,
-        alreadyFiltered: Boolean = false
+        origin: String
     ) {
         if (!prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)) return
         if (content.text.isBlank()) return
-        val endpoint = currentEndpoint()
-        if (endpoint.address.isBlank()) return
-        val normalizedContent = if (alreadyFiltered) content else content.filtered()
+        if (!endpoint.matches(currentEndpoint())) return
+        val normalizedContent = content.filtered()
         if (consumeIgnoredRemoteClipboardContent(normalizedContent)) {
             return
         }
@@ -449,12 +431,16 @@ class MainService : FcitxPluginService() {
     }
 
     private fun handleScreenshotClipboardUri(uri: String) {
+        val endpoint = clipboardListener?.session?.target ?: return
         val capture = ClipboardContent(uri, attachment = true)
-        handleLocalClipboardUpdate(capture, "screenshot-watcher")
+        handleLocalClipboardUpdate(endpoint, capture, "screenshot-watcher")
         rememberIgnoredRemoteClipboardContent(capture)
     }
 
     private fun refreshSyncRuntime() {
+        setClipboardSession(
+            ClipboardUploadSession.refresh(clipboardListener?.session, prefs.all, System.currentTimeMillis())
+        )
         if (!shouldRunSyncLoops()) {
             stopPeriodicSync()
             stopHealthMonitor()
@@ -873,11 +859,6 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private fun handleSystemClipboardChanged() {
-        val content = readClipboardContent() ?: return
-        handleLocalClipboardUpdate(content, "system-clipboard")
-    }
-
     private fun handleClipCascadeMessage(endpoint: SyncTarget, data: ClipCascadeClipboardData) {
         val normalizedType = data.type.lowercase(Locale.ROOT)
         val payloadFingerprint = ClipboardContent(
@@ -1009,7 +990,7 @@ class MainService : FcitxPluginService() {
         )
     }
 
-    private fun readClipboardContent(): ClipboardContent? {
+    private fun readClipboardContent(session: ClipboardUploadSession): ClipboardContent? {
         val clip = runCatching { clipboardManager.primaryClip }
             .onFailure { error ->
                 val now = SystemClock.elapsedRealtime()
@@ -1025,22 +1006,21 @@ class MainService : FcitxPluginService() {
             .getOrNull()
             ?: return null
         if (clip.itemCount == 0) return null
+        val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) clip.description.timestamp else null
+        if (!session.accepts(copiedAt)) return null
         if (!ClipboardOrigin.from(clip.description).allowAutomaticExport) return null
         val item = clip.getItemAt(0)
         return ClipboardContent.from(item)
             ?: item.coerceToText(this)?.toString()?.let { ClipboardContent(it) }
     }
 
-    private fun registerClipboardListenerIfNeeded() {
-        if (clipboardListenerRegistered) return
-        clipboardManager.addPrimaryClipChangedListener(clipboardListener)
-        clipboardListenerRegistered = true
-    }
-
-    private fun unregisterClipboardListenerIfNeeded() {
-        if (!clipboardListenerRegistered) return
-        runCatching { clipboardManager.removePrimaryClipChangedListener(clipboardListener) }
-        clipboardListenerRegistered = false
+    private fun setClipboardSession(session: ClipboardUploadSession?) {
+        if (clipboardListener?.session === session) return
+        clipboardListener?.let { old ->
+            runCatching { clipboardManager.removePrimaryClipChangedListener(old) }
+        }
+        clipboardListener = session?.let { LocalClipboardListener(it) }
+        clipboardListener?.let { clipboardManager.addPrimaryClipChangedListener(it) }
     }
 
     private fun registerPrefsListenerIfNeeded() {
@@ -1105,32 +1085,6 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private fun registerTransformer(service: IFcitxRemoteService, isCurrent: () -> Boolean): (() -> Unit)? {
-        val transformer = object : IClipboardEntryTransformer.Stub() {
-            override fun getPriority(): Int = 100
-
-            override fun transform(clipboardText: String): String {
-                // Observe sanitized text, but never echo a pull or a retired binder's callback.
-                if (isCurrent()) {
-                    handleLocalClipboardUpdate(ClipboardContent(clipboardText), "transformer", alreadyFiltered = true)
-                }
-                return clipboardText
-            }
-
-            override fun getDescription(): String = "SyncClipboard"
-        }
-        try {
-            service.registerClipboardEntryTransformer(transformer)
-        } catch (error: Exception) {
-            Log.w(TAG, "Failed to register clipboard transformer", error)
-            return null
-        }
-        return {
-            runCatching { service.unregisterClipboardEntryTransformer(transformer) }
-                .onFailure { Log.w(TAG, "Failed to unregister clipboard transformer", it) }
-        }
-    }
-
     private fun refreshAfterConnection() {
         if (!shouldRunSyncLoops()) return
         when (currentBackend()) {
@@ -1190,7 +1144,7 @@ class MainService : FcitxPluginService() {
                 val target = currentEndpoint()
                 if (target.identity == intent.getStringExtra(EXTRA_CAPTURED_TARGET)) {
                     val item = ClipboardContent(content, intent.getBooleanExtra(EXTRA_CAPTURED_ATTACHMENT, false))
-                    forceUploadClipboard(item, "manual-capture", target)
+                    forceUploadClipboard(item, target)
                 }
             }
 
@@ -1733,17 +1687,13 @@ class MainService : FcitxPluginService() {
     private fun ClipboardContent.filtered() =
         if (attachment) this else ClipboardContent(HostClipboardFilter.transform(text))
 
-    private fun forceUploadClipboard(
-        content: ClipboardContent,
-        origin: String,
-        endpoint: SyncTarget = currentEndpoint()
-    ) {
+    private fun forceUploadClipboard(content: ClipboardContent, endpoint: SyncTarget) {
         if (content.text.isBlank() || endpoint.address.isBlank()) return
         val normalizedContent = content.filtered()
         scope.launch {
             val queued = enqueuePendingUpload(endpoint, normalizedContent) ?: return@launch
-            Log.d(TAG, "[Push] Received explicit upload request from $origin")
-            flushPendingUploads("explicit:$origin", only = queued)
+            Log.d(TAG, "[Push] Received explicit upload request")
+            flushPendingUploads("manual-capture", only = queued)
         }
     }
 
