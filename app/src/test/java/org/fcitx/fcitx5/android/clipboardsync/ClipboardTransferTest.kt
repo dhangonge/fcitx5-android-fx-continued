@@ -15,6 +15,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.buffer
+import okio.source
 import org.fcitx.fcitx5.android.clipboardsync.network.ClipboardData
 import org.fcitx.fcitx5.android.clipboardsync.network.HashUtils
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
@@ -40,6 +44,8 @@ class ClipboardTransferTest {
     @Volatile private var etag: String? = null
     @Volatile private var oneClipId = "one"
     @Volatile private var offline = false
+    @Volatile private var current: ClipboardData? = null
+    @Volatile private var disposition: String? = null
     private var revision: String? = null
     private val json = Json { encodeDefaults = true }
 
@@ -84,7 +90,7 @@ class ClipboardTransferTest {
                             conditional.incrementAndGet()
                             ex.sendResponseHeaders(304, -1)
                         } else {
-                            val data = ClipboardData(
+                            val data = current ?: ClipboardData(
                                 type = "File", dataName = "photo.png", hasData = true,
                                 hash = record(1).hash, size = payload.size.toLong()
                             )
@@ -96,6 +102,7 @@ class ClipboardTransferTest {
                     path.endsWith("/data") || "/file/" in path || "/api/image/" in path -> {
                         downloads.incrementAndGet()
                         transferred.addAndGet(payload.size)
+                        disposition?.let { ex.responseHeaders.set("Content-Disposition", it) }
                         ex.reply(payload)
                     }
                     else -> ex.reply(body, 404)
@@ -255,6 +262,7 @@ class ClipboardTransferTest {
         root: String? = null,
         readable: Boolean = true,
         profile: String = "syncclipboard",
+        filter: SyncFilterPrefs.State = SyncFilterPrefs.State(),
         accept: (ClipboardData) -> Boolean = { true }
     ): SyncClient.FetchResult {
         return pull.fetch(
@@ -262,6 +270,7 @@ class ClipboardTransferTest {
             directory = root,
             canRead = { readable && it in saves },
             save = { _, _, _ -> "content://test/${saves.size}".also { saves += it } },
+            filter = filter,
             accept = accept
         )
     }
@@ -476,6 +485,75 @@ class ClipboardTransferTest {
         now += 600_001L
         assertFalse(echoes.matches("a", original))
         assertFalse(echoes.matches("a", second))
+    }
+
+    @Test fun knownOversizeIsSkippedBeforeTheRequestAndHiddenSizesAreCheckedOnResponse() {
+        val limit = SyncFilterPrefs.State(maxFileSizeValue = 1L, maxFileSizeUnit = SyncFilterPrefs.FileSizeUnit.KB)
+        assertNull(fetch(filter = limit).item)
+        assertEquals(0, downloads.get())
+        current = ClipboardData(type = "File", dataName = "photo.png", hasData = true, hash = record(1).hash)
+        val skipped = fetch(filter = limit)
+        assertNull(skipped.item)
+        pull.complete(target(), skipped) { stored = it }
+        repeat(5) { assertNull(fetch(filter = limit).item) }
+        assertEquals(1, downloads.get())
+        assertNull(fetch(profile = "oneclip", filter = limit).item)
+        assertEquals(2, downloads.get())
+        assertTrue(saves.isEmpty())
+    }
+
+    @Test fun chunkedBodiesStopAtTheLimitAndExactLengthIsAccepted() {
+        val chunks = ByteArrayInputStream(ByteArray(128 * 1024))
+        chunks.source().buffer().asResponseBody().use {
+            assertNull(SyncClient.readWithinLimit(it, 1024L))
+            assertTrue(chunks.available() in 1 until 128 * 1024)
+        }
+        val exact = Buffer().write(original).asResponseBody()
+        assertArrayEquals(original, SyncClient.readWithinLimit(exact, original.size.toLong()))
+        val declared = Buffer().write(original).asResponseBody(contentLength = original.size.toLong())
+        assertNull(SyncClient.readWithinLimit(declared, 4095L))
+    }
+
+    @Test fun sizeLimitIncludesAnExactKilobyteEvenWithUnknownRemoteSize() {
+        payload = original.copyOf(1024)
+        current = ClipboardData(type = "File", dataName = "photo.png", hasData = true, hash = record(1).hash)
+        val limit = SyncFilterPrefs.State(maxFileSizeValue = 1L, maxFileSizeUnit = SyncFilterPrefs.FileSizeUnit.KB)
+        assertNotNull(fetch(filter = limit).item)
+        assertEquals(1, saves.size)
+        assertTrue(limit.copy(maxFileSizeValue = Long.MAX_VALUE).acceptsFile(null, 1L))
+    }
+
+    @Test fun externalTextUsesDecodedCodePointsAndIgnoresItsTransportFilename() {
+        val filter = SyncFilterPrefs.State(blockedExtensions = setOf("txt"), minTextChars = 2, maxTextChars = 2)
+        fun receive(text: String): String? {
+            payload = text.toByteArray()
+            current = ClipboardData(
+                type = "Text", text = "preview", dataName = "data.txt", hasData = true,
+                hash = HashUtils.sha256(payload)
+            )
+            return fetch(filter = filter).item?.text
+        }
+        assertEquals("😀𠀀", receive("😀𠀀"))
+        assertNull(receive("🙂"))
+        assertNull(receive("abc"))
+        assertNull(receive("a".repeat(100)))
+        assertTrue(saves.isEmpty())
+    }
+
+    @Test fun historyFileNameAndOneClipImageAreCheckedBeforeSaving() {
+        val blocked = SyncFilterPrefs.extensions("  .JPG, .PNG，ZIp  jpg ")
+        assertEquals(setOf("jpg", "png", "zip"), blocked)
+        val filter = SyncFilterPrefs.State(blockedExtensions = blocked)
+        val first = fetch(filter = filter)
+        assertNull(first.item)
+        pull.complete(target(), first) { stored = it }
+        assertEquals(0, downloads.get())
+        history = listOf(record(2).copy(hash = "new-file"))
+        disposition = "attachment; filename=album.ZIP"
+        assertNull(fetch(filter = filter).item)
+        assertEquals(1, downloads.get())
+        assertNull(fetch(profile = "oneclip", filter = filter).item)
+        assertTrue(saves.isEmpty())
     }
 
     @Test fun differentServerCannotDrainOfflineItemsAfterProcessRestart() {

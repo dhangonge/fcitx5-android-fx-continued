@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.clipboardsync
 import android.content.Context
 import android.content.SharedPreferences
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.clipboardsync.network.ClipboardData
 import java.util.Locale
 
 object SyncFilterPrefs {
@@ -27,11 +28,11 @@ object SyncFilterPrefs {
     }
 
     data class State(
-        val blockedExtensions: Set<String>,
-        val maxFileSizeValue: Long?,
-        val maxFileSizeUnit: FileSizeUnit,
-        val minTextChars: Int?,
-        val maxTextChars: Int?
+        val blockedExtensions: Set<String> = emptySet(),
+        val maxFileSizeValue: Long? = null,
+        val maxFileSizeUnit: FileSizeUnit = FileSizeUnit.MB,
+        val minTextChars: Int? = null,
+        val maxTextChars: Int? = null
     ) {
         val hasActiveRule: Boolean
             get() = blockedExtensions.isNotEmpty() ||
@@ -39,9 +40,38 @@ object SyncFilterPrefs {
                 minTextChars != null ||
                 maxTextChars != null
 
-        val maxFileSizeBytes: Long?
-            get() = maxFileSizeValue?.times(maxFileSizeUnit.bytes)
+        val maxFileSizeBytes: Long? = maxFileSizeValue?.let {
+            if (it > Long.MAX_VALUE / maxFileSizeUnit.bytes) Long.MAX_VALUE else it * maxFileSizeUnit.bytes
+        }
+
+        fun acceptsText(text: String): Boolean {
+            if (minTextChars == null && maxTextChars == null) return true
+            val length = text.codePointCount(0, text.length)
+            return (minTextChars == null || length >= minTextChars) &&
+                (maxTextChars == null || length <= maxTextChars)
+        }
+
+        fun acceptsFile(name: String?, size: Long?): Boolean {
+            if (maxFileSizeBytes != null && size != null && size > maxFileSizeBytes) return false
+            if (blockedExtensions.isEmpty() || name == null) return true
+            val extension = name.substringAfterLast('.', "").trim().lowercase(Locale.ROOT)
+            return extension !in blockedExtensions
+        }
+
+        fun accepts(item: ClipboardData, metadataOnly: Boolean = false): Boolean {
+            if (item.isText) {
+                // A long text can be stored separately. Its metadata only contains a preview.
+                return metadataOnly && item.hasData || acceptsText(item.text)
+            }
+            return acceptsFile(item.fileName, item.size)
+        }
     }
+
+    fun extensions(value: String): Set<String> = value
+        .split(Regex("[,，\\s]+"))
+        .map { it.trim().removePrefix(".").lowercase(Locale.ROOT) }
+        .filter { it.isNotEmpty() }
+        .toSet()
 
     fun ensureDefaults(prefs: SharedPreferences) {
         if (!prefs.contains(PREF_FILTER_MAX_FILE_SIZE_UNIT)) {
@@ -51,13 +81,7 @@ object SyncFilterPrefs {
 
     fun loadState(prefs: SharedPreferences): State {
         ensureDefaults(prefs)
-        val blockedExtensions = prefs.getString(PREF_FILTER_BLOCKED_EXTENSIONS, null)
-            .orEmpty()
-            .split(Regex("[,\\s]+"))
-            .map { it.trim().removePrefix(".").lowercase(Locale.ROOT) }
-            .filter { it.isNotEmpty() }
-            .toSet()
-
+        val blockedExtensions = extensions(prefs.getString(PREF_FILTER_BLOCKED_EXTENSIONS, null).orEmpty())
         val normalizedTextBounds = normalizeBounds(
             parsePositiveInt(prefs, PREF_FILTER_MIN_TEXT_CHARS),
             parsePositiveInt(prefs, PREF_FILTER_MAX_TEXT_CHARS)

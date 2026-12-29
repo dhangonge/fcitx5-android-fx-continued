@@ -37,7 +37,6 @@ import org.fcitx.fcitx5.android.clipboardsync.SyncMedia
 import org.fcitx.fcitx5.android.clipboardsync.SyncTarget
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
 import org.fcitx.fcitx5.android.clipboardsync.service.QuickSyncTileService
-import java.util.Locale
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -594,13 +593,7 @@ class SettingsActivity : AppCompatActivity() {
 
             findPreference<EditTextPreference>(SyncFilterPrefs.PREF_FILTER_BLOCKED_EXTENSIONS)
                 ?.setOnPreferenceChangeListener { preference, newValue ->
-                    val normalized = newValue?.toString()
-                        .orEmpty()
-                        .split(Regex("[,\\s]+"))
-                        .map { it.trim().removePrefix(".").lowercase(Locale.ROOT) }
-                        .filter { it.isNotEmpty() }
-                        .distinct()
-                        .joinToString(", ")
+                    val normalized = SyncFilterPrefs.extensions(newValue?.toString().orEmpty()).joinToString(", ")
                     (preference as EditTextPreference).text = normalized
                     updateFilterPreview()
                     false

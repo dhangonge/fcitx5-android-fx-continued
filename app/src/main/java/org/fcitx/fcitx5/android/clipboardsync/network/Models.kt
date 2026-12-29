@@ -44,7 +44,13 @@ data class ClipboardData(
     val remoteTimestamp: Long = 0L,
 
     val mimeType: String = ""
-)
+) {
+    val isText: Boolean get() = !hasImage && type.equals("text", ignoreCase = true)
+
+    val fileName: String?
+        get() = dataName.takeIf { it.isNotBlank() }
+            ?: text.substringAfterLast('/').substringBefore('?').takeIf { !isText && it.isNotBlank() }
+}
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable

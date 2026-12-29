@@ -33,6 +33,7 @@ internal class RemoteClipboardPull {
         directory: String?,
         canRead: (String) -> Boolean,
         save: IncomingFile,
+        filter: SyncFilterPrefs.State = SyncFilterPrefs.State(),
         accept: (ClipboardData) -> Boolean
     ): SyncClient.FetchResult {
         val retry = pending?.takeIf {
@@ -46,11 +47,14 @@ internal class RemoteClipboardPull {
             pass = target.password,
             backend = target.backend,
             lastRevision = retry?.revision ?: revisions[target.identity],
+            filter = filter,
             preDownloadFilter = accept
         )
 
         // A new selection supersedes a failed import, even if the new item is filtered out.
-        val retryItem = if (result.unchanged) retry?.item?.takeIf(accept) else null
+        val retryItem = if (result.unchanged) {
+            retry?.item?.takeIf { accept(it) && filter.accepts(it) }
+        } else null
         val saved = retryItem ?: result.item?.takeIf { it.text.isNotBlank() && it.text == savedUri }
         pending = if (saved != null && result.revision != null) {
             SavedFile(target.identity, directory, result.revision, saved)

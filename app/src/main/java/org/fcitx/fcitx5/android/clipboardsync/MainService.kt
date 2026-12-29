@@ -728,9 +728,8 @@ class MainService : FcitxPluginService() {
                 save = { name, bytes, mime ->
                     saveSyncedFile(endpoint, downloadUri, name, bytes, mime)?.toString()
                 },
-                accept = { data ->
-                    !isRecentUploadedFileEcho(endpoint, data) && shouldAcceptIncomingClipboard(data)
-                }
+                filter = SyncFilterPrefs.loadState(prefs),
+                accept = { data -> !isRecentUploadedFileEcho(endpoint, data) }
             )
             currentCoroutineContext().ensureActive()
             if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return
@@ -738,13 +737,13 @@ class MainService : FcitxPluginService() {
 
             val data = result.item
             if (data != null && data.text.isNotBlank() &&
-                shouldAcceptIncomingClipboard(data) && !isSuppressedRemoteClipboard(data)
+                SyncFilterPrefs.loadState(prefs).accepts(data) && !isSuppressedRemoteClipboard(data)
             ) {
                 val remoteText = data.text
                 acknowledgePendingUploads(endpoint, remoteText)
                 currentCoroutineContext().ensureActive()
                 if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return
-                val localEcho = data.type.equals("Text", ignoreCase = true) &&
+                val localEcho = data.isText &&
                     (remoteText == lastLocalContent || remoteText == lastUploadedContent)
                 val imported = localEcho || importRemoteClipboardEntry(data, downloadUri)
                 if (!imported) {
@@ -762,7 +761,7 @@ class MainService : FcitxPluginService() {
 
                     withContext(Dispatchers.Main) {
                         if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return@withContext
-                        if (data.type.equals("Text", ignoreCase = true)) {
+                        if (data.isText) {
                             updateSystemClipboard(remoteText)
                         } else {
                             updateSystemClipboardWithUri(Uri.parse(remoteText), downloadUri)
@@ -820,7 +819,7 @@ class MainService : FcitxPluginService() {
 
     private fun importedClipboardMimeType(data: ClipboardData): String {
         data.mimeType.takeIf { it.isNotBlank() }?.let { return it }
-        if (data.type.equals("Text", ignoreCase = true)) {
+        if (data.isText) {
             return ClipDescription.MIMETYPE_TEXT_PLAIN
         }
         val text = data.text
@@ -888,7 +887,7 @@ class MainService : FcitxPluginService() {
             try {
                 when (normalizedType) {
                     "text" -> {
-                        if (!shouldAcceptIncomingText(data.payload)) {
+                        if (!SyncFilterPrefs.loadState(prefs).acceptsText(data.payload)) {
                             Log.d(TAG, "[ClipCascade] Rejected text payload by receive filter")
                             return@launch
                         }
@@ -905,7 +904,7 @@ class MainService : FcitxPluginService() {
                     "file_eager" -> handleClipCascadeFileEager(endpoint, data, payloadFingerprint)
 
                     "file_stub" -> {
-                        if (!shouldAcceptIncomingBinary(data.filename, null)) {
+                        if (!SyncFilterPrefs.loadState(prefs).acceptsFile(data.filename, null)) {
                             Log.d(TAG, "[ClipCascade] Rejected file placeholder by receive filter")
                             return@launch
                         }
@@ -932,10 +931,6 @@ class MainService : FcitxPluginService() {
             }
         val downloadUri = resolveDownloadUri()
         val fileName = SyncClient.buildClipCascadeImageFileName(data.filename)
-        if (!shouldAcceptIncomingBinary(fileName, bytes.size.toLong())) {
-            Log.d(TAG, "[ClipCascade] Rejected image payload by receive filter")
-            return
-        }
         val mimeType = SyncClient.guessClipCascadeImageMimeType(fileName)
         val savedUri = saveSyncedFile(endpoint, downloadUri, fileName, bytes, mimeType)
         if (savedUri != null && endpoint.matches(currentEndpoint())) {
@@ -959,10 +954,6 @@ class MainService : FcitxPluginService() {
             ?.substringAfterLast('/')
             ?.takeIf { it.isNotBlank() }
             ?: "ClipCascade-${System.currentTimeMillis()}.bin"
-        if (!shouldAcceptIncomingBinary(fileName, bytes.size.toLong())) {
-            Log.d(TAG, "[ClipCascade] Rejected file payload by receive filter")
-            return
-        }
         val savedUri = saveSyncedFile(endpoint, downloadUri, fileName, bytes, "*/*")
         if (savedUri != null && endpoint.matches(currentEndpoint())) {
             rememberIgnoredRemoteClipboardContent(savedUri.toString())
@@ -1507,29 +1498,9 @@ class MainService : FcitxPluginService() {
         }
     }
 
-    private fun currentReceiveFilter(): ReceiveFilter {
-        val state = SyncFilterPrefs.loadState(prefs)
-        if (!state.hasActiveRule) {
-            return ReceiveFilter(
-                blockedExtensions = emptySet(),
-                minFileSizeBytes = null,
-                maxFileSizeBytes = null,
-                minTextChars = null,
-                maxTextChars = null
-            )
-        }
-        return ReceiveFilter(
-            blockedExtensions = state.blockedExtensions,
-            minFileSizeBytes = null,
-            maxFileSizeBytes = state.maxFileSizeBytes,
-            minTextChars = state.minTextChars,
-            maxTextChars = state.maxTextChars
-        ).normalized()
-    }
-
     private fun isRecentUploadedFileEcho(endpoint: SyncTarget, data: ClipboardData): Boolean {
-        if (!isBinaryClipboardData(data) || data.hash.isBlank()) return false
-        return uploadEchoes.matches(endpoint.identity, data.hash, inferIncomingFileName(data), data.size)
+        if (data.isText || data.hash.isBlank()) return false
+        return uploadEchoes.matches(endpoint.identity, data.hash, data.fileName, data.size)
     }
 
     private fun saveSyncedFile(
@@ -1541,82 +1512,10 @@ class MainService : FcitxPluginService() {
     ): Uri? {
         SyncMedia.add(prefs, SyncMedia.RECEIVED, bytes.size.toLong())
         if (!endpoint.matches(currentEndpoint()) || !shouldRunSyncLoops()) return null
-        if (!shouldAcceptIncomingBinary(name, bytes.size.toLong())) return null
+        if (!SyncFilterPrefs.loadState(prefs).acceptsFile(name, bytes.size.toLong())) return null
         if (uploadEchoes.matches(endpoint.identity, bytes)) return null
         return SyncClient.saveIncomingBytes(this, directory, name, bytes, mimeType)
             ?: throw IOException("Could not save incoming clipboard file")
-    }
-
-    private fun shouldAcceptIncomingClipboard(data: ClipboardData): Boolean {
-        return if (isBinaryClipboardData(data)) {
-            shouldAcceptIncomingBinary(
-                fileName = inferIncomingFileName(data),
-                sizeBytes = data.size.takeIf { it > 0 }
-            )
-        } else {
-            shouldAcceptIncomingText(data.text)
-        }
-    }
-
-    private fun shouldAcceptIncomingText(text: String): Boolean {
-        val filter = currentReceiveFilter()
-        val length = text.codePointCount(0, text.length)
-        filter.minTextChars?.let { minChars ->
-            if (length < minChars) {
-                return false
-            }
-        }
-        filter.maxTextChars?.let { maxChars ->
-            if (length > maxChars) {
-                return false
-            }
-        }
-        return true
-    }
-
-    private fun shouldAcceptIncomingBinary(fileName: String?, sizeBytes: Long?): Boolean {
-        val filter = currentReceiveFilter()
-        val extension = fileName
-            ?.substringAfterLast('.', "")
-            ?.trim()
-            ?.lowercase(Locale.ROOT)
-            .orEmpty()
-        if (extension.isNotEmpty() && extension in filter.blockedExtensions) {
-            return false
-        }
-        sizeBytes?.takeIf { it > 0 }?.let { actualSize ->
-            filter.minFileSizeBytes?.let { minSize ->
-                if (actualSize < minSize) {
-                    return false
-                }
-            }
-            filter.maxFileSizeBytes?.let { maxSize ->
-                if (actualSize > maxSize) {
-                    return false
-                }
-            }
-        }
-        return true
-    }
-
-    private fun isBinaryClipboardData(data: ClipboardData): Boolean {
-        return !data.type.equals("text", ignoreCase = true) ||
-            data.hasData ||
-            data.hasImage ||
-            data.dataName.isNotBlank()
-    }
-
-    private fun inferIncomingFileName(data: ClipboardData): String? {
-        if (data.dataName.isNotBlank()) {
-            return data.dataName
-        }
-        if (data.type.equals("text", ignoreCase = true)) {
-            return null
-        }
-        return data.text
-            .substringAfterLast('/')
-            .substringBefore('?')
-            .takeIf { it.isNotBlank() }
     }
 
     private suspend fun handleConnectivityFailure(
@@ -1824,43 +1723,6 @@ class MainService : FcitxPluginService() {
         SCREEN_OFF,
         POWER_SAVE,
         AGGRESSIVE
-    }
-
-    private data class ReceiveFilter(
-        val blockedExtensions: Set<String>,
-        val minFileSizeBytes: Long?,
-        val maxFileSizeBytes: Long?,
-        val minTextChars: Int?,
-        val maxTextChars: Int?
-    ) {
-        fun normalized(): ReceiveFilter {
-            val normalizedFileBounds = normalizeBounds(minFileSizeBytes, maxFileSizeBytes)
-            val normalizedTextBounds = normalizeBounds(minTextChars, maxTextChars)
-            return copy(
-                minFileSizeBytes = normalizedFileBounds.first,
-                maxFileSizeBytes = normalizedFileBounds.second,
-                minTextChars = normalizedTextBounds.first,
-                maxTextChars = normalizedTextBounds.second
-            )
-        }
-
-        private fun normalizeBounds(minValue: Long?, maxValue: Long?): Pair<Long?, Long?> {
-            return when {
-                minValue == null -> null to maxValue
-                maxValue == null -> minValue to null
-                minValue <= maxValue -> minValue to maxValue
-                else -> maxValue to minValue
-            }
-        }
-
-        private fun normalizeBounds(minValue: Int?, maxValue: Int?): Pair<Int?, Int?> {
-            return when {
-                minValue == null -> null to maxValue
-                maxValue == null -> minValue to null
-                minValue <= maxValue -> minValue to maxValue
-                else -> maxValue to minValue
-            }
-        }
     }
 
     private fun createScope() = CoroutineScope(Dispatchers.IO + SupervisorJob())
