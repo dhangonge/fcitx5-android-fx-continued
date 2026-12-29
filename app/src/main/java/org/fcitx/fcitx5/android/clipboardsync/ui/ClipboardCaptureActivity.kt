@@ -25,9 +25,10 @@ class ClipboardCaptureActivity : Activity() {
 
         val messageRes = if (capturedContent.isNullOrBlank()) {
             R.string.manual_capture_empty
-        } else {
-            MainService.submitCapturedClipboard(this, capturedContent, "foreground-capture")
+        } else if (MainService.submitCapturedClipboard(this, capturedContent, "foreground-capture")) {
             R.string.manual_capture_success
+        } else {
+            R.string.please_set_server_address
         }
         Toast.makeText(this, messageRes, Toast.LENGTH_SHORT).show()
         finish()

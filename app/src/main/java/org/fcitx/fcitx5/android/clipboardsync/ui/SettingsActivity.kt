@@ -27,12 +27,12 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
 import androidx.preference.SwitchPreferenceCompat
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,8 +40,8 @@ import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.clipboardsync.SyncFilterPrefs
 import org.fcitx.fcitx5.android.clipboardsync.SyncMedia
+import org.fcitx.fcitx5.android.clipboardsync.SyncTarget
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
-import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient.ServerBackend
 import org.fcitx.fcitx5.android.clipboardsync.service.QuickSyncTileService
 import java.util.Locale
 
@@ -100,39 +100,16 @@ class SettingsActivity : AppCompatActivity() {
             private const val PROFILE_ONE_CLIP = "oneclip"
             private const val PROFILE_CLIP_CASCADE = "clipcascade"
             private const val PROFILE_CUSTOM = "custom"
-            private const val DEFAULT_SYNC_CLIPBOARD_URL = "http://192.168.10.45:5033"
-            private const val DEFAULT_ONE_CLIP_URL = "http://192.168.10.45:8899"
-            private const val DEFAULT_CLIP_CASCADE_URL = "http://192.168.10.45:8080"
         }
 
-        private data class ServerProfile(
-            val key: String,
-            val label: String,
-            val defaultAddress: String
-        )
+        private data class ServerProfile(val key: String, val label: String)
 
         private val profiles by lazy {
             listOf(
-                ServerProfile(
-                    key = PROFILE_ONE_CLIP,
-                    label = getString(R.string.server_profile_oneclip),
-                    defaultAddress = DEFAULT_ONE_CLIP_URL
-                ),
-                ServerProfile(
-                    key = PROFILE_CLIP_CASCADE,
-                    label = getString(R.string.server_profile_clipcascade),
-                    defaultAddress = DEFAULT_CLIP_CASCADE_URL
-                ),
-                ServerProfile(
-                    key = PROFILE_SYNC_CLIPBOARD,
-                    label = getString(R.string.server_profile_syncclipboard),
-                    defaultAddress = DEFAULT_SYNC_CLIPBOARD_URL
-                ),
-                ServerProfile(
-                    key = PROFILE_CUSTOM,
-                    label = getString(R.string.server_profile_custom),
-                    defaultAddress = ""
-                )
+                ServerProfile(PROFILE_ONE_CLIP, getString(R.string.server_profile_oneclip)),
+                ServerProfile(PROFILE_CLIP_CASCADE, getString(R.string.server_profile_clipcascade)),
+                ServerProfile(PROFILE_SYNC_CLIPBOARD, getString(R.string.server_profile_syncclipboard)),
+                ServerProfile(PROFILE_CUSTOM, getString(R.string.server_profile_custom))
             )
         }
 
@@ -151,6 +128,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
+        private var progressDialog: AlertDialog? = null
         private var testPushDialog: AlertDialog? = null
         private var testPushTextEdit: EditText? = null
         private var testPushSelectedFileView: TextView? = null
@@ -197,16 +175,6 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
 
-        private val settingActionKeys = listOf(
-            SERVER_PROFILE_KEY,
-            SYNC_ACCOUNT_KEY,
-            "sync_interval",
-            SyncFilterPrefs.PREF_FILTER_ENTRY,
-            DOWNLOAD_PATH_KEY,
-            "test_connection",
-            "test_push"
-        )
-
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             val prefs = preferenceManager.sharedPreferences ?: return
             migrateSyncIntervalPreferenceType(prefs)
@@ -216,19 +184,12 @@ class SettingsActivity : AppCompatActivity() {
             initializeServerProfileState()
             syncCredentialPreferencesForActiveProfile()
             findPreference<Preference>(QUICK_SYNC_KEY)?.setOnPreferenceChangeListener { _, newValue ->
-                if (newValue == true) {
-                    MainService.startSyncService(
-                        requireContext(),
-                        "settings-enable",
-                        forceEnableSync = true
-                    )
-                } else if (newValue == false) {
-                    preferenceManager.sharedPreferences?.edit()
-                        ?.putBoolean(QUICK_SYNC_UNREACHABLE_KEY, false)
-                        ?.apply()
-                    MainService.stopSyncService(requireContext())
+                val accepted = MainService.setQuickSyncEnabled(requireContext(), newValue == true)
+                if (!accepted) {
+                    Toast.makeText(requireContext(), R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
+                    showServerProfileDialog()
                 }
-                true
+                accepted
             }
 
             val serverProfilePref = findPreference<Preference>(SERVER_PROFILE_KEY)
@@ -310,36 +271,29 @@ class SettingsActivity : AppCompatActivity() {
             super.onStop()
         }
 
+        override fun onDestroyView() {
+            progressDialog?.dismiss()
+            progressDialog = null
+            testPushDialog?.dismiss()
+            super.onDestroyView()
+        }
+
         private fun initializeServerProfileState() {
             val prefs = preferenceManager.sharedPreferences ?: return
             val editor = prefs.edit()
             migrateLegacyCredentialProfiles(prefs, editor)
 
-            val currentType = prefs.getString(SERVER_PROFILE_TYPE_KEY, null)
-            val currentAddress = prefs.getString(SERVER_ADDRESS_KEY, "")?.trim().orEmpty()
+            val target = SyncTarget.read(prefs.all)
+            val resolvedType = target.profileKey
             val currentUsername = prefs.getString("username", null)
             val currentPassword = prefs.getString("password", null)
 
-            val resolvedType = when {
-                !currentType.isNullOrBlank() -> currentType
-                currentAddress == DEFAULT_SYNC_CLIPBOARD_URL -> PROFILE_SYNC_CLIPBOARD
-                currentAddress == DEFAULT_ONE_CLIP_URL -> PROFILE_ONE_CLIP
-                currentAddress == DEFAULT_CLIP_CASCADE_URL -> PROFILE_CLIP_CASCADE
-                currentAddress.isBlank() -> PROFILE_SYNC_CLIPBOARD
-                else -> PROFILE_CUSTOM
-            }
-
             editor.putString(SERVER_PROFILE_TYPE_KEY, resolvedType)
-            if (currentAddress.isNotBlank()) {
-                profileAddressKey(resolvedType)?.let { addressKey ->
-                    editor.putString(addressKey, currentAddress)
-                }
-            }
-            if (currentAddress.isBlank()) {
-                editor.putString(
-                    SERVER_ADDRESS_KEY,
-                    storedAddressForProfile(prefs, resolvedType)
-                )
+            editor.putString(SERVER_ADDRESS_KEY, target.address)
+            profileAddressKey(resolvedType)?.let { editor.putString(it, target.address) }
+            if (target.address.isBlank()) {
+                editor.putBoolean(QUICK_SYNC_KEY, false)
+                editor.putBoolean(QUICK_SYNC_UNREACHABLE_KEY, false)
             }
             val usernameKey = profileUsernameKey(resolvedType)
             val passwordKey = profilePasswordKey(resolvedType)
@@ -388,9 +342,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         private fun updateActionPreferencesEnabled(enabled: Boolean) {
-            settingActionKeys.forEach { key ->
-                findPreference<Preference>(key)?.isEnabled = enabled
-            }
+            findPreference<Preference>("test_push")?.isEnabled = enabled
             findPreference<Preference>(SCREENSHOT_SYNC_KEY)?.isEnabled = enabled
         }
 
@@ -505,6 +457,10 @@ class SettingsActivity : AppCompatActivity() {
                         .putString(SERVER_PROFILE_CUSTOM_ALIAS_KEY, customAlias)
                         .putString(SERVER_ADDRESS_KEY, serverAddress)
                         .apply {
+                            if (serverAddress.isBlank()) {
+                                putBoolean(QUICK_SYNC_KEY, false)
+                                putBoolean(QUICK_SYNC_UNREACHABLE_KEY, false)
+                            }
                             profileAddressKey(selectedProfile.key)?.let { putString(it, serverAddress) }
                             putString("username", storedUsernameForProfile(prefs, selectedProfile.key))
                             putString("password", storedPasswordForProfile(prefs, selectedProfile.key))
@@ -530,7 +486,7 @@ class SettingsActivity : AppCompatActivity() {
                 profile.label
             }
             val address = prefs.getString(SERVER_ADDRESS_KEY, "").orEmpty().trim()
-            preference?.summary = if (address.isBlank()) alias else "$alias\n$address"
+            preference?.summary = "$alias\n" + address.ifBlank { getString(R.string.please_set_server_address) }
         }
 
         private fun updateDownloadPathSummary() {
@@ -727,12 +683,8 @@ class SettingsActivity : AppCompatActivity() {
         private fun submitTestPush(dialog: AlertDialog) {
             val context = context ?: return
             val prefs = preferenceManager.sharedPreferences ?: return
-            val activeProfile = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val address = prefs.getString(SERVER_ADDRESS_KEY, "") ?: ""
-            val username = storedUsernameForProfile(prefs, activeProfile)
-            val password = storedPasswordForProfile(prefs, activeProfile)
-            val backend = ServerBackend.fromProfileType(activeProfile)
+            val target = SyncTarget.read(prefs.all)
+            val address = target.address
 
             if (address.isBlank()) {
                 Toast.makeText(context, R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
@@ -747,38 +699,13 @@ class SettingsActivity : AppCompatActivity() {
                 return
             }
 
-            val progressDialog = MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.local_test_push_running)
-                .setMessage(getString(R.string.connecting_to, address))
-                .setCancelable(false)
-                .create()
-            progressDialog.show()
-
-            CoroutineScope(Dispatchers.IO).launch {
-                val result = runCatching {
-                    SyncClient.putClipboard(
-                        context = requireContext(),
-                        serverUrl = address,
-                        username = username,
-                        pass = password,
-                        backend = backend,
-                        content = content
-                    )
-                }
-
-                withContext(Dispatchers.Main) {
-                    progressDialog.dismiss()
-                    if (result.isSuccess) {
-                        Toast.makeText(context, R.string.local_test_push_success, Toast.LENGTH_SHORT).show()
-                        dialog.dismiss()
-                    } else {
-                        MaterialAlertDialogBuilder(context)
-                            .setTitle(R.string.local_test_push_failed)
-                            .setMessage(result.exceptionOrNull()?.message ?: getString(R.string.unknown_error))
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show()
-                    }
-                }
+            runServerTest(
+                target, R.string.local_test_push_running, R.string.local_test_push_success,
+                R.string.local_test_push_failed, onSuccess = { dialog.dismiss() }
+            ) {
+                SyncClient.putClipboard(
+                    context.applicationContext, address, target.username, target.password, target.backend, content
+                )
             }
         }
 
@@ -817,14 +744,8 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         private fun storedAddressForProfile(prefs: SharedPreferences, profileKey: String): String {
-            val addressKey = profileAddressKey(profileKey)
-            val stored = if (addressKey != null) {
-                prefs.getString(addressKey, null)?.trim().orEmpty()
-            } else {
-                ""
-            }
-            if (stored.isNotEmpty()) return stored
-            return profileByKey(profileKey)?.defaultAddress.orEmpty()
+            val key = profileAddressKey(profileKey) ?: return ""
+            return prefs.getString(key, null)?.trim().orEmpty()
         }
 
         private fun defaultPasswordForProfile(profileKey: String?): String {
@@ -904,51 +825,55 @@ class SettingsActivity : AppCompatActivity() {
         private fun testConnection() {
             val context = context ?: return
             val prefs = preferenceManager.sharedPreferences ?: return
-            if (!isQuickSyncEnabled(prefs)) {
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(R.string.quick_sync_required_title)
-                    .setMessage(R.string.quick_sync_required_message)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show()
-                return
-            }
-            val activeProfile = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val address = prefs.getString(SERVER_ADDRESS_KEY, "") ?: ""
-            val username = storedUsernameForProfile(prefs, activeProfile)
-            val password = storedPasswordForProfile(prefs, activeProfile)
-            val backend = ServerBackend.fromProfileType(activeProfile)
+            val target = SyncTarget.read(prefs.all)
+            val address = target.address
 
             if (address.isBlank()) {
                 Toast.makeText(context, R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
                 return
             }
 
-            val progressDialog = MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.testing_connection)
-                .setMessage(getString(R.string.connecting_to, address))
-                .setCancelable(false)
-                .create()
-            progressDialog.show()
-
-            CoroutineScope(Dispatchers.IO).launch {
-                val result = SyncClient.testConnection(address, username, password, backend)
-
-                withContext(Dispatchers.Main) {
-                    progressDialog.dismiss()
-                    if (result.isSuccess) {
-                        Toast.makeText(context, R.string.connection_success, Toast.LENGTH_SHORT).show()
-                    } else {
-                        MaterialAlertDialogBuilder(context)
-                            .setTitle(R.string.connection_failed)
-                            .setMessage(result.exceptionOrNull()?.message ?: getString(R.string.unknown_error))
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show()
-                    }
-                }
+            runServerTest(
+                target, R.string.testing_connection, R.string.connection_success, R.string.connection_failed
+            ) {
+                SyncClient.testConnection(address, target.username, target.password, target.backend).getOrThrow()
             }
         }
 
+        private fun runServerTest(
+            target: SyncTarget,
+            title: Int,
+            success: Int,
+            failure: Int,
+            onSuccess: () -> Unit = {},
+            operation: () -> Unit
+        ) {
+            val context = requireContext()
+            if (progressDialog != null) return
+            progressDialog = MaterialAlertDialogBuilder(context)
+                .setTitle(title)
+                .setMessage(getString(R.string.connecting_to, target.address))
+                .setCancelable(false)
+                .show()
+
+            viewLifecycleOwner.lifecycleScope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching(operation) }
+                progressDialog?.dismiss()
+                progressDialog = null
+                val settings = preferenceManager.sharedPreferences ?: return@launch
+                if (!target.matches(SyncTarget.read(settings.all))) return@launch
+                if (result.isSuccess) {
+                    Toast.makeText(context, success, Toast.LENGTH_SHORT).show()
+                    onSuccess()
+                } else {
+                    MaterialAlertDialogBuilder(context)
+                        .setTitle(failure)
+                        .setMessage(result.exceptionOrNull()?.message ?: getString(R.string.unknown_error))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                }
+            }
+        }
     }
 
     class SyncFilterSettingsFragment : SyncSettingsPreferenceFragment() {

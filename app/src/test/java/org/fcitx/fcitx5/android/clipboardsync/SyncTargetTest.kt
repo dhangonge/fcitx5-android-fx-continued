@@ -26,6 +26,31 @@ class SyncTargetTest {
     private val a = target()
     private val b = target("https://b.invalid")
 
+    @Test fun missingOrExplicitlyClearedAddressesNeverSelectAnotherServer() {
+        assertEquals("", SyncTarget.read(emptyMap<String, String>()).address)
+        val settings = mapOf(
+            "server_profile_type" to "syncclipboard",
+            "server_address_custom" to "https://a.invalid",
+            "server_address_syncclipboard" to "https://b.invalid"
+        )
+        assertEquals("https://b.invalid", SyncTarget.read(settings).address)
+        val cleared = SyncTarget.read(settings + ("server_address" to "   "))
+        assertEquals("", cleared.address)
+        assertNull(queue.enqueue(cleared, "private"))
+        assertEquals("", SyncTarget.read(settings - "server_address_syncclipboard").address)
+        assertEquals("", SyncTarget.read(settings - "server_profile_type").address)
+    }
+
+    @Test fun legacyProfileInferenceDoesNotOverrideAnExplicitChoice() {
+        val old = mapOf("server_address" to " http://192.168.10.45:8899 ")
+        assertEquals("oneclip", SyncTarget.read(old).profileKey)
+        val chosen = SyncTarget.read(old + ("server_profile_type" to "syncclipboard"))
+        assertEquals("syncclipboard", chosen.profileKey)
+        assertEquals("http://192.168.10.45:8899", chosen.address)
+        val selfHosted = mapOf("server_address" to "https://a.invalid")
+        assertEquals("custom", SyncTarget.read(selfHosted).profileKey)
+    }
+
     @Test fun switchingServersWhileOfflineAndRestartingDoesNotRedirectUploads() {
         queue.enqueue(a, "offline-a")
         assertNull(queue.next(b))

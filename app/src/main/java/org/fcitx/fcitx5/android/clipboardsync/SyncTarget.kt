@@ -21,12 +21,24 @@ internal class SyncTarget private constructor(
     fun matches(other: SyncTarget) = identity == other.identity && password == other.password
 
     companion object {
+        // The old UI seeded these example addresses before it stored a profile type.
+        private fun legacyProfile(address: String) = when (address) {
+            "", "http://192.168.10.45:5033" -> "syncclipboard"
+            "http://192.168.10.45:8899" -> "oneclip"
+            "http://192.168.10.45:8080" -> "clipcascade"
+            else -> "custom"
+        }
+
         fun read(settings: Map<String, *>): SyncTarget {
             fun value(key: String) = (settings[key] as? String).orEmpty()
-            val profile = value("server_profile_type").ifBlank { "syncclipboard" }
-            val address = value("server_address").trim().ifEmpty {
-                value("server_address_$profile").trim()
-            }
+            val selected = value("server_profile_type")
+            // Only migrate a per-profile address if no explicit selection has been saved.
+            val address = when {
+                "server_address" in settings -> value("server_address")
+                selected.isNotBlank() -> value("server_address_$selected")
+                else -> ""
+            }.trim()
+            val profile = selected.ifBlank { legacyProfile(address) }
             val oneClip = profile == "oneclip"
             return SyncTarget(
                 profile, address,

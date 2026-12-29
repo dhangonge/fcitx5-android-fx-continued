@@ -165,7 +165,9 @@ class ClipboardWindow(
             }
 
             override fun onUpload(entry: ClipboardEntry) {
-                MainService.submitCapturedClipboard(context, entry.text, "manual-upload")
+                if (!MainService.submitCapturedClipboard(context, entry.text, "manual-upload")) {
+                    Toast.makeText(context, R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
+                }
             }
 
             override fun onSplitText(text: String) {

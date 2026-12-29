@@ -98,7 +98,6 @@ class MainService : FcitxPluginService() {
         private const val ACTION_SUPPRESS_REMOTE_CLIPBOARD =
             "org.fcitx.fcitx5.android.clipboardsync.action.SUPPRESS_REMOTE_CLIPBOARD"
         private const val EXTRA_START_REASON = "start_reason"
-        private const val EXTRA_FORCE_ENABLE_SYNC = "force_enable_sync"
         private const val EXTRA_CAPTURED_TARGET = "captured_target"
         private const val EXTRA_CAPTURED_CLIPBOARD_CONTENT = "captured_clipboard_content"
         private const val EXTRA_SUPPRESSED_REMOTE_ITEMS = "suppressed_remote_items"
@@ -132,10 +131,20 @@ class MainService : FcitxPluginService() {
             return prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)
         }
 
+        fun setQuickSyncEnabled(context: Context, enabled: Boolean): Boolean {
+            val prefs = defaultSharedPreferencesOrNull(context) ?: return false
+            if (enabled && SyncTarget.read(prefs.all).address.isBlank()) return false
+            prefs.edit()
+                .putBoolean(PREF_QUICK_SYNC, enabled)
+                .putBoolean(PREF_QUICK_SYNC_UNREACHABLE, false)
+                .apply()
+            if (enabled) startSyncService(context, "enable") else stopSyncService(context)
+            return true
+        }
+
         fun startSyncService(
             context: Context,
             reason: String,
-            forceEnableSync: Boolean = false,
             imeSyncActive: Boolean = false
         ) {
             if (!isCredentialStorageUnlocked(context)) {
@@ -143,7 +152,7 @@ class MainService : FcitxPluginService() {
                 return
             }
             val prefs = defaultSharedPreferencesOrNull(context) ?: return
-            if (!forceEnableSync && !prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)) {
+            if (!prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)) {
                 return
             }
             if (imeSyncActive) {
@@ -152,9 +161,12 @@ class MainService : FcitxPluginService() {
             val intent = Intent(context, MainService::class.java).apply {
                 action = ACTION_START_SYNC
                 putExtra(EXTRA_START_REASON, reason)
-                putExtra(EXTRA_FORCE_ENABLE_SYNC, forceEnableSync)
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (_: IllegalStateException) {
+                Log.w(TAG, "Background start deferred until the next input session")
+            }
         }
 
         fun stopSyncService(context: Context) {
@@ -173,11 +185,11 @@ class MainService : FcitxPluginService() {
             }
         }
 
-        fun submitCapturedClipboard(context: Context, content: String, reason: String = "manual-capture") {
-            if (content.isBlank()) return
-            val settings = defaultSharedPreferencesOrNull(context) ?: return
+        fun submitCapturedClipboard(context: Context, content: String, reason: String = "manual-capture"): Boolean {
+            if (content.isBlank()) return false
+            val settings = defaultSharedPreferencesOrNull(context) ?: return false
             val target = SyncTarget.read(settings.all)
-            if (target.address.isBlank()) return
+            if (target.address.isBlank()) return false
             val intent = Intent(context, MainService::class.java).apply {
                 action = ACTION_INGEST_CAPTURED_CLIPBOARD
                 putExtra(EXTRA_CAPTURED_TARGET, target.identity)
@@ -185,6 +197,7 @@ class MainService : FcitxPluginService() {
                 putExtra(EXTRA_CAPTURED_CLIPBOARD_CONTENT, content)
             }
             context.startService(intent)
+            return true
         }
 
         fun suppressRemoteClipboardContents(context: Context, contents: Collection<String>, reason: String = "suppress-remote") {
@@ -1165,17 +1178,6 @@ class MainService : FcitxPluginService() {
 
             ACTION_RECONNECT_SYNC -> {
                 scheduleReconnect("notification-reconnect", immediate = true)
-            }
-
-            ACTION_START_SYNC,
-            null -> {
-                if (intent?.getBooleanExtra(EXTRA_FORCE_ENABLE_SYNC, false) == true) {
-                    prefs.edit()
-                        .putBoolean(PREF_QUICK_SYNC, true)
-                        .putBoolean(PREF_QUICK_SYNC_UNREACHABLE, false)
-                        .apply()
-                    QuickSyncTileService.requestTileRefresh(this)
-                }
             }
 
             ACTION_INGEST_CAPTURED_CLIPBOARD -> {
