@@ -18,9 +18,8 @@ import splitties.dimensions.dp
 class SyncEditTextPreferenceDialogFragment : DialogFragment() {
     private lateinit var input: TextInputEditText
 
-    @Suppress("DEPRECATION")
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val host = targetFragment as SyncSettingsPreferenceFragment
+        val host = requireParentFragment() as SyncSettingsPreferenceFragment
         val preference = host.findPreference<EditTextPreference>(requireArguments().getString(KEY)!!)!!
         val field = TextInputLayout(requireContext()).apply {
             setPadding(dp(24), dp(8), dp(24), 0)

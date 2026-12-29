@@ -75,6 +75,7 @@
     <string name="filter_min_text_chars_summary">Text shorter than this will not be received; empty means unlimited</string>
     <string name="filter_max_text_chars_title">Maximum text characters</string>
     <string name="filter_max_text_chars_summary">Text longer than this will not be received; empty means unlimited</string>
+    <string name="sync_storage_access_error">Could not keep access to this folder. Choose a writable folder.</string>
     <string name="storage_location_title">Storage location</string>
     <string name="storage_location_not_set">Not set</string>
     <string name="storage_location_hint">For example: /Download/SyncClipboard or content://…</string>

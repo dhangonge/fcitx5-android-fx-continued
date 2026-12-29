@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.clipboardsync.ui
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
+import androidx.fragment.app.DialogFragment
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
@@ -29,14 +30,17 @@ abstract class SyncSettingsPreferenceFragment : PreferenceFragmentCompat() {
         }
     }
 
-    @Suppress("DEPRECATION")
+    protected fun showEditor(editor: DialogFragment) {
+        val tag = "sync_preference_dialog"
+        val manager = childFragmentManager
+        if (!manager.isStateSaved && manager.findFragmentByTag(tag) == null) {
+            editor.showNow(manager, tag)
+        }
+    }
+
     override fun onDisplayPreferenceDialog(preference: Preference) {
         if (preference !is EditTextPreference) return super.onDisplayPreferenceDialog(preference)
-        val tag = "sync_preference_dialog"
-        if (parentFragmentManager.findFragmentByTag(tag) != null) return
-        SyncEditTextPreferenceDialogFragment.newInstance(preference.key).apply {
-            setTargetFragment(this@SyncSettingsPreferenceFragment, 0)
-        }.show(parentFragmentManager, tag)
+        showEditor(SyncEditTextPreferenceDialogFragment.newInstance(preference.key))
     }
 
     open fun bindDialogEditText(preference: EditTextPreference, editText: EditText) = Unit

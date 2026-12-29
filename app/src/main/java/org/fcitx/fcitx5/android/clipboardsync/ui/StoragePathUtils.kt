@@ -2,27 +2,27 @@ package org.fcitx.fcitx5.android.clipboardsync.ui
 
 import android.net.Uri
 import android.provider.DocumentsContract
-import java.net.URLDecoder
 
 object StoragePathUtils {
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
     private const val PRIMARY_STORAGE_PREFIX = "/storage/emulated/0"
-    private const val UTF_8_NAME = "UTF-8"
 
     fun formatStoragePath(rawPath: String?): String? {
         if (rawPath.isNullOrBlank()) return null
 
         val trimmed = rawPath.trim()
+        if (trimmed.startsWith("file://")) return trimmed
         if (!trimmed.startsWith("content://")) {
-            return normalizeVisiblePath(URLDecoder.decode(trimmed, UTF_8_NAME))
+            return normalizeVisiblePath(trimmed)
         }
 
         val uri = Uri.parse(trimmed)
+        if (uri.authority != EXTERNAL_STORAGE_AUTHORITY) return trimmed
         val documentPath = runCatching {
             runCatching { DocumentsContract.getDocumentId(uri) }.getOrElse {
                 DocumentsContract.getTreeDocumentId(uri)
             }
-        }.getOrNull() ?: return normalizeVisiblePath(URLDecoder.decode(trimmed, UTF_8_NAME))
+        }.getOrNull() ?: return trimmed
 
         val (volume, relativePath) = documentPath.split(':', limit = 2)
             .let { it.firstOrNull().orEmpty() to it.getOrElse(1) { "" } }
@@ -49,7 +49,7 @@ object StoragePathUtils {
                 }
             }
 
-            else -> URLDecoder.decode(trimmed, UTF_8_NAME)
+            else -> return trimmed
         }
 
         return normalizeVisiblePath(normalized)

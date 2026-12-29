@@ -80,6 +80,7 @@
     <string name="filter_min_text_chars_summary">少于该字符数的文本不接收，留空表示不限</string>
     <string name="filter_max_text_chars_title">最多文本字符数</string>
     <string name="filter_max_text_chars_summary">多于该字符数的文本不接收，留空表示不限</string>
+    <string name="sync_storage_access_error">无法保留此目录的访问权限，请选择可写入的目录。</string>
     <string name="storage_location_title">存储位置</string>
     <string name="storage_location_not_set">未设置</string>
     <string name="storage_location_hint">例如 /Download/SyncClipboard 或 content://…</string>

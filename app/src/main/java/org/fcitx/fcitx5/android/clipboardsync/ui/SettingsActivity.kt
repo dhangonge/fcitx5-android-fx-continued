@@ -1,31 +1,24 @@
 package org.fcitx.fcitx5.android.clipboardsync.ui
 
 import android.Manifest
-import androidx.appcompat.app.AlertDialog
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import android.content.pm.PackageManager
-import android.content.SharedPreferences
 import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputType
 import android.text.format.Formatter
-import android.text.method.HideReturnsTransformationMethod
-import android.text.method.PasswordTransformationMethod
 import android.view.LayoutInflater
 import android.view.View
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
-import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
@@ -33,6 +26,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
 import androidx.preference.SwitchPreferenceCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,28 +76,18 @@ class SettingsActivity : AppCompatActivity() {
             private const val QUICK_SYNC_UNREACHABLE_KEY = "quick_sync_unreachable"
             private const val SCREENSHOT_SYNC_KEY = "screenshot_sync"
             private const val SYNC_ACCOUNT_KEY = "sync_account"
-            private const val PROFILE_SYNC_CLIPBOARD = "syncclipboard"
-            private const val PROFILE_ONE_CLIP = "oneclip"
-            private const val PROFILE_CLIP_CASCADE = "clipcascade"
-            private const val PROFILE_CUSTOM = "custom"
-        }
-
-        private data class ServerProfile(val key: String, val label: String)
-
-        private val profiles by lazy {
-            listOf(
-                ServerProfile(PROFILE_ONE_CLIP, getString(R.string.server_profile_oneclip)),
-                ServerProfile(PROFILE_CLIP_CASCADE, getString(R.string.server_profile_clipcascade)),
-                ServerProfile(PROFILE_SYNC_CLIPBOARD, getString(R.string.server_profile_syncclipboard)),
-                ServerProfile(PROFILE_CUSTOM, getString(R.string.server_profile_custom))
-            )
         }
 
         private val openDocumentTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             uri?.let {
                 val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                requireContext().contentResolver.takePersistableUriPermission(it, flags)
+                try {
+                    requireContext().contentResolver.takePersistableUriPermission(it, flags)
+                } catch (_: SecurityException) {
+                    Toast.makeText(requireContext(), R.string.sync_storage_access_error, Toast.LENGTH_SHORT).show()
+                    return@registerForActivityResult
+                }
 
                 val visiblePath = StoragePathUtils.visiblePathFromUriString(it.toString()) ?: it.toString()
                 preferenceManager.sharedPreferences?.edit()
@@ -115,6 +99,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         private var progressDialog: AlertDialog? = null
+        private var errorDialog: AlertDialog? = null
         private var testPushDialog: AlertDialog? = null
         private var testPushTextEdit: EditText? = null
         private var testPushSelectedFileView: TextView? = null
@@ -172,7 +157,7 @@ class SettingsActivity : AppCompatActivity() {
                 val accepted = MainService.setQuickSyncEnabled(requireContext(), newValue == true)
                 if (!accepted) {
                     Toast.makeText(requireContext(), R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
-                    showServerProfileDialog()
+                    showEditor(SyncProfileDialog())
                 }
                 accepted
             }
@@ -180,18 +165,18 @@ class SettingsActivity : AppCompatActivity() {
             val serverProfilePref = findPreference<Preference>(SERVER_PROFILE_KEY)
             updateServerProfileSummary(serverProfilePref)
             serverProfilePref?.setOnPreferenceClickListener {
-                showServerProfileDialog()
+                showEditor(SyncProfileDialog())
                 true
             }
             findPreference<Preference>(SYNC_ACCOUNT_KEY)?.setOnPreferenceClickListener {
-                showSyncAccountDialog()
+                showEditor(SyncAccountDialog())
                 true
             }
 
             val downloadPref = findPreference<Preference>(DOWNLOAD_PATH_KEY)
             updateDownloadPathSummary()
             downloadPref?.setOnPreferenceClickListener {
-                showStorageLocationDialog()
+                showEditor(SyncStorageDialog())
                 true
             }
 
@@ -259,6 +244,8 @@ class SettingsActivity : AppCompatActivity() {
         override fun onDestroyView() {
             progressDialog?.dismiss()
             progressDialog = null
+            errorDialog?.dismiss()
+            errorDialog = null
             testPushDialog?.dismiss()
             super.onDestroyView()
         }
@@ -342,71 +329,21 @@ class SettingsActivity : AppCompatActivity() {
                 ) == PackageManager.PERMISSION_GRANTED
         }
 
-        private fun showServerProfileDialog() {
-            val context = requireContext()
+        internal fun selectProfile(profile: SyncProfile, alias: String, address: String) {
             val prefs = preferenceManager.sharedPreferences ?: return
-            val view = LayoutInflater.from(context).inflate(R.layout.dialog_server_profile, null)
-            val aliasSpinner = view.findViewById<Spinner>(R.id.server_alias_spinner)
-            val customAliasEdit = view.findViewById<EditText>(R.id.custom_alias_edit)
-            val serverAddressEdit = view.findViewById<EditText>(R.id.server_address_edit)
-
-            val labels = profiles.map { it.label }
-            aliasSpinner.adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                labels
-            )
-
-            val currentType = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val currentProfile = profileByKey(currentType) ?: profiles.first()
-            aliasSpinner.setSelection(profiles.indexOfFirst { it.key == currentProfile.key }.coerceAtLeast(0))
-
-            customAliasEdit.setText(prefs.getString(SERVER_PROFILE_CUSTOM_ALIAS_KEY, ""))
-            serverAddressEdit.setText(
-                storedAddressForProfile(prefs, currentProfile.key)
-            )
-
-            fun updateFields(keepAddress: Boolean) {
-                val selectedProfile = profiles[aliasSpinner.selectedItemPosition]
-                val isCustom = selectedProfile.key == PROFILE_CUSTOM
-                customAliasEdit.visibility = if (isCustom) View.VISIBLE else View.GONE
-                if (!keepAddress || serverAddressEdit.text.isNullOrBlank()) {
-                    serverAddressEdit.setText(storedAddressForProfile(prefs, selectedProfile.key))
-                }
-            }
-
-            aliasSpinner.setOnItemSelectedListener(SimpleItemSelectedListener {
-                updateFields(keepAddress = false)
-            })
-            updateFields(keepAddress = true)
-
-            MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.server_profile_title)
-                .setView(view)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    val selectedProfile = profiles[aliasSpinner.selectedItemPosition]
-                    val customAlias = customAliasEdit.text?.toString()?.trim().orEmpty()
-                    val serverAddress = serverAddressEdit.text?.toString()?.trim().orEmpty()
-
-                    val target = SyncTarget.select(prefs.all, selectedProfile.key, serverAddress)
-                    saveTarget(prefs.edit().putString(SERVER_PROFILE_CUSTOM_ALIAS_KEY, customAlias), target)
-                    updateServerProfileSummary(findPreference(SERVER_PROFILE_KEY))
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
+            val target = SyncTarget.select(prefs.all, profile.key, address)
+            saveTarget(prefs.edit().putString(SERVER_PROFILE_CUSTOM_ALIAS_KEY, alias), target)
+            updateServerProfileSummary(findPreference(SERVER_PROFILE_KEY))
         }
 
         private fun updateServerProfileSummary(preference: Preference?) {
             val prefs = preferenceManager.sharedPreferences ?: return
-            val profileType = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val profile = profileByKey(profileType) ?: profiles.first()
+            val profile = SyncProfile.selected(prefs)
             val customAlias = prefs.getString(SERVER_PROFILE_CUSTOM_ALIAS_KEY, "").orEmpty().trim()
-            val alias = if (profile.key == PROFILE_CUSTOM && customAlias.isNotEmpty()) {
+            val alias = if (profile == SyncProfile.Custom && customAlias.isNotEmpty()) {
                 customAlias
             } else {
-                profile.label
+                getString(profile.label)
             }
             val address = prefs.getString(SERVER_ADDRESS_KEY, "").orEmpty().trim()
             preference?.summary = "$alias\n" + address.ifBlank { getString(R.string.please_set_server_address) }
@@ -415,7 +352,8 @@ class SettingsActivity : AppCompatActivity() {
         private fun updateDownloadPathSummary() {
             val downloadPref = findPreference<Preference>(DOWNLOAD_PATH_KEY)
             val savedUri = preferenceManager.sharedPreferences?.getString(DOWNLOAD_PATH_KEY, null)
-            downloadPref?.summary = savedUri ?: getString(R.string.storage_location_not_set)
+            downloadPref?.summary = savedUri?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.storage_location_not_set)
         }
 
         private fun updateSyncFilterSummary(preference: Preference?) {
@@ -437,97 +375,30 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        private fun showStorageLocationDialog() {
-            val context = requireContext()
-            val prefs = preferenceManager.sharedPreferences ?: return
-            val view = LayoutInflater.from(context).inflate(R.layout.dialog_storage_location, null)
-            val storagePathEdit = view.findViewById<EditText>(R.id.storage_path_edit)
-
-            storagePathEdit.setText(prefs.getString(DOWNLOAD_PATH_KEY, ""))
-
-            val dialog = MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.storage_location_title)
-                .setView(view)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    val input = storagePathEdit.text?.toString()?.trim().orEmpty()
-                    val normalizedDisplay = StoragePathUtils.formatStoragePath(input).orEmpty()
-                    val derivedUri = StoragePathUtils.derivePersistableUri(input)
-                    prefs.edit()
-                        .putString(DOWNLOAD_PATH_KEY, normalizedDisplay.ifBlank { input })
-                        .putString(DOWNLOAD_PATH_URI_KEY, derivedUri)
-                        .apply()
-                    updateDownloadPathSummary()
-                }
-                .setNeutralButton(R.string.storage_location_pick, null)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create()
-
-            dialog.setOnShowListener {
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                    dialog.dismiss()
-                    openDocumentTree.launch(null)
-                }
-            }
-            dialog.show()
+        internal fun pickDownloadDirectory() {
+            openDocumentTree.launch(null)
         }
 
-        private fun showSyncAccountDialog() {
-            val context = requireContext()
+        internal fun setDownloadPath(input: String) {
             val prefs = preferenceManager.sharedPreferences ?: return
-            val target = SyncTarget.read(prefs.all)
-            val view = LayoutInflater.from(context).inflate(R.layout.dialog_sync_account, null)
-            val usernameEdit = view.findViewById<EditText>(R.id.username_edit)
-            val passwordEdit = view.findViewById<EditText>(R.id.password_edit)
-            val toggleButton = view.findViewById<ImageButton>(R.id.password_toggle_button)
+            if (input == prefs.getString(DOWNLOAD_PATH_KEY, "")) return
+            prefs.edit()
+                .putString(DOWNLOAD_PATH_KEY, StoragePathUtils.formatStoragePath(input) ?: input)
+                .putString(DOWNLOAD_PATH_URI_KEY, StoragePathUtils.derivePersistableUri(input))
+                .apply()
+            updateDownloadPathSummary()
+        }
 
-            usernameEdit.setText(target.username)
-            usernameEdit.setSelection(usernameEdit.text?.length ?: 0)
-            passwordEdit.setText(target.password)
-            passwordEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            passwordEdit.transformationMethod = PasswordTransformationMethod.getInstance()
-            passwordEdit.setSelection(passwordEdit.text?.length ?: 0)
-
-            var passwordVisible = false
-
-            fun updatePasswordVisibility() {
-                passwordEdit.transformationMethod = if (passwordVisible) {
-                    HideReturnsTransformationMethod.getInstance()
-                } else {
-                    PasswordTransformationMethod.getInstance()
-                }
-                toggleButton.setImageResource(
-                    if (passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
-                )
-                toggleButton.contentDescription = getString(
-                    if (passwordVisible) R.string.password_hide else R.string.password_show
-                )
-                passwordEdit.setSelection(passwordEdit.text?.length ?: 0)
-            }
-
-            toggleButton.setOnClickListener {
-                passwordVisible = !passwordVisible
-                updatePasswordVisibility()
-            }
-            updatePasswordVisibility()
-
-            MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.sync_account_dialog_title)
-                .setView(view)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    val newUsername = usernameEdit.text?.toString().orEmpty()
-                    val newPassword = passwordEdit.text?.toString().orEmpty()
-                    if (!target.matches(SyncTarget.read(prefs.all))) return@setPositiveButton
-                    prefs.edit()
-                        .putString("username_${target.profileKey}", newUsername)
-                        .putString("password_${target.profileKey}", newPassword)
-                        .putString("username", newUsername)
-                        .putString("password", newPassword)
-                        .apply()
-                    updateCredentialPreferenceSummary(newUsername, newPassword)
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .create()
-                .show()
+        internal fun saveAccount(target: SyncTarget, username: String, password: String) {
+            val prefs = preferenceManager.sharedPreferences ?: return
+            if (!target.matches(SyncTarget.read(prefs.all))) return
+            prefs.edit()
+                .putString("username_${target.profileKey}", username)
+                .putString("password_${target.profileKey}", password)
+                .putString("username", username)
+                .putString("password", password)
+                .apply()
+            updateCredentialPreferenceSummary(username, password)
         }
 
         private fun showTestPushDialog() {
@@ -630,13 +501,6 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        private fun profileByKey(key: String): ServerProfile? {
-            return profiles.firstOrNull { it.key == key }
-        }
-
-        private fun storedAddressForProfile(prefs: SharedPreferences, profileKey: String) =
-            prefs.getString("server_address_$profileKey", null)?.trim().orEmpty()
-
         private fun updateCredentialPreferenceSummary(username: String, password: String) {
             val usernameSummary = username.ifBlank { getString(R.string.credential_not_set) }
             val passwordSummary = if (password.isBlank()) {
@@ -692,7 +556,7 @@ class SettingsActivity : AppCompatActivity() {
                     Toast.makeText(context, success, Toast.LENGTH_SHORT).show()
                     onSuccess()
                 } else {
-                    MaterialAlertDialogBuilder(context)
+                    errorDialog = MaterialAlertDialogBuilder(context)
                         .setTitle(failure)
                         .setMessage(result.exceptionOrNull()?.message ?: getString(R.string.unknown_error))
                         .setPositiveButton(android.R.string.ok, null)
@@ -729,7 +593,7 @@ class SettingsActivity : AppCompatActivity() {
             SyncFilterPrefs.ensureDefaults(prefs)
 
             findPreference<EditTextPreference>(SyncFilterPrefs.PREF_FILTER_BLOCKED_EXTENSIONS)
-                ?.setOnPreferenceChangeListener { _, newValue ->
+                ?.setOnPreferenceChangeListener { preference, newValue ->
                     val normalized = newValue?.toString()
                         .orEmpty()
                         .split(Regex("[,\\s]+"))
@@ -737,9 +601,7 @@ class SettingsActivity : AppCompatActivity() {
                         .filter { it.isNotEmpty() }
                         .distinct()
                         .joinToString(", ")
-                    preferenceManager.sharedPreferences?.edit()
-                        ?.putString(SyncFilterPrefs.PREF_FILTER_BLOCKED_EXTENSIONS, normalized)
-                        ?.apply()
+                    (preference as EditTextPreference).text = normalized
                     updateFilterPreview()
                     false
                 }
@@ -756,7 +618,7 @@ class SettingsActivity : AppCompatActivity() {
 
             findPreference<Preference>(MAX_FILE_SIZE_ENTRY_KEY)?.apply {
                 setOnPreferenceClickListener {
-                    showMaxFileSizeDialog()
+                    showEditor(SyncFileSizeDialog())
                     true
                 }
             }
@@ -807,17 +669,6 @@ class SettingsActivity : AppCompatActivity() {
             updateFilterPreview()
         }
 
-        private fun persistPositiveNumericValue(key: String, newValue: String?) {
-            val prefs = preferenceManager.sharedPreferences ?: return
-            val normalizedValue = newValue?.trim().orEmpty()
-            val number = normalizedValue.toLongOrNull()?.takeIf { it > 0 }
-            prefs.edit()
-                .putString(key, number?.toString().orEmpty())
-                .apply()
-            syncNumericPreferenceText(key)
-            updateFilterPreview()
-        }
-
         private fun syncNumericPreferenceText(key: String) {
             val value = preferenceManager.sharedPreferences?.getString(key, "").orEmpty()
             findPreference<EditTextPreference>(key)?.text = value
@@ -833,64 +684,6 @@ class SettingsActivity : AppCompatActivity() {
                 SyncFilterPrefs.buildPreview(requireContext(), prefs)
             findPreference<Preference>(MAX_FILE_SIZE_ENTRY_KEY)?.summary =
                 buildMaxFileSizeSummary(prefs)
-        }
-
-        private fun showMaxFileSizeDialog() {
-            val context = requireContext()
-            val prefs = preferenceManager.sharedPreferences ?: return
-            val state = SyncFilterPrefs.loadState(prefs)
-            val density = context.resources.displayMetrics.density
-            val horizontalPadding = (20 * density).toInt()
-            val verticalPadding = (12 * density).toInt()
-            val spacing = (12 * density).toInt()
-
-            val container = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
-            }
-            val valueInput = EditText(context).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                hint = getString(R.string.filter_max_file_size_title)
-                setText(state.maxFileSizeValue?.toString().orEmpty())
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = spacing
-                }
-            }
-            val unitSpinner = Spinner(context).apply {
-                adapter = ArrayAdapter(
-                    context,
-                    android.R.layout.simple_spinner_dropdown_item,
-                    SyncFilterPrefs.FileSizeUnit.entries.map { it.prefValue }
-                )
-                setSelection(
-                    SyncFilterPrefs.FileSizeUnit.entries.indexOf(state.maxFileSizeUnit).coerceAtLeast(0)
-                )
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-            container.addView(valueInput)
-            container.addView(unitSpinner)
-
-            MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.filter_max_file_size_title)
-                .setView(container)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    persistPositiveNumericValue(
-                        key = SyncFilterPrefs.PREF_FILTER_MAX_FILE_SIZE,
-                        newValue = valueInput.text?.toString()
-                    )
-                    prefs.edit()
-                        .putString(
-                            SyncFilterPrefs.PREF_FILTER_MAX_FILE_SIZE_UNIT,
-                            SyncFilterPrefs.FileSizeUnit.entries[unitSpinner.selectedItemPosition].prefValue
-                        )
-                        .apply()
-                    updateFilterPreview()
-                }
-                .show()
         }
 
         private fun buildMaxFileSizeSummary(prefs: SharedPreferences): String {
@@ -915,19 +708,4 @@ private fun removeIconStartIndent(group: PreferenceGroup?) {
             removeIconStartIndent(preference)
         }
     }
-}
-
-private class SimpleItemSelectedListener(
-    private val onItemSelected: () -> Unit
-) : android.widget.AdapterView.OnItemSelectedListener {
-    override fun onItemSelected(
-        parent: android.widget.AdapterView<*>?,
-        view: View?,
-        position: Int,
-        id: Long
-    ) {
-        onItemSelected()
-    }
-
-    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
 }

@@ -68,6 +68,7 @@
     <string name="filter_min_text_chars_summary">少於該字數的文字不接收，留空表示不限</string>
     <string name="filter_max_text_chars_title">最多文字字數</string>
     <string name="filter_max_text_chars_summary">多於該字數的文字不接收，留空表示不限</string>
+    <string name="sync_storage_access_error">無法保留此目錄的存取權限，請選擇可寫入的目錄。</string>
     <string name="storage_location_title">儲存位置</string>
     <string name="storage_location_not_set">未設定</string>
     <string name="storage_location_hint">例如 /Download/SyncClipboard 或 content://…</string>
