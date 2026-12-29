@@ -85,7 +85,10 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     @Keep
     private val limitListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
         launch {
-            mutex.withLock { clbDb.withTransaction { removeOutdated() } }
+            mutex.withLock {
+                clbDb.withTransaction { removeOutdated() }
+                updateItemCount()
+            }
         }
     }
 
@@ -191,13 +194,12 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         localLimitPref.registerOnChangeListener(limitListener)
         remoteLimitPref.registerOnChangeListener(limitListener)
         mediaLimitPref.registerOnChangeListener(limitListener)
-        launch { updateItemCount() }
     }
 
     suspend fun get(id: Int) = clbDao.get(id)
 
     suspend fun haveUnpinned(category: ClipboardCategory) = when (category) {
-        ClipboardCategory.All -> clbDao.findUnpinnedIds().isNotEmpty()
+        ClipboardCategory.All -> clbDao.haveUnpinnedEntries()
         ClipboardCategory.Favorites -> false
         ClipboardCategory.Local -> clbDao.haveUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_LOCAL)
         ClipboardCategory.Remote -> clbDao.haveUnpinnedEntriesBySource(ClipboardEntry.SOURCE_REMOTE)
@@ -227,6 +229,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                 ids.chunked(ID_BATCH_SIZE).forEach { clbDao.updatePinStatusForIds(it, pinned) }
                 if (!pinned) removeOutdated()
             }
+            if (!pinned) updateItemCount()
         }
     }
 
@@ -417,42 +420,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     }
 
     private suspend fun removeOutdated() {
-        var deletedAny = false
-        deletedAny = trimOutdatedEntries(
-            clbDao.getAllUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_LOCAL),
-            localLimitPref.getValue()
-        ) || deletedAny
-        deletedAny = trimOutdatedEntries(
-            clbDao.getAllUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_REMOTE),
-            remoteLimitPref.getValue()
-        ) || deletedAny
-        deletedAny = trimOutdatedEntries(
-            clbDao.getAllUnpinnedMediaEntries(),
-            mediaLimitPref.getValue()
-        ) || deletedAny
-        if (deletedAny) {
-            updateItemCount()
-        }
-    }
-
-    private suspend fun trimOutdatedEntries(entries: List<ClipboardEntry>, limit: Int): Boolean {
-        if (entries.size <= limit) {
-            return false
-        }
-        val retained = entries
-            .sortedBy { it.id }
-            .takeLast(limit.coerceAtLeast(0))
-            .mapTo(hashSetOf()) { it.id }
-        val toDelete = entries
-            .asSequence()
-            .map { it.id }
-            .filter { it !in retained }
-            .toList()
-        if (toDelete.isEmpty()) {
-            return false
-        }
-        toDelete.chunked(ID_BATCH_SIZE).forEach { clbDao.trimHistory(it) }
-        return true
+        clbDao.trimTextHistory(ClipboardEntry.SOURCE_LOCAL, localLimitPref.getValue().coerceAtLeast(0))
+        clbDao.trimTextHistory(ClipboardEntry.SOURCE_REMOTE, remoteLimitPref.getValue().coerceAtLeast(0))
+        clbDao.trimMediaHistory(mediaLimitPref.getValue().coerceAtLeast(0))
     }
 
     private fun ClipboardEntry.remoteSuppressionContent(): String? {

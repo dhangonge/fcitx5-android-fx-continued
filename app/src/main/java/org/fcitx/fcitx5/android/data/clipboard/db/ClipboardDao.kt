@@ -71,6 +71,9 @@ interface ClipboardDao {
     @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0")
     suspend fun findAllIds(): IntArray
 
+    @Query("SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=0 AND deleted=0)")
+    suspend fun haveUnpinnedEntries(): Boolean
+
     @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=0 AND deleted=0")
     suspend fun findUnpinnedIds(): IntArray
 
@@ -163,18 +166,22 @@ interface ClipboardDao {
     )
     suspend fun searchFavoriteTextEntries(query: String): List<ClipboardEntry>
 
+    // Retention follows insertion order, independently of the last copy or paste time.
     @Query(
-        "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND attachment=0 " +
-            "AND pinned=0 AND deleted=0"
+        "DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE id IN (" +
+            "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
+            "WHERE source=:source AND attachment=0 AND pinned=0 AND deleted=0 " +
+            "ORDER BY id DESC LIMIT -1 OFFSET :keep)"
     )
-    suspend fun getAllUnpinnedTextEntriesBySource(source: String): List<ClipboardEntry>
+    suspend fun trimTextHistory(source: String, keep: Int): Int
 
     @Query(
-        "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE attachment=1 AND pinned=0 AND deleted=0"
+        "DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE id IN (" +
+            "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
+            "WHERE attachment=1 AND pinned=0 AND deleted=0 " +
+            "ORDER BY id DESC LIMIT -1 OFFSET :keep)"
     )
-    suspend fun getAllUnpinnedMediaEntries(): List<ClipboardEntry>
+    suspend fun trimMediaHistory(keep: Int): Int
 
     @Query(
         "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
@@ -194,9 +201,6 @@ interface ClipboardDao {
 
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET deleted=1 WHERE id IN (:ids)")
     suspend fun markAsDeleted(ids: List<Int>)
-
-    @Query("DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE id IN (:ids) AND pinned=0 AND deleted=0")
-    suspend fun trimHistory(ids: List<Int>)
 
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET deleted=0 WHERE id in (:ids) AND deleted=1")
     suspend fun undoDelete(ids: List<Int>)
