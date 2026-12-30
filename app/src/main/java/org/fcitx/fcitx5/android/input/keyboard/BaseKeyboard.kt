@@ -6,6 +6,8 @@ package org.fcitx.fcitx5.android.input.keyboard
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
@@ -38,6 +40,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.delay
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.core.InputMethodEntry
@@ -121,6 +124,7 @@ abstract class BaseKeyboard(
     private val spaceSwipeMoveCursor = prefs.keyboard.spaceSwipeMoveCursor
     private val spaceKeys = mutableListOf<KeyView>()
     private val spaceSwipeChangeListener = ManagedPreference.OnChangeListener<Boolean> { _, v ->
+        if (!v) clearCursorMode()
         spaceKeys.forEach {
             it.swipeEnabled = v
         }
@@ -145,6 +149,47 @@ abstract class BaseKeyboard(
             removeCallbacks(releaseLetters)
             releasePosted = false
         }
+    }
+
+    private var cursorOwner: View? = null
+    private var cursorLabel = ""
+    private val cursorPaint by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15f, resources.displayMetrics)
+        }
+    }
+    internal val cursorModeActive get() = cursorOwner != null
+
+    private fun enterCursorMode(owner: View, axis: SwipeAxis) {
+        cursorOwner = owner
+        cursorLabel = context.getString(
+            if (axis == SwipeAxis.X) R.string.cursor_mode_horizontal else R.string.cursor_mode_vertical
+        )
+        invalidate()
+    }
+
+    private fun clearCursorMode() {
+        if (cursorOwner == null) return
+        cursorOwner = null
+        cursorLabel = ""
+        invalidate()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (cursorOwner == null) return
+        val paint = cursorPaint
+        canvas.drawColor(ColorUtils.setAlphaComponent(theme.barColor, 106))
+        val x = width * 0.5f
+        val y = height * 0.45f
+        val halfHeight = (paint.descent() - paint.ascent()) / 2 + dp(10f)
+        val halfWidth = minOf(paint.measureText(cursorLabel) / 2 + dp(18f), x)
+        paint.color = ColorUtils.setAlphaComponent(theme.accentKeyBackgroundColor, 255)
+        canvas.drawRoundRect(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight, halfHeight, halfHeight, paint)
+        paint.color = theme.accentKeyTextColor
+        canvas.drawText(cursorLabel, x, y - (paint.ascent() + paint.descent()) / 2, paint)
     }
 
     private val selectionSwipeThreshold = dp(10f)
@@ -352,6 +397,7 @@ abstract class BaseKeyboard(
             add(rippleView, lParams(matchParent, matchParent))
         }
         spaceKeys.clear()
+        clearCursorMode()
         releaseAllTouchTargets()
         composeAwareKeys.clear()
 
@@ -909,6 +955,8 @@ abstract class BaseKeyboard(
                                 }
                             }
 
+                            val axis = swipeDirectionLocked
+                            if (axis != null && cursorOwner !== view) enterCursorMode(view, axis)
                             val handled = when (swipeDirectionLocked) {
                                 SwipeAxis.X -> {
                                     if (countX != 0) {
@@ -944,6 +992,7 @@ abstract class BaseKeyboard(
                         }
                         GestureType.Up, GestureType.Cancel -> {
                             swipeDirectionLocked = null
+                            if (cursorOwner === view) clearCursorMode()
                             false
                         }
                         else -> false
@@ -1546,6 +1595,11 @@ abstract class BaseKeyboard(
                 }
             }
         }
+        val start = view.onTouchStarted
+        view.onTouchStarted = {
+            start?.invoke()
+            onPopupAction(PopupAction.BeginAction(view.beginPopupPress()))
+        }
         if (popup.isNullOrEmpty()) return
         val preview = popup.firstOrNull { it is KeyDef.Popup.Preview } as? KeyDef.Popup.Preview
         val hold = popup.firstOrNull { it is KeyDef.Popup.LongPressKeyboard }
@@ -1553,11 +1607,12 @@ abstract class BaseKeyboard(
         if (hold != null) {
             view.swipeEnabled = true
             view.setOnLongClickListener {
+                if (!view.trackingTouch) onPopupAction(PopupAction.BeginAction(view.beginPopupPress()))
                 val action = when (hold) {
                     is KeyDef.Popup.LongPressKeyboard ->
-                        PopupAction.ShowLongPressKeyboardAction(view.id, hold, view.bounds)
-                    is KeyDef.Popup.Keyboard -> PopupAction.ShowKeyboardAction(view.id, hold, view.bounds)
-                    is KeyDef.Popup.Menu -> PopupAction.ShowMenuAction(view.id, hold, view.bounds)
+                        PopupAction.ShowLongPressKeyboardAction(view.popupOwner, hold, view.bounds)
+                    is KeyDef.Popup.Keyboard -> PopupAction.ShowKeyboardAction(view.popupOwner, hold, view.bounds)
+                    is KeyDef.Popup.Menu -> PopupAction.ShowMenuAction(view.popupOwner, hold, view.bounds)
                     else -> return@setOnLongClickListener false
                 }
                 onPopupAction(action)
@@ -1569,23 +1624,23 @@ abstract class BaseKeyboard(
         view.onGestureListener = OnGestureListener { _, event ->
             when (event.type) {
                 GestureType.Down -> if (preview != null && popupOnKeyPress) {
-                    onPopupAction(PopupAction.PreviewAction(view.id, preview.content, view.bounds))
+                    onPopupAction(PopupAction.PreviewAction(view.popupOwner, preview.content, view.bounds))
                 }
                 GestureType.Move -> {
-                    if (view.popupActive) return@OnGestureListener onPopupChangeFocus(view.id, event.x, event.y)
+                    if (view.popupActive) return@OnGestureListener onPopupChangeFocus(view.popupOwner, event.x, event.y)
                     if (preview is KeyDef.Popup.AltPreview && popupOnKeyPress) {
                         val alternate = shouldTriggerSymbolBySwipe(view, event.totalY)
                         val text = if (alternate) preview.alternative else preview.content
-                        onPopupAction(PopupAction.PreviewUpdateAction(view.id, text))
+                        onPopupAction(PopupAction.PreviewUpdateAction(view.popupOwner, text))
                     }
                 }
                 GestureType.Up -> {
                     val captured = view.popupActive
-                    if (captured) onPopupTrigger(view.id)
-                    onPopupAction(PopupAction.DismissAction(view.id))
+                    if (captured) onPopupTrigger(view.popupOwner)
+                    onPopupAction(PopupAction.DismissAction(view.popupOwner))
                     if (captured) return@OnGestureListener true
                 }
-                GestureType.Cancel -> onPopupAction(PopupAction.DismissAction(view.id, immediate = true))
+                GestureType.Cancel -> onPopupAction(PopupAction.DismissAction(view.popupOwner, immediate = true))
             }
             previous.onGesture(view, event)
         }
@@ -2330,16 +2385,7 @@ abstract class BaseKeyboard(
 
     @CallSuper
     protected open fun onPopupAction(action: PopupAction) {
-        if (action is PopupAction.PreviewAction || action is PopupAction.ShowKeyboardAction ||
-            action is PopupAction.ShowLongPressKeyboardAction || action is PopupAction.ShowMenuAction
-        ) {
-            dismissAllPopups()
-        }
         popupActionListener?.onPopupAction(action)
-    }
-
-    private fun dismissAllPopups() {
-        popupActionListener?.onPopupAction(PopupAction.DismissAllAction())
     }
 
     private fun onPopupChangeFocus(viewId: Int, x: Float, y: Float): Boolean {
@@ -2377,6 +2423,7 @@ abstract class BaseKeyboard(
     }
 
     internal fun cancelPendingInput() {
+        clearCursorMode()
         if (releasePosted) removeCallbacks(releaseLetters)
         releasePosted = false
         letters.clear()

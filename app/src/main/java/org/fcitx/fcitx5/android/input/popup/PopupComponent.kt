@@ -4,18 +4,18 @@
  */
 package org.fcitx.fcitx5.android.input.popup
 
+import android.animation.ValueAnimator
 import android.graphics.Rect
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.broadcast.PunctuationComponent
 import org.fcitx.fcitx5.android.input.dependency.context
-import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
@@ -39,13 +39,19 @@ class PopupComponent :
         }
     }
 
-    private val service by manager.inputMethodService()
     private val context by manager.context()
     private val theme by manager.theme()
     private val punctuation: PunctuationComponent by manager.must()
 
     private val showingEntryUi = HashMap<Int, PopupEntryUi>()
-    private val dismissJobs = HashMap<Int, Job>()
+    private var owner = View.NO_ID
+    private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
+
+    private fun animatePreviews() = !disableAnimation && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        ValueAnimator.areAnimatorsEnabled()
+    } else {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
     private val freeEntryUi = LinkedList<PopupEntryUi>()
 
     private val showingContainerUi = HashMap<Int, PopupContainerUi>()
@@ -65,7 +71,7 @@ class PopupComponent :
     private val popupRadius by lazy {
         context.dp(ThemeManager.prefs.keyRadius.getValue()).toFloat()
     }
-    private val hideThreshold = 100L
+    private val minimumPreviewTime = 42L
 
     private val rootLocation = intArrayOf(0, 0)
     private val rootBounds: Rect = Rect()
@@ -113,16 +119,14 @@ class PopupComponent :
 
     private fun showPopup(viewId: Int, content: String, bounds: Rect) {
         showingEntryUi[viewId]?.apply {
-            dismissJobs[viewId]?.also {
-                dismissJobs.remove(viewId)?.cancel()
-            }
-            lastShowTime = System.currentTimeMillis()
+            resetMotion()
+            lastShowTime = SystemClock.uptimeMillis()
             setText(content)
             return
         }
         val popup = (freeEntryUi.poll()
             ?: PopupEntryUi(context, theme, popupKeyHeight, popupRadius)).apply {
-            lastShowTime = System.currentTimeMillis()
+            lastShowTime = SystemClock.uptimeMillis()
             setText(content)
         }
         popup.root.layoutParams = FrameLayout.LayoutParams(popupWidth, popupHeight).apply {
@@ -140,6 +144,16 @@ class PopupComponent :
             root.addView(popup.root)
         }
         showingEntryUi[viewId] = popup
+        if (content.isNotEmpty() && animatePreviews()) {
+            popup.root.apply {
+                pivotX = popupWidth * 0.5f
+                pivotY = popupHeight.toFloat()
+                alpha = 0.75f
+                scaleX = 0.93f
+                scaleY = 0.93f
+                animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(48L).start()
+            }
+        }
     }
 
     private fun updatePopup(viewId: Int, content: String) {
@@ -171,7 +185,7 @@ class PopupComponent :
             return
         }
         // clear popup preview text         OR create empty popup preview
-        showingEntryUi[viewId]?.setText("") ?: showPopup(viewId, "", bounds)
+        showPopup(viewId, "", bounds)
         val keyboardUi = PopupKeyboardUi(
             context,
             theme,
@@ -205,7 +219,7 @@ class PopupComponent :
         }
 
         // clear popup preview text OR create empty popup preview
-        showingEntryUi[viewId]?.setText("") ?: showPopup(viewId, "", bounds)
+        showPopup(viewId, "", bounds)
         reallyShowLongPressKeyboard(viewId, keyboard, keys, bounds)
     }
 
@@ -284,20 +298,19 @@ class PopupComponent :
     }
 
     private fun dismissPopup(viewId: Int, immediate: Boolean = false) {
-        dismissJobs.remove(viewId)?.cancel()
+        val hadContainer = showingContainerUi.containsKey(viewId)
         dismissPopupContainer(viewId)
-        showingEntryUi[viewId]?.also {
-            val timeLeft = it.lastShowTime + hideThreshold - System.currentTimeMillis()
-            if (immediate || timeLeft <= 0L) {
-                dismissPopupEntry(viewId, it)
-            } else {
-                dismissJobs[viewId] = service.lifecycleScope.launch {
-                    delay(timeLeft)
-                    dismissPopupEntry(viewId, it)
-                    dismissJobs.remove(viewId)
-                }
-            }
+        val popup = showingEntryUi[viewId] ?: return
+        if (immediate || hadContainer || !animatePreviews()) {
+            dismissPopupEntry(viewId, popup)
+            return
         }
+        val remaining = (popup.lastShowTime + minimumPreviewTime - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+        popup.root.animate().cancel()
+        popup.root.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+            .setStartDelay(remaining).setDuration(60L).withEndAction {
+                if (owner == viewId && showingEntryUi[viewId] === popup) dismissPopupEntry(viewId, popup)
+            }.start()
     }
 
     private fun dismissPopupContainer(viewId: Int) {
@@ -308,24 +321,21 @@ class PopupComponent :
     }
 
     private fun dismissPopupEntry(viewId: Int, popup: PopupEntryUi) {
+        if (showingEntryUi[viewId] !== popup) return
         showingEntryUi.remove(viewId)
+        popup.resetMotion()
         root.removeView(popup.root)
         freeEntryUi.add(popup)
     }
 
     fun dismissAll() {
-        // avoid modifying collection while iterating
-        dismissJobs.forEach { (_, job) ->
-            job.cancel()
-        }
-        dismissJobs.clear()
-        // too
+        owner = View.NO_ID
         showingContainerUi.forEach { (_, container) ->
             root.removeView(container.root)
         }
         showingContainerUi.clear()
-        // too too
         showingEntryUi.forEach { (_, entry) ->
+            entry.resetMotion()
             root.removeView(entry.root)
             freeEntryUi.add(entry)
         }
@@ -334,7 +344,14 @@ class PopupComponent :
 
     val listener = PopupActionListener { action ->
         with(action) {
+            if (this !is PopupAction.BeginAction && this !is PopupAction.DismissAllAction && owner != viewId) {
+                return@PopupActionListener
+            }
             when (this) {
+                is PopupAction.BeginAction -> {
+                    dismissAll()
+                    owner = viewId
+                }
                 is PopupAction.ChangeFocusAction -> outResult = changeFocus(viewId, x, y)
                 is PopupAction.DismissAction -> dismissPopup(viewId, immediate)
                 is PopupAction.DismissAllAction -> dismissAll()

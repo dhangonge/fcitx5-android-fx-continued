@@ -6,10 +6,12 @@ package org.fcitx.fcitx5.android
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import android.view.ContextThemeWrapper
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.inputmethod.EditorInfo
@@ -18,6 +20,7 @@ import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputContentInfo
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.core.view.allViews
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +47,13 @@ import org.fcitx.fcitx5.android.input.keyboard.AlphabetKey
 import org.fcitx.fcitx5.android.input.keyboard.BaseKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
+import org.fcitx.fcitx5.android.input.keyboard.SpaceKey
+import org.fcitx.fcitx5.android.input.popup.PopupAction
+import org.fcitx.fcitx5.android.input.popup.PopupComponent
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.preview.showSavedKeyboardTrial
+import org.mechdancer.dependency.DynamicScope
+import org.mechdancer.dependency.manager.wrapToUniqueComponent
+import org.mechdancer.dependency.plusAssign
 import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -271,6 +281,121 @@ class InputReplayTest {
             }
         } finally {
             FcitxDaemon.disconnect(client)
+        }
+    }
+
+    @Test
+    fun cursorModeAndPopupLifetime() {
+        val swipe = AppPrefs.getInstance().keyboard.spaceSwipeMoveCursor
+        val motion = AppPrefs.getInstance().advanced.disableAnimation
+        val saved = swipe.getValue()
+        val disabled = motion.getValue()
+        val activity = instrumentation.startActivitySync(
+            Intent(context, ComponentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        val scope = DynamicScope()
+        try {
+            lateinit var keyboard: BaseKeyboard
+            lateinit var popup: PopupComponent
+            var actions = 0
+            instrumentation.runOnMainSync {
+                swipe.setValue(true)
+                motion.setValue(true)
+                popup = PopupComponent()
+                scope += ThemeManager.activeTheme.wrapToUniqueComponent()
+                scope += ContextThemeWrapper(activity, R.style.Theme_InputViewTheme).wrapToUniqueComponent()
+                scope += popup
+                keyboard = object : BaseKeyboard(activity, ThemeManager.activeTheme, {
+                    listOf(listOf(SpaceKey(1f)))
+                }) {
+                    override fun currentLayoutSignature() = "cursor"
+                }
+                keyboard.keyActionListener = KeyActionListener { _, _ -> actions++ }
+                keyboard.popupActionListener = popup.listener
+                activity.setContentView(android.widget.FrameLayout(activity).apply {
+                    addView(keyboard)
+                    addView(popup.root)
+                })
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                val key = keyboard.keyBoundsInKeyboard().single()
+                val x = key.exactCenterX()
+                val y = key.exactCenterY()
+                val down = SystemClock.uptimeMillis()
+                fun send(action: Int, px: Float) {
+                    val ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, px, y, 0)
+                    try {
+                        assertTrue(keyboard.dispatchTouchEvent(ev))
+                    } finally {
+                        ev.recycle()
+                    }
+                }
+                for (end in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+                    send(MotionEvent.ACTION_DOWN, x)
+                    assertFalse(keyboard.cursorModeActive)
+                    val dx = 22 * context.resources.displayMetrics.density
+                    send(MotionEvent.ACTION_MOVE, x + dx)
+                    assertTrue(keyboard.cursorModeActive)
+                    val before = actions
+                    assertTrue(before > 0)
+                    send(end, x + dx)
+                    assertFalse(keyboard.cursorModeActive)
+                    assertEquals(before, actions)
+                }
+                fun preview(owner: Int) {
+                    popup.listener.onPopupAction(PopupAction.BeginAction(owner))
+                    popup.listener.onPopupAction(PopupAction.PreviewAction(owner, "a", Rect(100, 200, 200, 300)))
+                    assertEquals(1, popup.root.childCount)
+                }
+                preview(1)
+                preview(2)
+                popup.listener.onPopupAction(PopupAction.DismissAction(1, immediate = true))
+                assertEquals(1, popup.root.childCount)
+                popup.listener.onPopupAction(PopupAction.DismissAction(2))
+                assertEquals(0, popup.root.childCount)
+                motion.setValue(false)
+                preview(3)
+                popup.listener.onPopupAction(PopupAction.DismissAction(3))
+                preview(4)
+            }
+            SystemClock.sleep(200)
+            instrumentation.runOnMainSync {
+                assertEquals(1, popup.root.childCount)
+                popup.dismissAll()
+                assertEquals(0, popup.root.childCount)
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                motion.setValue(disabled)
+                swipe.setValue(saved)
+                activity.finish()
+                scope.clear()
+            }
+        }
+    }
+
+    @Test
+    fun savedKeyboardTrialDiscardsInput() {
+        val activity = instrumentation.startActivitySync(
+            Intent(context, ComponentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ) as ComponentActivity
+        try {
+            lateinit var field: EditText
+            instrumentation.runOnMainSync {
+                val dialog = activity.showSavedKeyboardTrial()
+                field = dialog.window!!.decorView.allViews.filterIsInstance<EditText>().single()
+                assertFalse(field.isSaveEnabled)
+                val info = EditorInfo()
+                assertTrue(requireNotNull(field.onCreateInputConnection(info)).commitText("abc", 1))
+                assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+                assertEquals(3, field.length())
+                dialog.dismiss()
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync { assertEquals(0, field.length()) }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
         }
     }
 

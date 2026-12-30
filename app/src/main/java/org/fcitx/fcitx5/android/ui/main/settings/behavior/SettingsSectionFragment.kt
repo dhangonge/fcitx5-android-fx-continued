@@ -78,7 +78,7 @@ class SettingsSectionFragment : KeyboardGroupFragment() {
                 screen.addPreference(category)
                 items.forEach { category.addPreference(it.apply { order = Preference.DEFAULT_ORDER }) }
             }
-            val layoutTools = setOf("tool_text_layout_editor", "text_keyboard_layout_file_select", "tool_numeric_layout_override", "tool_web_editor_bridge")
+            val layoutTools = setOf("tool_try_saved_keyboard", "tool_text_layout_editor", "text_keyboard_layout_file_select", "tool_numeric_layout_override", "tool_web_editor_bridge")
             group(R.string.settings_layout_size, rows.filter { it.key !in layoutTools })
             group(R.string.settings_layout_tools, rows.filter { it.key in layoutTools })
         }

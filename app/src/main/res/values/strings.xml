@@ -990,4 +990,9 @@
     <string name="clipboard_group_results">%1$d results in this category</string>
     <string name="clipboard_clear_unfiled_confirm">Clear unfiled history, including unfiled favorites? Items in custom categories are kept.</string>
     <string name="clipboard_keep_filed">Items in custom categories will be kept.</string>
+    <string name="cursor_mode_horizontal">←  Move cursor  →</string>
+    <string name="cursor_mode_vertical">↑  Move cursor  ↓</string>
+    <string name="layout_try_saved">Try saved keyboard</string>
+    <string name="layout_try_saved_detail">This field uses your active keyboard and saved settings. Unsaved edits stay in the preview. Text is cleared when you leave.</string>
+    <string name="layout_try_here">Type here</string>
 </resources>

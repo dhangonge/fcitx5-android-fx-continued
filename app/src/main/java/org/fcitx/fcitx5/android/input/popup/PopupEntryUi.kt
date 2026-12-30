@@ -49,6 +49,13 @@ class PopupEntryUi(override val ctx: Context, theme: Theme, keyHeight: Int, radi
         })
     }
 
+    fun resetMotion() {
+        root.animate().cancel()
+        root.alpha = 1f
+        root.scaleX = 1f
+        root.scaleY = 1f
+    }
+
     fun setText(text: String) {
         textView.text = text
     }

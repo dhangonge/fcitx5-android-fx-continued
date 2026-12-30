@@ -989,4 +989,9 @@
     <string name="clipboard_group_results">此分类内找到 %1$d 条</string>
     <string name="clipboard_clear_unfiled_confirm">清空未归类的记录（含未归类的收藏）？自定义分类中的条目会保留。</string>
     <string name="clipboard_keep_filed">保留自定义分类中的条目。</string>
+    <string name="cursor_mode_horizontal">←  移动光标  →</string>
+    <string name="cursor_mode_vertical">↑  移动光标  ↓</string>
+    <string name="layout_try_saved">试打已保存的键盘</string>
+    <string name="layout_try_saved_detail">试打使用当前输入法及已保存的设置。未保存的改动仍只在预览中显示。离开时清空试打内容。</string>
+    <string name="layout_try_here">在这里试打</string>
 </resources>

@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.input.picker
 
+import android.view.View
 import androidx.core.content.ContextCompat
 import androidx.transition.Transition
 import androidx.recyclerview.widget.RecyclerView
@@ -99,22 +100,21 @@ class PickerWindow(
     }
 
     private val popupActionListener: PopupActionListener by lazy {
-        PopupActionListener {
-            when (it) {
-                is PopupAction.PreviewAction -> {
-                    if (!popupPreview) return@PopupActionListener
-                }
-                is PopupAction.ShowKeyboardAction -> {
-                    // prevent ViewPager from consuming swipe gesture when popup keyboard shown
-                    pickerLayout.pager.isUserInputEnabled = false
-                }
-                is PopupAction.DismissAction -> {
-                    // restore ViewPager scrolling
-                    pickerLayout.pager.isUserInputEnabled = true
-                }
-                else -> {}
+        var owner = View.NO_ID
+        PopupActionListener { action ->
+            if (action is PopupAction.BeginAction) {
+                owner = action.viewId
+                pickerLayout.pager.isUserInputEnabled = true
             }
-            popup.listener.onPopupAction(it)
+            if (action is PopupAction.PreviewAction && !popupPreview) return@PopupActionListener
+            popup.listener.onPopupAction(action)
+            if (action.viewId == owner) {
+                when (action) {
+                    is PopupAction.Show -> pickerLayout.pager.isUserInputEnabled = !action.shown
+                    is PopupAction.DismissAction -> pickerLayout.pager.isUserInputEnabled = true
+                    else -> Unit
+                }
+            }
         }
     }
 

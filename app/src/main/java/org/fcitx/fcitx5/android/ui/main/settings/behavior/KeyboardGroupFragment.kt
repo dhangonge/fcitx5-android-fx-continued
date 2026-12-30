@@ -14,6 +14,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.preview.showSavedKeyboardTrial
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.KeySounds
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -118,6 +119,10 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
             addTool(screen, "tool_text_layout_editor",
                 R.string.edit_text_keyboard_layout, ""
             ) { startActivity(Intent(requireContext(), TextKeyboardLayoutEditorActivity::class.java)) }
+
+            addTool(screen, "tool_try_saved_keyboard", R.string.layout_try_saved, "") {
+                requireActivity().showSavedKeyboardTrial()
+            }
 
             textLayoutFileSelectPreference = addTool(screen, TEXT_LAYOUT_FILE_SELECT_PREF_KEY,
                 R.string.text_keyboard_layout_file_select_title,
@@ -408,7 +413,7 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
         private const val TEXT_LAYOUT_FILE_SELECT_PREF_KEY = "text_keyboard_layout_file_select"
 
         private val EDITOR_TOOLS = setOf(
-            "tool_fontset_editor", "tool_popup_editor", "tool_text_layout_editor",
+            "tool_fontset_editor", "tool_popup_editor", "tool_text_layout_editor", "tool_try_saved_keyboard",
             TEXT_LAYOUT_FILE_SELECT_PREF_KEY, "tool_numeric_layout_override", "tool_web_editor_bridge"
         )
 

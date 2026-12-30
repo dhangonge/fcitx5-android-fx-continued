@@ -6,6 +6,8 @@ adb install -t plugin/pinyin-lm/build/outputs/apk/debug/*.apk
 adb install -t app/build/outputs/apk/fx/debug/*.apk
 adb install -t app/build/outputs/apk/androidTest/fx/debug/*.apk
 
+# Exercise preview interruption with Android property animations enabled.
+adb shell settings put global animator_duration_scale 1
 # Keep only aggregate counters emitted by the synthetic fixture.
 output=$(mktemp)
 adb shell am instrument -w -r -e class org.fcitx.fcitx5.android.InputReplayTest \

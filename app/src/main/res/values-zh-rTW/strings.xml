@@ -987,4 +987,9 @@
     <string name="clipboard_group_results">此分類內找到 %1$d 筆</string>
     <string name="clipboard_clear_unfiled_confirm">清空未分類的記錄（含未分類的收藏）？自訂分類中的項目會保留。</string>
     <string name="clipboard_keep_filed">保留自訂分類中的項目。</string>
+    <string name="cursor_mode_horizontal">←  移動游標  →</string>
+    <string name="cursor_mode_vertical">↑  移動游標  ↓</string>
+    <string name="layout_try_saved">試打已儲存的鍵盤</string>
+    <string name="layout_try_saved_detail">試打使用目前輸入法及已儲存的設定。未儲存的變更仍只在預覽中顯示。離開時清空試打內容。</string>
+    <string name="layout_try_here">在此試打</string>
 </resources>

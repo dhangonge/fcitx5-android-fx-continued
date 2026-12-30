@@ -12,6 +12,8 @@ sealed class PopupAction {
 
     abstract val viewId: Int
 
+    data class BeginAction(override val viewId: Int) : PopupAction()
+
     data class PreviewAction(
         override val viewId: Int,
         val content: String,

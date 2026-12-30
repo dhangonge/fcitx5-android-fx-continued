@@ -72,6 +72,15 @@ abstract class KeyView(
         private const val THEME_COLOR_REF_PREFIX = "theme:"
     }
 
+    // Split layouts and rebuilt keys may reuse a view id. Each press owns its own popup.
+    internal var popupOwner: Int = android.view.View.NO_ID
+        private set
+
+    internal fun beginPopupPress(): Int {
+        popupOwner = android.view.View.generateViewId()
+        return popupOwner
+    }
+
     val bordered: Boolean
     val borderStroke: Boolean
     val rippled: Boolean

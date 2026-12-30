@@ -124,6 +124,7 @@ object SettingsCatalog {
         Action("tool_voice_models", R.string.voice_model_manage_title, "voice", SettingsTarget.Section("voice"), Kind.TOOL, false),
         Action("tool_fontset_editor", R.string.edit_fontset, "icons", SettingsTarget.Section("icons"), Kind.TOOL, false),
         Action("tool_popup_editor", R.string.edit_popup_preset, "keys", SettingsTarget.Section("keys"), Kind.TOOL, false),
+        Action("tool_try_saved_keyboard", R.string.layout_try_saved, "layout", SettingsTarget.Section("layout"), Kind.TOOL, false),
         Action("tool_text_layout_editor", R.string.edit_text_keyboard_layout, "layout", SettingsTarget.Section("layout"), Kind.TOOL, false),
         Action("text_keyboard_layout_file_select", R.string.text_keyboard_layout_file_select_title, "layout", SettingsTarget.Section("layout"), Kind.TOOL, false),
         Action("tool_numeric_layout_override", R.string.numeric_layout_override_title, "layout", SettingsTarget.Section("layout"), Kind.TOOL, false),

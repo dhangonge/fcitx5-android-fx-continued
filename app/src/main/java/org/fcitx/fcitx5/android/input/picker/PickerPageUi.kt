@@ -296,20 +296,21 @@ class PickerPageUi(
                         view as KeyView
                         when (event.type) {
                             CustomGestureView.GestureType.Down -> {
+                                onPopupAction(PopupAction.BeginAction(view.beginPopupPress()))
                                 onPopupShow(view, item)
                                 // never "consume" the gesture on touch down
                                 false
                             }
                             CustomGestureView.GestureType.Move -> {
-                                onPopupChangeFocus(view.id, event.x, event.y)
+                                onPopupChangeFocus(view.popupOwner, event.x, event.y)
                             }
                             CustomGestureView.GestureType.Cancel -> {
-                                onPopupAction(PopupAction.DismissAction(view.id, immediate = true))
+                                onPopupAction(PopupAction.DismissAction(view.popupOwner, immediate = true))
                                 false
                             }
                             CustomGestureView.GestureType.Up -> {
-                                onPopupTrigger(view.id).also {
-                                    onPopupAction(PopupAction.DismissAction(view.id))
+                                onPopupTrigger(view.popupOwner).also {
+                                    onPopupAction(PopupAction.DismissAction(view.popupOwner))
                                 }
                             }
                         }
@@ -333,7 +334,8 @@ class PickerPageUi(
             // the actual bounds on press. see [^1] as well
             view.updateBounds()
         }
-        val action = PopupAction.ShowKeyboardAction(view.id, popup, view.bounds)
+        if (!view.trackingTouch) onPopupAction(PopupAction.BeginAction(view.beginPopupPress()))
+        val action = PopupAction.ShowKeyboardAction(view.popupOwner, popup, view.bounds)
         onPopupAction(action)
         return action.shown
     }
@@ -345,7 +347,7 @@ class PickerPageUi(
         // e.g. it's inside the next page of ViewPager
         // so update bounds when it's pressed
         view.updateBounds()
-        onPopupAction(PopupAction.PreviewAction(view.id, item, view.bounds))
+        onPopupAction(PopupAction.PreviewAction(view.popupOwner, item, view.bounds))
         return
     }
 
