@@ -22,12 +22,18 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.allViews
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.fcitx.fcitx5.android.core.FcitxAPI
+import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase
@@ -222,6 +228,58 @@ class InputReplayTest {
         assertFalse(selectVisible(0, current.token, 1L) { false })
         assertTrue(selectVisible(0, current.token, 1L) { true })
         assertFalse(selectVisible(0, current.token, 1L) { true })
+    }
+
+    @Test
+    fun selectedPrefixShuangpinAndExpandedPage() = withEngine {
+        setAddonConfig("pinyin", RawConfig(arrayOf(
+            RawConfig("PreeditMode", "Do not show"), RawConfig("Prediction", false),
+            RawConfig("PinyinInPreedit", false)
+        )))
+        "wojintian".forEach { sendKey(it) }
+        awaitPanel("wojintian")
+        val prefix = getCandidates(0, 128)
+        val index = prefix.indexOfFirst { it.text == "我" }
+        assertTrue(index >= 0)
+        assertTrue(selectVisible(index, prefix[index].token, 2L) { true })
+        awaitPanel("我jintian")
+        assertTrue(movePanelCursor(inputPanelCached.editRevision, 0) { true })
+        withTimeout(3000) { while (inputPanelCached.preedit.cursor != 1) delay(5) }
+        sendKey('a')
+        awaitPanel("我ajintian")
+        sendKey("BackSpace")
+        awaitPanel("我jintian")
+
+        reset()
+        activateIme("shuangpin")
+        assertEquals("shuangpin", currentIme().uniqueName)
+        "nihk".forEach { sendKey(it) }
+        awaitPanel("nihk")
+        moveToLetter(2)
+        sendKey("BackSpace")
+        awaitPanel("nhk")
+        sendKey('i')
+        awaitPanel("nihk")
+
+        reset()
+        activateIme("pinyin")
+        "shi".forEach { sendKey(it) }
+        awaitPanel("shi")
+        val original = getCandidates(0, 1).single()
+        offsetCandidatePage(1, 17)
+        assertFalse(selectVisible(0, original.token, 3L) { true })
+        val expanded = getCandidates(0, 1).single()
+        assertEquals(original.text, expanded.text)
+        assertTrue(expanded.token < 0 && expanded.token != original.token)
+        coroutineScope {
+            val event = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(3000) { eventFlow.filterIsInstance<FcitxEvent.CommitStringEvent>().first() }
+            }
+            assertTrue(selectVisible(0, expanded.token, 3L) { true })
+            val commit = event.await()
+            assertEquals(3L, commit.selectionSession)
+            assertEquals(expanded.text, commit.data.text)
+        }
     }
 
     private suspend fun FcitxAPI.awaitPanel(expected: String) {
