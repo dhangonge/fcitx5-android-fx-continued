@@ -57,6 +57,7 @@ import org.fcitx.fcitx5.android.input.keyboard.SpaceKey
 import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
+import org.fcitx.fcitx5.android.ui.main.PhraseEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.preview.showSavedKeyboardTrial
 import org.mechdancer.dependency.DynamicScope
 import org.mechdancer.dependency.manager.wrapToUniqueComponent
@@ -71,6 +72,56 @@ import java.io.ByteArrayOutputStream
 class InputReplayTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+
+    @Test
+    fun phraseEditorKeepsDraftOnlyAcrossRecreation() = runBlocking {
+        val intent = Intent(context, PhraseEditorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun launch() = instrumentation.startActivitySync(intent) as PhraseEditorActivity
+        suspend fun fields(owner: PhraseEditorActivity) = withContext(Dispatchers.Main) {
+            withTimeout(5000) {
+                while (true) {
+                    val inputs = owner.window.decorView.allViews.filterIsInstance<EditText>().toList()
+                    if (inputs.size == 3 && inputs.all { it.isEnabled }) return@withTimeout inputs
+                    delay(20)
+                }
+                error("No phrase editor")
+            }
+        }
+        var activity = launch()
+        try {
+            val before = fields(activity)
+            val values = listOf("Title", "  A\nB\n", "Group")
+            val monitor = instrumentation.addMonitor(PhraseEditorActivity::class.java.name, null, false)
+            try {
+                instrumentation.runOnMainSync {
+                    before.forEachIndexed { index, field ->
+                        assertFalse(field.isSaveEnabled)
+                        field.setText(values[index])
+                    }
+                    before[1].requestFocus()
+                    before[1].setSelection(2, 4)
+                    activity.recreate()
+                }
+                activity = requireNotNull(instrumentation.waitForMonitorWithTimeout(monitor, 10000))
+                    as PhraseEditorActivity
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+            val after = fields(activity)
+            instrumentation.runOnMainSync {
+                assertEquals(values, after.map { it.text.toString() })
+                assertEquals(2, after[1].selectionStart)
+                assertEquals(4, after[1].selectionEnd)
+                activity.finish()
+            }
+            instrumentation.waitForIdleSync()
+            activity = launch()
+            val fresh = fields(activity)
+            instrumentation.runOnMainSync { assertTrue(fresh.all { it.text.isEmpty() }) }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
 
     @Test
     fun upgradeClipboardAndRetainCategorizedMedia() = runBlocking {

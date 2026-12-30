@@ -18,6 +18,8 @@ import android.widget.ScrollView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -42,6 +44,25 @@ import splitties.views.dsl.core.wrapContent
 import splitties.views.setPaddingDp
 
 class PhraseEditorActivity : AppCompatActivity() {
+    // Never put a draft or its source clipboard text in saved instance state.
+    internal class Draft : ViewModel() {
+        class Field(view: EditText) {
+            val value = view.text.toString()
+            val start = view.selectionStart
+            val end = view.selectionEnd
+            val focused = view.hasFocus()
+
+            fun restore(view: EditText) {
+                if (view is AutoCompleteTextView) view.setText(value, false) else view.setText(value)
+                if (focused) view.requestFocus()
+                if (start in 0..view.length() && end in 0..view.length()) view.setSelection(start, end)
+            }
+        }
+
+        var fields: List<Field>? = null
+        var original: SavedPhrase? = null
+    }
+
     companion object {
         internal fun open(
             context: Context,
@@ -63,6 +84,8 @@ class PhraseEditorActivity : AppCompatActivity() {
     }
 
     private val store get() = PhraseStore.local
+    private val draft by lazy { ViewModelProvider(this)[Draft::class.java] }
+    private var fields: List<EditText>? = null
     private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         perform(R.string.phrase_import_error) {
@@ -152,7 +175,9 @@ class PhraseEditorActivity : AppCompatActivity() {
             gravity = Gravity.START or Gravity.TOP
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
-        listOf(titleInput, group, body).forEach { field ->
+        val inputs = listOf(titleInput, body, group)
+        inputs.forEach { field ->
+            field.isEnabled = false
             field.isSaveEnabled = false
             field.imeOptions = field.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             if (field !== body) field.isSingleLine = true
@@ -175,18 +200,29 @@ class PhraseEditorActivity : AppCompatActivity() {
         })
         perform {
             val book = store.read()
-            val original = phraseId?.let { id -> book.phrases.first { it.id == id } }
-            val fromClip = if (clipboardId > 0) {
-                requireNotNull(ClipboardManager.get(clipboardId)?.takeUnless { it.attachment }).text
-            } else ""
-            val groupName = book.groups.find { it.id == (original?.groupId ?: groupId) }?.name.orEmpty()
+            val retained = draft.fields
+            val original = if (retained != null) draft.original
+                else phraseId?.let { id -> book.phrases.first { it.id == id } }
             if (!groupOnly) {
                 group.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, book.groups.map { it.name }))
                 group.setOnClickListener { group.showDropDown() }
             }
-            titleInput.setText(original?.title.orEmpty())
-            body.setText(original?.body ?: fromClip)
-            group.setText(groupName, false)
+            if (retained == null) {
+                val fromClip = if (clipboardId > 0) {
+                    requireNotNull(ClipboardManager.get(clipboardId)?.takeUnless { it.attachment }).text
+                } else ""
+                val groupName = book.groups.find { it.id == (original?.groupId ?: groupId) }?.name.orEmpty()
+                titleInput.setText(original?.title.orEmpty())
+                body.setText(original?.body ?: fromClip)
+                group.setText(groupName, false)
+                draft.original = original
+            }
+            inputs.forEachIndexed { i, field ->
+                field.isEnabled = true
+                retained?.get(i)?.restore(field)
+            }
+            draft.fields = null
+            fields = inputs
             val id = original?.id ?: PhraseBook.newId()
             submit.isEnabled = true
             submit.setOnClickListener {
@@ -217,6 +253,11 @@ class PhraseEditorActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        fields?.let { draft.fields = it.map { field -> Draft.Field(field) } }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onSupportNavigateUp(): Boolean {
