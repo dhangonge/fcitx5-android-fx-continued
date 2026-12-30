@@ -939,4 +939,8 @@
     <string name="real_size">實際大小 (Display.getRealSize)</string>
     <string name="swipe_symbol_behavior_summary">符號在上方時向上滑動輸入，在下方時向下滑動輸入。可在「主題 → 配置 → 標點符號的位置」調整。</string>
     <string name="punctuation_position_summary">按鍵較矮時，符號會移至右上角或隱藏。隱藏時的滑動方向可在「按鍵與手勢」設定。</string>
+    <string name="clipboard_copy_image">複製圖片到系統剪貼簿</string>
+    <string name="clipboard_image_rejected">目前輸入欄未接收圖片</string>
+    <string name="clipboard_image_copied">已複製圖片</string>
+    <string name="clipboard_image_unavailable">無法讀取圖片，檔案可能已失效。</string>
 </resources>

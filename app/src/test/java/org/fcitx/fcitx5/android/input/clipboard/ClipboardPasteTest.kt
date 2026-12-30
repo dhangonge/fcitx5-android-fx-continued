@@ -60,13 +60,40 @@ class ClipboardPasteTest {
     @Test
     fun missingCacheAndRejectedAccessAreNotSuccessfulPastes() = runBlocking {
         suspend fun paste(prepare: suspend () -> PreparedClipboardMedia?) =
-            pasteClipboardMedia(arrayOf("image/*"), { true }, prepare)
+            pasteClipboardMedia(arrayOf("image/*"), { true }, prepare = prepare)
 
         assertEquals(ClipboardPasteResult.Failed, paste { null })
         assertEquals(ClipboardPasteResult.Failed, paste { throw FileNotFoundException() })
-        assertEquals(ClipboardPasteResult.Failed, paste { PreparedClipboardMedia("image/png") { false } })
-        assertEquals(ClipboardPasteResult.Failed, paste {
+        assertEquals(ClipboardPasteResult.Rejected, paste { PreparedClipboardMedia("image/png") { false } })
+        assertEquals(ClipboardPasteResult.Rejected, paste {
             PreparedClipboardMedia("image/png") { throw SecurityException() }
+        })
+    }
+
+    @Test
+    fun undeclaredImagesUseExactlyOneAttemptAndFilesStayGated() = runBlocking {
+        var commits = 0
+        suspend fun paste(type: String, accept: Boolean, types: Array<String> = emptyArray()) =
+            pasteClipboardMedia(types, { true }, tryUndeclaredImage = true) {
+                PreparedClipboardMedia(type) { commits++; accept }
+            }
+
+        assertEquals(ClipboardPasteResult.Committed, paste("image/png", true))
+        assertEquals(ClipboardPasteResult.Rejected, paste("image/png", false))
+        assertEquals(ClipboardPasteResult.Rejected, paste("image/jpeg", false, arrayOf("image/png")))
+        assertEquals(3, commits)
+        assertEquals(ClipboardPasteResult.Unsupported, paste("application/pdf", true))
+        assertEquals(ClipboardPasteResult.Unsupported, paste("image/*", true))
+        assertEquals(3, commits)
+    }
+
+    @Test
+    fun noFallbackForStaleEditorOrMissingFile() = runBlocking {
+        var current = true
+        assertEquals(ClipboardPasteResult.Failed, pasteClipboardMedia(emptyArray(), { true }, true) { null })
+        assertEquals(ClipboardPasteResult.Stale, pasteClipboardMedia(emptyArray(), { current }, true) {
+            current = false
+            PreparedClipboardMedia("image/jpeg") { error("stale connection") }
         })
     }
 

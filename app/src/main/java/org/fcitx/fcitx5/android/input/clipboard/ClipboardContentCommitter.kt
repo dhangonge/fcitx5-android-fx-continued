@@ -7,15 +7,19 @@ package org.fcitx.fcitx5.android.input.clipboard
 import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
+import org.fcitx.fcitx5.android.utils.ClipboardSharedContent
 import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 
 internal class ClipboardContentCommitter(private val context: Context) {
@@ -24,29 +28,39 @@ internal class ClipboardContentCommitter(private val context: Context) {
     fun accepts(editor: EditorInfo?, type: String): Boolean = editor != null &&
         acceptsClipboardMedia(EditorInfoCompat.getContentMimeTypes(editor), type)
 
+    suspend fun prepare(entry: ClipboardEntry): ClipboardSharedContent? = withContext(Dispatchers.IO) {
+        val staged = ClipboardUriStore.stageForCommit(context, entry.text) ?: return@withContext null
+        // Check the file itself. A recycled thumbnail can outlive the cache entry.
+        context.contentResolver.openFileDescriptor(staged.uri, "r")?.use { fd ->
+            if (!entry.isImage()) return@use staged
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFileDescriptor(fd.fileDescriptor, null, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@use null
+            val type = bounds.outMimeType ?: return@use null
+            staged.copy(mimeType = type)
+        }
+    }
+
     suspend fun paste(
-        text: String,
+        entry: ClipboardEntry,
         editor: EditorInfo,
         connection: InputConnection,
         isCurrent: () -> Boolean
     ): ClipboardPasteResult = pasteClipboardMedia(
-        EditorInfoCompat.getContentMimeTypes(editor), isCurrent
+        EditorInfoCompat.getContentMimeTypes(editor), isCurrent,
+        tryUndeclaredImage = entry.isImage() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1
     ) {
-        val item = withContext(Dispatchers.IO) {
-            val staged = ClipboardUriStore.stageForCommit(context, text) ?: return@withContext null
-            // A history row can outlive its cache file.
-            context.contentResolver.openFileDescriptor(staged.uri, "r")?.use { staged }
-        } ?: return@pasteClipboardMedia null
+        val item = prepare(entry) ?: return@pasteClipboardMedia null
         PreparedClipboardMedia(item.mimeType) {
             val description = ClipDescription("clipboard", arrayOf(item.mimeType))
-            val content = InputContentInfoCompat(item.uri, description, null)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-                InputConnectionCompat.commitContent(
-                    connection, editor, content,
-                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null
+                // Some editors accept images without advertising them. Ask the connection once.
+                connection.commitContent(
+                    InputContentInfo(item.uri, description, null),
+                    InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null
                 )
             } else {
-                commitLegacy(connection, editor, content)
+                commitLegacy(connection, editor, InputContentInfoCompat(item.uri, description, null))
             }
         }
     }

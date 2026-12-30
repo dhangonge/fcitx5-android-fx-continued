@@ -50,6 +50,7 @@ import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,6 +88,8 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardContentCommitter
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardPasteResult
+import org.fcitx.fcitx5.android.input.clipboard.export
+import org.fcitx.fcitx5.android.input.clipboard.imagePasteFallback
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchInputRouter
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
@@ -897,12 +900,33 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     internal fun acceptsClipboardMedia(type: String): Boolean =
         clipboardContent.accepts(currentInputEditorInfo, type)
 
+    internal suspend fun exportClipboardImage(entry: ClipboardEntry, share: Boolean) {
+        if (!entry.isImage()) return
+        val generation = inputSessionGeneration
+        try {
+            val content = clipboardContent.prepare(entry)
+            if (generation != inputSessionGeneration || !currentInputStarted || !isInputViewShown) return
+            if (content != null) {
+                content.export(this, entry, share)
+                return
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The cache or the target application may have disappeared.
+        }
+        if (generation == inputSessionGeneration && isInputViewShown) {
+            Toast.makeText(this, R.string.clipboard_image_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     internal suspend fun commitClipboardEntry(entry: ClipboardEntry, pinned: Boolean = false): Boolean {
+        if (entry.attachment && !entry.isUriEntry()) return false
         val committed = if (entry.isUriEntry()) {
             val editor = currentInputEditorInfo ?: return false
             val connection = currentInputConnection ?: return false
             val generation = inputSessionGeneration
-            val result = clipboardContent.paste(entry.text, editor, connection) {
+            val result = clipboardContent.paste(entry, editor, connection) {
                 generation == inputSessionGeneration && currentInputConnection === connection &&
                     currentInputEditorInfo === editor && isInputViewShown && currentInputStarted
             }
@@ -910,10 +934,20 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 ClipboardPasteResult.Committed -> true
                 ClipboardPasteResult.Stale -> false
                 else -> {
-                    val message = if (result == ClipboardPasteResult.Unsupported) {
-                        R.string.clipboard_paste_unsupported
-                    } else R.string.clipboard_paste_failed
-                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                    if (entry.isImage() && result != ClipboardPasteResult.Failed) {
+                        showDialog(imagePasteFallback(inputView?.context ?: this) { share ->
+                            if (generation == inputSessionGeneration && currentInputConnection === connection) {
+                                lifecycleScope.launch { exportClipboardImage(entry, share) }
+                            }
+                        })
+                    } else {
+                        val message = when {
+                            entry.isImage() -> R.string.clipboard_image_unavailable
+                            result == ClipboardPasteResult.Unsupported -> R.string.clipboard_paste_unsupported
+                            else -> R.string.clipboard_paste_failed
+                        }
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                    }
                     false
                 }
             }
@@ -1577,6 +1611,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         val previous = lastStartedEditorInfo
+        if (!restarting || previous?.packageName != attribute.packageName) clipboardContent.finishInput()
         val sameField = restarting && previous != null && !previous.packageName.isNullOrBlank() &&
             previous.packageName == attribute.packageName && previous.fieldId == attribute.fieldId &&
             previous.fieldName == attribute.fieldName
@@ -2048,7 +2083,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             it.setDimAmount(styledFloat(android.R.attr.backgroundDimAmount))
         }
         dialog.setOnDismissListener {
-            showingDialog = null
+            if (showingDialog === dialog) showingDialog = null
         }
         dialog.show()
         showingDialog = dialog

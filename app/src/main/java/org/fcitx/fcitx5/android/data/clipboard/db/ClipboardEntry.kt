@@ -80,6 +80,8 @@ data class ClipboardEntry(
 
     fun isUriEntry() = attachment && ClipboardContent.isDocumentUri(text)
 
+    fun isImage() = isUriEntry() && type.startsWith("image/", ignoreCase = true)
+
     fun isRemoteTextEntry(): Boolean {
         return source == SOURCE_REMOTE && !isUriEntry()
     }

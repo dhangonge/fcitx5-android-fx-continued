@@ -143,7 +143,7 @@ abstract class ClipboardAdapter(
         }
 
         internal fun imagePreviewKey(entry: ClipboardEntry): String? =
-            if (entry.isUriEntry() && entry.type.startsWith("image/")) entry.text else null
+            if (entry.isImage()) entry.text else null
 
         internal suspend fun loadImagePreview(context: Context, entry: ClipboardEntry): Bitmap? =
             entry.loadThumbnailBitmap(context)
@@ -191,7 +191,7 @@ abstract class ClipboardAdapter(
                 }
             }
             root.setOnClickListener {
-                if (!entry.isUriEntry() || (thumbnailKey != null && acceptsMedia(entry.type))) {
+                if (!entry.isUriEntry() || entry.isImage()) {
                     onPaste(entry)
                 } else {
                     openEntryMenu(root, entry)
@@ -232,8 +232,11 @@ abstract class ClipboardAdapter(
         val imageUri = entry.viewableImageUri()
 
         val rows = buildList {
-            if (!isUriEntry || acceptsMedia(entry.type)) {
+            if (!isUriEntry || entry.isImage() || acceptsMedia(entry.type)) {
                 add(EntryMenuRow(android.R.string.paste, R.drawable.ic_baseline_content_paste_24) { onPaste(entry) })
+            }
+            if (entry.isImage()) {
+                add(EntryMenuRow(R.string.clipboard_copy_image, R.drawable.ic_baseline_content_copy_24) { onCopyImage(entry) })
             }
             if (entry.pinned) {
                 add(EntryMenuRow(R.string.remove_from_favorites, R.drawable.ic_outline_push_pin_24) { onUnpin(entry.id) })
@@ -381,6 +384,8 @@ abstract class ClipboardAdapter(
 
     abstract fun onOpenFile(entry: ClipboardEntry)
 
+    abstract fun onCopyImage(entry: ClipboardEntry)
+
     abstract fun onShare(entry: ClipboardEntry)
 
     open fun shouldShowUpload(entry: ClipboardEntry): Boolean = false
@@ -450,7 +455,7 @@ abstract class ClipboardAdapter(
     }
 
     private fun ClipboardEntry.viewableImageUri(): Uri? {
-        if (!isUriEntry() || !type.startsWith("image/")) return null
+        if (!isImage()) return null
         return runCatching { Uri.parse(text) }.getOrNull()
     }
 

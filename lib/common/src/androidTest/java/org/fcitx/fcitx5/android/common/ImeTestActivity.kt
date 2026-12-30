@@ -59,6 +59,7 @@ class ImeTestActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
             fields.addView(MediaEditor("image/png", false, "仅接收 PNG"))
             fields.addView(MediaEditor("image/*", false, "接收图片"))
+            fields.addView(MediaEditor("image/*", false, "接收图片，未声明类型", advertise = false))
             fields.addView(MediaEditor("image/*", true, "声明支持图片，但拒绝提交"))
         }
         setContentView(ScrollView(this).apply { addView(fields) })
@@ -68,7 +69,8 @@ class ImeTestActivity : Activity() {
     private inner class MediaEditor(
         private val mime: String,
         private val reject: Boolean,
-        label: String
+        label: String,
+        private val advertise: Boolean = true
     ) : EditText(this@ImeTestActivity) {
         init {
             hint = label
@@ -77,7 +79,7 @@ class ImeTestActivity : Activity() {
 
         override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
             val base = super.onCreateInputConnection(outAttrs) ?: return null
-            outAttrs.contentMimeTypes = arrayOf(mime)
+            outAttrs.contentMimeTypes = if (advertise) arrayOf(mime) else null
             return object : InputConnectionWrapper(base, false) {
                 override fun commitContent(info: InputContentInfo, flags: Int, opts: Bundle?): Boolean {
                     if (reject || !info.description.hasMimeType(mime)) {

@@ -942,4 +942,8 @@
     <string name="voice_error_audio_start_failed">startRecording failed: %s</string>
     <string name="swipe_symbol_behavior_summary">Swipe toward the symbol shown on the key. Change its position under Theme → Configure → Punctuation position.</string>
     <string name="punctuation_position_summary">Short keys may move the symbol to the top right or hide it. Set the swipe direction for hidden symbols under Keys and gestures.</string>
+    <string name="clipboard_copy_image">Copy image to clipboard</string>
+    <string name="clipboard_image_rejected">This field could not receive the image.</string>
+    <string name="clipboard_image_copied">Image copied</string>
+    <string name="clipboard_image_unavailable">Cannot read this image. It may have expired.</string>
 </resources>

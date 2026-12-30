@@ -941,4 +941,8 @@
     <string name="icon_theme_no_custom_theme">没有可用的自定义图标主题</string>
     <string name="swipe_symbol_behavior_summary">符号在上方时上滑输入，在下方时下滑输入。可在「主题 → 配置 → 标点位置」调整。</string>
     <string name="punctuation_position_summary">按键较矮时，符号会移到右上角或隐藏。隐藏时的划动方向可在「按键与手势」设置。</string>
+    <string name="clipboard_copy_image">复制图片到系统剪贴板</string>
+    <string name="clipboard_image_rejected">当前输入框未接收图片</string>
+    <string name="clipboard_image_copied">已复制图片</string>
+    <string name="clipboard_image_unavailable">无法读取图片，文件可能已失效。</string>
 </resources>

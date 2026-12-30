@@ -26,7 +26,7 @@ internal class ClipboardPasteJob(private val scope: CoroutineScope) {
     }
 }
 
-internal enum class ClipboardPasteResult { Committed, Unsupported, Failed, Stale }
+internal enum class ClipboardPasteResult { Committed, Unsupported, Rejected, Failed, Stale }
 
 internal class PreparedClipboardMedia(val mimeType: String, val commit: () -> Boolean)
 
@@ -46,9 +46,10 @@ internal fun acceptsClipboardMedia(accepted: Array<String>, mimeType: String): B
 internal suspend fun pasteClipboardMedia(
     accepted: Array<String>,
     isCurrent: () -> Boolean,
+    tryUndeclaredImage: Boolean = false,
     prepare: suspend () -> PreparedClipboardMedia?
 ): ClipboardPasteResult {
-    if (accepted.isEmpty()) return ClipboardPasteResult.Unsupported
+    if (!tryUndeclaredImage && accepted.isEmpty()) return ClipboardPasteResult.Unsupported
     val media = try {
         prepare()
     } catch (e: CancellationException) {
@@ -59,10 +60,19 @@ internal suspend fun pasteClipboardMedia(
     // Preparation can outlive the input connection that requested the paste.
     if (!isCurrent()) return ClipboardPasteResult.Stale
     if (media == null) return ClipboardPasteResult.Failed
-    if (!acceptsClipboardMedia(accepted, media.mimeType)) return ClipboardPasteResult.Unsupported
-    return try {
-        if (media.commit()) ClipboardPasteResult.Committed else ClipboardPasteResult.Failed
+    val image = tryUndeclaredImage && media.mimeType.startsWith("image/", ignoreCase = true) &&
+        acceptsClipboardMedia(arrayOf("image/*"), media.mimeType)
+    if (!image && !acceptsClipboardMedia(accepted, media.mimeType)) return ClipboardPasteResult.Unsupported
+    val committed = try {
+        media.commit()
+    } catch (e: CancellationException) {
+        throw e
     } catch (_: RuntimeException) {
-        ClipboardPasteResult.Failed
+        false
+    }
+    return when {
+        !isCurrent() -> ClipboardPasteResult.Stale
+        committed -> ClipboardPasteResult.Committed
+        else -> ClipboardPasteResult.Rejected
     }
 }

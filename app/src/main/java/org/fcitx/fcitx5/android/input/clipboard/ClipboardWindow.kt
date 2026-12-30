@@ -132,7 +132,15 @@ class ClipboardWindow(
                 }
             }
 
+            override fun onCopyImage(entry: ClipboardEntry) {
+                pasteJob.start { service.exportClipboardImage(entry, share = false) }
+            }
+
             override fun onShare(entry: ClipboardEntry) {
+                if (entry.isImage()) {
+                    pasteJob.start { service.exportClipboardImage(entry, share = true) }
+                    return
+                }
                 val target = if (entry.isUriEntry()) {
                     val uri = Uri.parse(entry.text)
                     val mimeType = runCatching { context.contentResolver.getType(uri) }
