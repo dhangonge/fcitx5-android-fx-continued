@@ -162,6 +162,7 @@ abstract class ClipboardAdapter(
         ViewHolder(ClipboardEntryUi(parent.context, theme, entryRadius))
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.entryUi.root.cancelGestures()
         val entry = getItem(position) ?: return
         with(holder.entryUi) {
             val thumbnailKey = imagePreviewKey(entry)
@@ -191,6 +192,7 @@ abstract class ClipboardAdapter(
                 }
             }
             root.setOnClickListener {
+                if (getEntryAt(holder.bindingAdapterPosition) != entry) return@setOnClickListener
                 if (!entry.isUriEntry() || entry.isImage()) {
                     onPaste(entry)
                 } else {
@@ -198,7 +200,7 @@ abstract class ClipboardAdapter(
                 }
             }
             root.setOnLongClickListener {
-                openEntryMenu(root, entry)
+                if (getEntryAt(holder.bindingAdapterPosition) == entry) openEntryMenu(root, entry)
                 true
             }
         }

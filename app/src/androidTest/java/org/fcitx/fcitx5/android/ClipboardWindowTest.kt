@@ -30,6 +30,9 @@ import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardAdapter
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchAdapter
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchDraft
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchInputState
 import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -108,6 +111,7 @@ class ClipboardWindowTest {
                                 it.service.isInputViewShown && it.service.currentInputConnection != null
                         }
                 }
+                if (fixture == 0) verifySearchPreview(input, group, entry.id)
                 withContext(Dispatchers.Main) {
                     val types = input.service.currentInputEditorInfo?.contentMimeTypes.orEmpty().toList()
                     assertEquals(when (fixture) {
@@ -187,6 +191,32 @@ class ClipboardWindowTest {
 
     private fun InputView.clipboardList() = allViews.filterIsInstance<RecyclerView>()
         .firstOrNull { it.isShown && it.adapter is ClipboardAdapter }
+
+    private suspend fun verifySearchPreview(input: InputView, group: Long, entryId: Int) {
+        withContext(Dispatchers.Main) {
+            input.openClipboardSearch(ClipboardSearchDraft.phrases(null))
+            input.closeClipboardSearch()
+            ClipboardAdapter.thumbnailCache.evictAll()
+            input.openClipboardSearch(ClipboardSearchDraft(
+                ClipboardSearchInputState(), ClipboardCategory.Custom(group), true, false, null
+            ))
+        }
+        try {
+            await("uncached image after phrase search") {
+                val list = input.allViews.filterIsInstance<RecyclerView>().firstOrNull {
+                    it.isShown && it.adapter is ClipboardSearchAdapter
+                } ?: return@await null
+                val holder = list.findViewHolderForAdapterPosition(0) as? ClipboardSearchAdapter.ViewHolder
+                holder?.ui?.preview?.takeIf {
+                    it.isShown && it.drawable != null &&
+                        (list.adapter as ClipboardSearchAdapter).currentList.singleOrNull()?.id == entryId
+                }
+            }
+            Log.i("InputReplay", "Custom group loaded a fresh thumbnail after phrase search")
+        } finally {
+            withContext(Dispatchers.Main) { input.closeClipboardSearch() }
+        }
+    }
 
     private suspend fun <T : Any> await(name: String, read: () -> T?): T = withContext(Dispatchers.Main) {
         withTimeoutOrNull(15000) {

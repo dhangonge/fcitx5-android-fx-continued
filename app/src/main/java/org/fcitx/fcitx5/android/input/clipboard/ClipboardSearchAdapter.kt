@@ -19,7 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
@@ -127,6 +127,7 @@ class ClipboardSearchAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val entry = getItem(position)
+        holder.ui.root.cancelGestures()
         val thumbnailKey = ClipboardAdapter.imagePreviewKey(entry)
         val isImage = thumbnailKey != null
         val excerpt = when {
@@ -179,10 +180,11 @@ class ClipboardSearchAdapter(
         // Listeners must sit on the entry root: it is clickable and consumes touches,
         // so a listener on the wrapping container would never fire.
         holder.ui.root.setOnClickListener {
+            if (currentList.getOrNull(holder.bindingAdapterPosition) != entry) return@setOnClickListener
             if (selectionMode) toggleSelection(entry) else onEntryClick(entry)
         }
         holder.ui.root.setOnLongClickListener(if (selectionMode) View.OnLongClickListener {
-            toggleSelection(entry)
+            if (currentList.getOrNull(holder.bindingAdapterPosition) == entry) toggleSelection(entry)
             true
         } else null)
     }
@@ -214,7 +216,8 @@ class ClipboardSearchAdapter(
     }
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
-        scope.cancel()
+        // Phrase search temporarily takes over this RecyclerView. The adapter is reused.
+        scope.coroutineContext.cancelChildren()
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
