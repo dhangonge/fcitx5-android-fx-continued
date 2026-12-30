@@ -47,6 +47,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override var clientPreeditCached = FormattedText.Empty
         private set
 
+    @Volatile
     override var inputPanelCached = FcitxEvent.InputPanelEvent.Data()
         private set
 

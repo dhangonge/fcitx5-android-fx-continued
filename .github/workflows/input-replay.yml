@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+name: Input replay
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['input-experience-*']
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - name: Prepare native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y extra-cmake-modules gettext
+          ./prepare_personal_build.sh
+          git submodule status | grep -E 'cpp/(prebuilt|libime|fcitx5|fcitx5-chinese-addons) '
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build debug keyboard, model plugin and instrumentation
+        run: |
+          ./gradlew -PbuildABI=x86_64 -PmainApplicationId=org.fcitx.fcitx5.android.fx.debug \
+            :app:assembleFxDebug :app:assembleFxDebugAndroidTest :plugin:pinyin-lm:assembleDebug
+      - name: Allow this runner to use KVM
+        run: sudo setfacl -m "u:$USER:rw" /dev/kvm
+      - name: Replay synthetic input on a clean Android image
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash .github/scripts/input-replay.sh
