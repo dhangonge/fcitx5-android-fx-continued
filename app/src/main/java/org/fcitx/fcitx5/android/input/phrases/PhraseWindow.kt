@@ -153,7 +153,7 @@ internal class PhraseWindow : InputWindow.ExtendedInputWindow<PhraseWindow>() {
         addTab(null)
         book.groups.forEach(::addTab)
         groups.removeAllViews()
-        groups.addView(clipboardButtonRow(context, buttons.values), matchParent, wrapContent)
+        groups.apply { addView(clipboardButtonRow(context, buttons.values), matchParent, wrapContent) }
     }
 
     private fun refresh() {

@@ -34,7 +34,6 @@ import org.fcitx.fcitx5.android.data.phrases.SavedPhrase
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
 import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
 import org.fcitx.fcitx5.android.utils.toast
-import splitties.dimensions.dp
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
