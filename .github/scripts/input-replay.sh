@@ -3,16 +3,13 @@
 # SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
 set -euo pipefail
 adb install -t app/build/outputs/apk/fx/debug/*.apk
-adb install -t plugin/pinyin-lm/build/outputs/apk/debug/*.apk
 adb install -t app/build/outputs/apk/androidTest/fx/debug/*.apk
 editor=$(apkanalyzer manifest application-id lib/common/build/outputs/apk/androidTest/debug/*.apk)
 adb install -t lib/common/build/outputs/apk/androidTest/debug/*.apk
 
-# Exercise preview interruption with Android property animations enabled.
-adb shell settings put global animator_duration_scale 1
-adb shell cmd package query-activities --brief -a org.fcitx.fcitx5.android.fx.debug.plugin.MANIFEST
 failed=0
 output=$(mktemp)
+trap 'rm -f "$output"' EXIT
 run_replay() {
     adb logcat -c
     adb shell am instrument -w -r -e isolatedIme true -e editorPackage "$editor" -e class "org.fcitx.fcitx5.android.$1" \
@@ -20,6 +17,15 @@ run_replay() {
     adb logcat -d -s InputReplay:I '*:S'
     grep -Eq '^OK \([1-9][0-9]* tests?\)' "$output" || failed=1
 }
+if [[ ${1:-} == legacy ]]; then
+    run_replay LegacyClipboardTest
+    exit "$failed"
+fi
+
+# Exercise preview interruption with Android property animations enabled.
+adb install -t plugin/pinyin-lm/build/outputs/apk/debug/*.apk
+adb shell settings put global animator_duration_scale 1
+adb shell cmd package query-activities --brief -a org.fcitx.fcitx5.android.fx.debug.plugin.MANIFEST
 # No text selection or learned history before the quality measurement.
 run_replay PinyinQualityTest
 run_replay InputReplayTest

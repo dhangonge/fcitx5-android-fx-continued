@@ -36,6 +36,7 @@ jobs:
           sha256sum lib/fcitx5/src/main/cpp/prebuilt/libime/data/{sc.dict,zh_CN.lm,zh_CN.lm.predict}
       - uses: gradle/actions/setup-gradle@v6
       - name: Build debug keyboard, plugins, editor and instrumentation
+        id: keyboard
         run: |
           ./gradlew -PbuildABI=x86_64 -PmainApplicationId=org.fcitx.fcitx5.android.fx.debug \
             :app:assembleFxDebug :app:assembleFxDebugAndroidTest :plugin:pinyin-lm:assembleDebug \
@@ -55,3 +56,13 @@ jobs:
           target: google_apis
           disable-animations: true
           script: bash .github/scripts/input-replay.sh
+      - name: Check AndroidX image grants before the platform commitContent API
+        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          arch: x86_64
+          target: default
+          avd-name: legacy
+          disable-animations: true
+          script: bash .github/scripts/input-replay.sh legacy
