@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.RawConfig
@@ -50,8 +51,11 @@ import org.fcitx.fcitx5.android.input.keyboard.AlphabetKey
 import org.fcitx.fcitx5.android.input.keyboard.BaseKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
+import org.fcitx.fcitx5.android.input.keyboard.KeyDef
+import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.SpaceKey
 import org.fcitx.fcitx5.android.input.popup.PopupAction
+import org.fcitx.fcitx5.android.input.popup.PopupActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.preview.showSavedKeyboardTrial
 import org.mechdancer.dependency.DynamicScope
@@ -231,10 +235,10 @@ class InputReplayTest {
     }
 
     @Test
-    fun selectedPrefixShuangpinAndExpandedPage() = withEngine {
+    fun selectedPrefix() = withEngine {
         setAddonConfig("pinyin", RawConfig(arrayOf(
             RawConfig("PreeditMode", "Do not show"), RawConfig("Prediction", false),
-            RawConfig("PinyinInPreedit", false)
+            RawConfig("PinyinInPreedit", false), RawConfig("BackSpaceToUnselect", false)
         )))
         "wojintian".forEach { sendKey(it) }
         awaitPanel("wojintian")
@@ -250,7 +254,23 @@ class InputReplayTest {
         sendKey("BackSpace")
         awaitPanel("我jintian")
 
+        // Changing pinyin options resets the context. Start a fresh composition for the default.
         reset()
+        setAddonConfig("pinyin", RawConfig(arrayOf(RawConfig("BackSpaceToUnselect", true))))
+        "wojintian".forEach { sendKey(it) }
+        awaitPanel("wojintian")
+        val again = getCandidates(0, 128)
+        val next = again.indexOfFirst { it.text == "我" }
+        assertTrue(next >= 0)
+        assertTrue(selectVisible(next, again[next].token, 2L) { true })
+        awaitPanel("我jintian")
+        sendKey("BackSpace")
+        awaitPanel("wojintian")
+    }
+
+    @Test
+    fun shuangpinEdits() = withEngine {
+        setAddonConfig("pinyin", RawConfig(arrayOf(RawConfig("PinyinInPreedit", false))))
         activateIme("shuangpin")
         assertEquals("shuangpin", currentIme().uniqueName)
         "nihk".forEach { sendKey(it) }
@@ -261,8 +281,19 @@ class InputReplayTest {
         sendKey('i')
         awaitPanel("nihk")
 
+        // Exercise mapping when two physical keys expand to a longer syllable.
         reset()
-        activateIme("pinyin")
+        setAddonConfig("pinyin", RawConfig(arrayOf(RawConfig("PinyinInPreedit", true))))
+        "nihk".forEach { sendKey(it) }
+        awaitPanel("nihao")
+        moveToLetter(3)
+        sendKey("BackSpace")
+        sendKey('h')
+        awaitPanel("nihao")
+    }
+
+    @Test
+    fun expandedPage() = withEngine {
         "shi".forEach { sendKey(it) }
         awaitPanel("shi")
         val original = getCandidates(0, 1).single()
@@ -283,11 +314,14 @@ class InputReplayTest {
     }
 
     private suspend fun FcitxAPI.awaitPanel(expected: String) {
-        withTimeout(3000) {
+        val ready = withTimeoutOrNull(3000) {
             while (inputPanelCached.editRevision == 0 ||
                 inputPanelCached.preedit.toString().replace(" ", "") != expected
             ) delay(5)
+            true
         }
+        assertTrue("Panel mismatch at length=${expected.length}, actual length=${inputPanelCached.preedit.length}, " +
+            "cursor=${inputPanelCached.preedit.cursor}, editable=${inputPanelCached.editRevision != 0}", ready == true)
     }
 
     private suspend fun FcitxAPI.moveToLetter(count: Int) {
@@ -420,6 +454,95 @@ class InputReplayTest {
             instrumentation.runOnMainSync { assertEquals(0, field.length()) }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
+    fun longPressAndInterception() {
+        val activity = instrumentation.startActivitySync(
+            Intent(context, ComponentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        val prefs = AppPrefs.getInstance().keyboard
+        val hold = prefs.longPressDelay.getValue()
+        val actions = mutableListOf<KeyActionListener.Source>()
+        lateinit var keyboard: BaseKeyboard
+        var showCount = 0
+        var immediate = 0
+        var triggerCount = 0
+        try {
+            instrumentation.runOnMainSync {
+                prefs.longPressDelay.setValue(100)
+                keyboard = object : BaseKeyboard(activity, ThemeManager.activeTheme, {
+                    listOf(listOf(AlphabetKey("a", "1",
+                        popup = arrayOf(KeyDef.Popup.Keyboard.Explicit(arrayOf("A"))), weight = 1f)))
+                }) {
+                    override fun currentLayoutSignature() = "hold"
+                }
+                keyboard.keyActionListener = KeyActionListener { _, source -> actions.add(source) }
+                keyboard.popupActionListener = PopupActionListener { action ->
+                    when (action) {
+                        is PopupAction.Show -> {
+                            action.shown = true
+                            showCount++
+                        }
+                        is PopupAction.DismissAction -> if (action.immediate) immediate++
+                        is PopupAction.TriggerAction -> {
+                            triggerCount++
+                            action.outAction = KeyAction.CommitAction("A")
+                        }
+                        else -> {}
+                    }
+                }
+                activity.setContentView(keyboard)
+            }
+            instrumentation.waitForIdleSync()
+            var down = 0L
+            fun send(action: Int, xFraction: Float = 0.5f) = instrumentation.runOnMainSync {
+                val key = keyboard.keyBoundsInKeyboard().single()
+                if (action == MotionEvent.ACTION_DOWN) down = SystemClock.uptimeMillis()
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    key.left + xFraction * key.width(), key.exactCenterY(), 0)
+                try {
+                    assertTrue(keyboard.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
+            }
+            fun holdUntilPopup(count: Int) {
+                send(MotionEvent.ACTION_DOWN)
+                runBlocking {
+                    withTimeout(2000) {
+                        while (withContext(Dispatchers.Main) { showCount < count }) delay(10)
+                    }
+                }
+            }
+            holdUntilPopup(1)
+            send(MotionEvent.ACTION_CANCEL)
+            assertEquals(1, immediate)
+            assertEquals(0, triggerCount)
+            assertTrue(actions.isEmpty())
+            holdUntilPopup(2)
+            send(MotionEvent.ACTION_UP)
+            assertEquals(1, triggerCount)
+            assertEquals(listOf(KeyActionListener.Source.Popup), actions)
+            send(MotionEvent.ACTION_DOWN)
+            send(MotionEvent.ACTION_CANCEL)
+            SystemClock.sleep(180)
+            instrumentation.runOnMainSync {
+                val key = keyboard.allViews.filterIsInstance<KeyView>().single()
+                assertFalse(key.isPressed || key.trackingTouch || key.popupActive)
+                assertEquals(2, showCount)
+                assertEquals(1, actions.size)
+            }
+            send(MotionEvent.ACTION_DOWN, 0.98f)
+            send(MotionEvent.ACTION_MOVE, 1.001f)
+            send(MotionEvent.ACTION_UP, 0.95f)
+            assertEquals(listOf(KeyActionListener.Source.Popup, KeyActionListener.Source.Keyboard), actions)
+        } finally {
+            instrumentation.runOnMainSync {
+                prefs.longPressDelay.setValue(hold)
+                activity.finish()
+            }
         }
     }
 

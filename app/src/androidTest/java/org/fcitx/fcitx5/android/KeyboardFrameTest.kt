@@ -113,6 +113,38 @@ class KeyboardFrameTest {
                         }
                     }
                     logTiming("key_to_preedit_${end}_us", time)
+                    // Hit the real line in InputView, including its padding and any horizontal scroll.
+                    reset()
+                    "wojintainqubeijing".forEach { sendKey(it) }
+                    withTimeout(3000) {
+                        while (withContext(Dispatchers.Main) {
+                            !line.isShown || line.isLayoutRequested ||
+                                line.text.toString().replace(" ", "") != "wojintainqubeijing"
+                        }) delay(10)
+                    }
+                    withContext(Dispatchers.Main) {
+                        val bounds = Rect(0, 0, line.width, line.height)
+                        input.offsetDescendantRectToMyCoords(line, bounds)
+                        val start = line.text.indices.first { i -> line.text.take(i + 1).count { it != ' ' } == 7 } + 1
+                        val x = bounds.left + line.totalPaddingLeft + line.layout.getPrimaryHorizontal(start)
+                        assertTrue(x in bounds.left.toFloat()..bounds.right.toFloat())
+                        val down = SystemClock.uptimeMillis()
+                        input.pointer(down, MotionEvent.ACTION_DOWN, x, bounds.exactCenterY())
+                        input.pointer(down, MotionEvent.ACTION_UP, x, bounds.exactCenterY())
+                    }
+                    withTimeout(3000) {
+                        while (true) {
+                            val text = inputPanelCached.preedit
+                            if (text.cursor >= 0 && text.toString().take(text.cursor).count { it != ' ' } == 7) break
+                            delay(5)
+                        }
+                    }
+                    sendKey("BackSpace")
+                    sendKey("Right")
+                    sendKey('a')
+                    withTimeout(3000) {
+                        while (inputPanelCached.preedit.toString().replace(" ", "") != "wojintianqubeijing") delay(10)
+                    }
                 } finally {
                     reset()
                     setAddonConfig("pinyin", saved)
