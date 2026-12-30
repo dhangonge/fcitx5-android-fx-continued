@@ -164,17 +164,19 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                 markUsed(it.id, normalizedEntry.timestamp)
                 updated
             } ?: run {
-                val insertedEntry = clbDb.withTransaction {
+                val (insertedEntry, trimmedMedia) = clbDb.withTransaction {
                     val rowId = clbDao.insert(normalizedEntry)
-                    removeOutdated()
+                    val trimmed = removeOutdated()
                     // new entry can be deleted immediately if clipboard limit == 0
-                    clbDao.get(rowId) ?: normalizedEntry
+                    (clbDao.get(rowId) ?: normalizedEntry) to trimmed
                 }
                 if (notifyListeners) {
                     updateLastEntry(insertedEntry)
                 }
                 updateItemCount()
+                // The next copy after unfiling an image can be plain text.
                 if (insertedEntry.isUriEntry()) pruneMediaCache(insertedEntry)
+                else if (trimmedMedia) pruneMediaCache()
                 insertedEntry
             }
         } catch (e: CancellationException) {

@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android
 
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -29,6 +30,7 @@ import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardAdapter
 import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -143,6 +145,26 @@ class ClipboardWindowTest {
                 }
                 assertTrue("No expected editor acknowledgement for fixture $fixture", result == true)
                 Log.i("InputReplay", "Cross-application image fixture=$fixture acknowledged once")
+            }
+            val retainedUri = Uri.parse(requireNotNull(ClipboardManager.get(entry.id)).text)
+            val limit = AppPrefs.getInstance().clipboard.clipboardHistoryLimitMedia
+            val previous = limit.getValue()
+            var textId: Int? = null
+            try {
+                limit.setValue(0)
+                val pending = ClipboardManager.deleteAll(listOf(entry.id))
+                ClipboardManager.undoDelete(pending)
+                assertEquals(listOf(group), ClipboardManager.groupsForEntry(entry.id))
+                requireNotNull(ClipboardUriStore.openInputStream(context, retainedUri)).close()
+                ClipboardManager.removeGroup(group)
+                textId = requireNotNull(ClipboardManager.importLocalEntry(
+                    "replay-trim", attachment = false, notifyListeners = false
+                )).id
+                assertNull(ClipboardManager.get(entry.id))
+                assertNull(ClipboardUriStore.openInputStream(context, retainedUri)?.use { it.read() })
+            } finally {
+                limit.setValue(previous)
+                textId?.let { ClipboardManager.finishDelete(ClipboardManager.deleteAll(listOf(it))) }
             }
         } finally {
             history.setValue(old)
