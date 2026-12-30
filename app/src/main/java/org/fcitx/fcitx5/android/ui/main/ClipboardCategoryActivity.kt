@@ -64,6 +64,9 @@ class ClipboardCategoryActivity : AppCompatActivity() {
     private var tabs = ClipboardTabs()
     private val selected = mutableSetOf<Long>()
     private var original = emptySet<Long>()
+    private var selectionReady = false
+    private var loaded = false
+    private val membershipButtons = mutableListOf<MaterialButton>()
     private val adapter = GroupAdapter()
     private var saving = false
     private val adding get() = ids.isNotEmpty()
@@ -115,10 +118,12 @@ class ClipboardCategoryActivity : AppCompatActivity() {
                 if (ids.size > 1) add(MaterialButton(context).apply {
                     setText(R.string.clipboard_remove_selected)
                     setOnClickListener { applyMembership(remove = true) }
+                    membershipButtons.add(this)
                 }, lParams(matchParent, wrapContent))
                 add(MaterialButton(context).apply {
                     setText(if (ids.size == 1) R.string.save else R.string.clipboard_add_selected)
                     setOnClickListener { applyMembership(remove = false) }
+                    membershipButtons.add(this)
                 }, lParams(matchParent, wrapContent))
             }
         }
@@ -127,27 +132,43 @@ class ClipboardCategoryActivity : AppCompatActivity() {
             add(content, lParams(matchParent, 0) { weight = 1f })
         })
         bindSettingsToolbar(toolbar, content)
+        savedInstanceState?.getLongArray("selection")?.let {
+            selected.addAll(it.toList())
+            selectionReady = true
+        }
+        updateMembershipButtons()
         perform {
             if (ids.size == 1) original = ClipboardManager.groupsForEntry(ids.single()).toSet()
-            selected.addAll(savedInstanceState?.getLongArray("selection")?.toList() ?: original)
+            if (!selectionReady) selected.addAll(original)
+            selectionReady = true
             ClipboardManager.tabs().collect {
                 tabs = it
                 selected.retainAll(it.groups.map { group -> group.id }.toSet())
+                loaded = true
+                updateMembershipButtons()
                 adapter.replace(it.groups)
             }
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putLongArray("selection", selected.toLongArray())
+        // Rotation can preempt the initial database read. An absent selection and a
+        // deliberate removal from every group must stay distinguishable.
+        if (selectionReady) outState.putLongArray("selection", selected.toLongArray())
         super.onSaveInstanceState(outState)
     }
 
+    private fun updateMembershipButtons() {
+        val enabled = loaded && !saving && (ids.size == 1 || selected.isNotEmpty())
+        membershipButtons.forEach { it.isEnabled = enabled }
+    }
+
     private fun applyMembership(remove: Boolean) {
-        if (saving || (ids.size > 1 && selected.isEmpty())) return
+        if (!loaded || saving || (ids.size > 1 && selected.isEmpty())) return
         val addIds = if (remove) emptySet() else selected - original
         val removeIds = if (remove) selected.toSet() else original - selected
         saving = true
+        updateMembershipButtons()
         perform {
             try {
                 ClipboardManager.setMembership(ids, addIds, removeIds)
@@ -155,6 +176,7 @@ class ClipboardCategoryActivity : AppCompatActivity() {
                 finish()
             } finally {
                 saving = false
+                updateMembershipButtons()
             }
         }
     }
@@ -207,6 +229,7 @@ class ClipboardCategoryActivity : AppCompatActivity() {
                         val id = ClipboardManager.saveGroup(group?.id, label)
                         if (adding && group == null) {
                             selected.add(id)
+                            updateMembershipButtons()
                             adapter.replace(tabs.groups)
                         }
                         dialog.dismiss()
@@ -330,7 +353,10 @@ class ClipboardCategoryActivity : AppCompatActivity() {
                     if (!adding) {
                         isChecked = false
                         actions(this, group)
-                    } else if (isChecked) selected.add(group.id) else selected.remove(group.id)
+                    } else {
+                        if (isChecked) selected.add(group.id) else selected.remove(group.id)
+                        updateMembershipButtons()
+                    }
                 }
             }
         }

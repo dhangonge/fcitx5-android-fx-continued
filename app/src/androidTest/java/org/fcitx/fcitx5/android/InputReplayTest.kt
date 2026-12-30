@@ -19,6 +19,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputContentInfo
+import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.core.view.allViews
@@ -39,6 +41,7 @@ import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.data.UserDataManager
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardMembership
@@ -60,6 +63,7 @@ import org.fcitx.fcitx5.android.input.keyboard.SpaceKey
 import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
+import org.fcitx.fcitx5.android.ui.main.ClipboardCategoryActivity
 import org.fcitx.fcitx5.android.ui.main.PhraseEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.preview.showSavedKeyboardTrial
 import org.mechdancer.dependency.DynamicScope
@@ -69,6 +73,7 @@ import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -124,6 +129,87 @@ class InputReplayTest {
             instrumentation.runOnMainSync { assertTrue(fresh.all { it.text.isEmpty() }) }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
+    fun groupEditorDistinguishesEmptySelectionAndRestoresBulkActions() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedIme") == "true")
+        val ids = listOf("first", "second").map {
+            requireNotNull(ClipboardManager.importLocalEntry(
+                "fixture-$it", attachment = false, notifyListeners = false
+            )).id
+        }
+        val group = ClipboardManager.saveGroup(null, "Group fixture")
+        var activity: ClipboardCategoryActivity? = null
+        fun open(entries: List<Int>) {
+            activity = instrumentation.startActivitySync(Intent(context, ClipboardCategoryActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra("entries", entries.toIntArray())
+            }) as ClipboardCategoryActivity
+        }
+        suspend fun edit(action: (CheckBox, (Int) -> Button) -> Unit) = withContext(Dispatchers.Main) {
+            val root = requireNotNull(activity).window.decorView
+            val box = withTimeout(5000) {
+                while (true) {
+                    val row = root.allViews.filterIsInstance<CheckBox>().firstOrNull { it.text.toString() == "Group fixture" }
+                    if (row != null) return@withTimeout row
+                    delay(20)
+                }
+                error("No category row")
+            }
+            action(box) { id ->
+                root.allViews.filterIsInstance<Button>().first { it.text.toString() == context.getString(id) }
+            }
+        }
+        suspend fun awaitSave() {
+            withContext(Dispatchers.Main) {
+                withTimeout(5000) { while (activity?.isFinishing != true) delay(20) }
+            }
+            instrumentation.waitForIdleSync()
+        }
+        try {
+            open(ids)
+            edit { box, button ->
+                val add = button(R.string.clipboard_add_selected)
+                assertFalse(add.isEnabled)
+                assertTrue(box.performClick())
+                assertTrue(add.isEnabled)
+                assertTrue(add.performClick())
+            }
+            awaitSave()
+            ids.forEach { assertEquals(listOf(group), ClipboardManager.groupsForEntry(it)) }
+            open(ids.take(1))
+            edit { box, _ ->
+                assertTrue(box.isChecked)
+                assertTrue(box.performClick())
+                assertFalse(box.isChecked)
+            }
+            val monitor = instrumentation.addMonitor(ClipboardCategoryActivity::class.java.name, null, false)
+            try {
+                instrumentation.runOnMainSync { requireNotNull(activity).recreate() }
+                activity = instrumentation.waitForMonitorWithTimeout(monitor, 10000) as ClipboardCategoryActivity
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+            edit { box, button ->
+                assertFalse(box.isChecked)
+                assertTrue(button(R.string.save).performClick())
+            }
+            awaitSave()
+            assertTrue(ClipboardManager.groupsForEntry(ids[0]).isEmpty())
+            assertEquals(listOf(group), ClipboardManager.groupsForEntry(ids[1]))
+            open(ids)
+            edit { box, button ->
+                assertTrue(box.performClick())
+                assertTrue(button(R.string.clipboard_remove_selected).performClick())
+            }
+            awaitSave()
+            ids.forEach { assertTrue(ClipboardManager.groupsForEntry(it).isEmpty()) }
+        } finally {
+            instrumentation.runOnMainSync { activity?.finish() }
+            ClipboardManager.removeGroup(group)
+            ClipboardManager.finishDelete(ClipboardManager.deleteAll(ids))
         }
     }
 
