@@ -56,6 +56,12 @@ jobs:
           target: google_apis
           disable-animations: true
           script: bash .github/scripts/input-replay.sh
+      # This runner can reset the KVM device ACL when the first emulator exits.
+      - name: Restore KVM access for the legacy image
+        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Check AndroidX image grants before the platform commitContent API
         if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
         uses: reactivecircus/android-emulator-runner@v2
@@ -64,5 +70,6 @@ jobs:
           arch: x86_64
           target: default
           avd-name: legacy
+          disable-linux-hw-accel: false
           disable-animations: true
           script: bash .github/scripts/input-replay.sh legacy
