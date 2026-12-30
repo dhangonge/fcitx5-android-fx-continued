@@ -79,6 +79,18 @@ internal class PreeditLine(
         revealCursor()
     }
 
+    override fun onPreDraw(): Boolean {
+        // A non-editable TextView may align the start of a newly laid out line
+        // after onLayout. Its own selection is unrelated to the engine caret.
+        val previousScroll = scrollX
+        val ready = super.onPreDraw()
+        if (revision != 0 && layout != null) {
+            if (dragging) scrollTo(previousScroll.coerceIn(0, scrollLimit), 0)
+            else revealCursor()
+        }
+        return ready
+    }
+
     private fun revealCursor() {
         val line = layout ?: return
         if (dragging || revision == 0 || cursor !in 0..line.text.length || viewport <= 0) return

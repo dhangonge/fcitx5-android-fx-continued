@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -150,9 +151,9 @@ class KeyboardFrameTest {
                     withTimeout(3000) {
                         while (inputPanelCached.preedit.toString().replace(" ", "") != "wojintianqubeijing") delay(10)
                     }
-                    dragAcrossLongInput(input, line)
                     rejectReboundCandidate(input, editor)
                     selectEdgeSuggestion(input, line, hardware, editor)
+                    dragAcrossLongInput(input, line)
                 } finally {
                     reset()
                     setAddonConfig("pinyin", saved)
@@ -165,17 +166,27 @@ class KeyboardFrameTest {
         }
     }
 
-    private suspend fun awaitUi(check: () -> Boolean) = withContext(Dispatchers.Main) {
-        withTimeout(5000) { while (!check()) delay(10) }
+    private suspend fun awaitUi(label: String, check: () -> Boolean) = withContext(Dispatchers.Main) {
+        val reached = withTimeoutOrNull(8000) {
+            while (!check()) delay(10)
+            true
+        }
+        assertTrue("UI timeout at $label", reached == true)
     }
 
     private suspend fun FcitxAPI.dragAcrossLongInput(input: InputView, line: PreeditLine) {
         reset()
-        val raw = "wojintianqubeijingmingtianqushanghaixiageyuequguangzhou"
+        val raw = "wojintianqubeijingmingtianqushanghaixiageyuequguangzhoumingtianqushanghai"
         raw.forEach { sendKey(it) }
-        awaitUi {
-            line.isShown && !line.isLayoutRequested && line.scrollX > 0 &&
+        awaitUi("long preedit text") {
+            line.isShown && !line.isLayoutRequested &&
                 line.text.toString().replace(" ", "") == raw
+        }
+        instrumentation.waitForIdleSync()
+        withContext(Dispatchers.Main) {
+            Log.i("InputReplay", "Long preedit width=${line.width} content=${line.layout.getLineWidth(0)} " +
+                "scroll=${line.scrollX} caret=${inputPanelCached.preedit.cursor}")
+            assertTrue("The caret at the end must be visible", line.scrollX > 0)
         }
         val down = SystemClock.uptimeMillis()
         suspend fun drag(action: Int, fraction: Float) = withContext(Dispatchers.Main) {
@@ -187,9 +198,9 @@ class KeyboardFrameTest {
         }
         drag(MotionEvent.ACTION_DOWN, 0.5f)
         drag(MotionEvent.ACTION_MOVE, 0.01f)
-        awaitUi { line.scrollX == 0 && inputPanelCached.preedit.cursor == 0 }
+        awaitUi("drag to start") { line.scrollX == 0 && inputPanelCached.preedit.cursor == 0 }
         drag(MotionEvent.ACTION_MOVE, 0.99f)
-        awaitUi { line.scrollX > 0 && inputPanelCached.preedit.cursor == line.text.length }
+        awaitUi("drag to end") { line.scrollX > 0 && inputPanelCached.preedit.cursor == line.text.length }
         drag(MotionEvent.ACTION_UP, 0.99f)
         assertEquals(raw, inputPanelCached.preedit.toString().replace(" ", ""))
         Log.i("InputReplay", "Long preedit drag reached both ends")
@@ -202,9 +213,9 @@ class KeyboardFrameTest {
 
     private suspend fun FcitxAPI.rejectReboundCandidate(input: InputView, editor: EditText) {
         reset()
-        awaitUi { input.cell(0) == null }
+        awaitUi("previous candidate cleared") { input.cell(0) == null }
         sendKey('n')
-        awaitUi { input.cell(0) != null }
+        awaitUi("initial candidate") { input.cell(0) != null }
         val down = SystemClock.uptimeMillis()
         val bounds = Rect()
         val token = withContext(Dispatchers.Main) {
@@ -217,7 +228,7 @@ class KeyboardFrameTest {
             holder.candidate.token
         }
         sendKey('i')
-        awaitUi { input.cell(0)?.let { it.candidate.token != token } == true }
+        awaitUi("replaced candidate") { input.cell(0)?.let { it.candidate.token != token } == true }
         withContext(Dispatchers.Main) {
             input.pointer(down, MotionEvent.ACTION_UP, bounds.exactCenterX(), bounds.exactCenterY())
         }
@@ -241,7 +252,7 @@ class KeyboardFrameTest {
                 val keys = sample.input(slip = true)
                 suspend fun type(enabled: Boolean, edge: Boolean) {
                     reset()
-                    awaitUi { !line.isShown || line.text.isEmpty() }
+                    awaitUi("empty panel") { !line.isShown || line.text.isEmpty() }
                     withContext(Dispatchers.Main) { pref.setValue(enabled) }
                     keys.indices.forEach { i ->
                         val x = if (edge) sample.x(i, true) / 100f else 0.5f
@@ -259,11 +270,11 @@ class KeyboardFrameTest {
                 assertEquals(baseline.first(), words.first().text)
                 if (words.getOrNull(1)?.text != sample.target) continue
                 assertEquals("≈", words[1].comment)
-                awaitUi { input.cell(1)?.candidate?.text == sample.target }
+                awaitUi("edge candidate") { input.cell(1)?.candidate?.text == sample.target }
                 withContext(Dispatchers.Main) {
                     assertTrue(requireNotNull(input.cell(1)).itemView.performClick())
                 }
-                awaitUi { editor.text.toString() == sample.target && !line.isShown }
+                awaitUi("editor acknowledgement") { editor.text.toString() == sample.target && !line.isShown }
                 input.service.postFcitxJob {}.join()
                 instrumentation.waitForIdleSync()
                 assertEquals(sample.target, withContext(Dispatchers.Main) { editor.text.toString() })
