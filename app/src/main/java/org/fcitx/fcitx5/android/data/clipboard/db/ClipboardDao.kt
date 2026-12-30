@@ -124,14 +124,16 @@ interface ClipboardDao {
 
     @Query(
         "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
-                "WHERE text=:text AND sensitive=:sensitive AND source=:source AND attachment=:attachment " +
-                "AND deleted=0 LIMIT 1"
+                "WHERE (text=:text OR (:retained IS NOT NULL AND text=:retained)) " +
+                "AND sensitive=:sensitive AND source=:source " +
+                "AND attachment=:attachment AND deleted=0 LIMIT 1"
     )
     suspend fun find(
         text: String,
         sensitive: Boolean = false,
         source: String = ClipboardEntry.SOURCE_LOCAL,
-        attachment: Boolean = false
+        attachment: Boolean = false,
+        retained: String? = null
     ): ClipboardEntry?
 
     @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0 AND $UNFILED")

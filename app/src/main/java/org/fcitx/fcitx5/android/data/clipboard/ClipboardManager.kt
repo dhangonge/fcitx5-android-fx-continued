@@ -148,7 +148,8 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         if (normalizedEntry.text.isBlank()) return normalizedEntry
         return try {
             clbDao.find(
-                normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source, normalizedEntry.attachment
+                normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source, normalizedEntry.attachment,
+                if (normalizedEntry.attachment) ClipboardUriStore.retainedAlias(appContext, normalizedEntry.text) else null
             )?.let {
                 val updated = it.copy(
                     timestamp = normalizedEntry.timestamp,

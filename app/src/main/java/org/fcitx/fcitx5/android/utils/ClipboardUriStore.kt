@@ -62,6 +62,19 @@ object ClipboardUriStore {
     private fun retainedPrefix(context: Context) =
         "content://" + context.packageName + FILE_PROVIDER_SUFFIX + "/clipboard_retained/"
 
+    private fun cachePrefix(context: Context) =
+        "content://" + context.packageName + FILE_PROVIDER_SUFFIX + "/" + ClipboardMediaCache.DIRECTORY + "/"
+
+    // Retention changes only the FileProvider root. A legacy flat filename
+    // cannot identify content, so it must never be used to merge history.
+    internal fun retainedAlias(context: Context, raw: String): String? {
+        val cache = cachePrefix(context)
+        if (!raw.startsWith(cache)) return null
+        val path = raw.substring(cache.length)
+        if (!ClipboardMediaCache.hasContentKey(path)) return null
+        return retainedPrefix(context) + path
+    }
+
     /** Android may evict cache files even while their history rows are protected. */
     internal fun retain(context: Context, raw: String): String {
         if (raw.startsWith(retainedPrefix(context))) return raw
@@ -77,9 +90,7 @@ object ClipboardUriStore {
         fun paths(prefix: String) = active.mapNotNullTo(mutableSetOf()) {
             if (it.startsWith(prefix)) Uri.decode(it.removePrefix(prefix)) else null
         }
-        val cache = "content://" + context.packageName + FILE_PROVIDER_SUFFIX +
-            "/" + ClipboardMediaCache.DIRECTORY + "/"
-        ClipboardMediaCache.prune(context.cacheDir, paths(cache))
+        ClipboardMediaCache.prune(context.cacheDir, paths(cachePrefix(context)))
         ClipboardMediaCache.prune(context.filesDir, paths(retainedPrefix(context)), keepUnused = 0)
     }
 

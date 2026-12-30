@@ -29,6 +29,16 @@ class ClipboardMediaCacheTest {
         bytes.inputStream().use { ClipboardMediaCache.copy(temp.root, name, it) }
 
     @Test
+    fun onlyContentAddressedFilesCanAliasRetainedMedia() {
+        val path = copy(first).relativeTo(root).path
+        assertTrue(ClipboardMediaCache.hasContentKey(path))
+        assertFalse(ClipboardMediaCache.hasContentKey("截图.png"))
+        assertFalse(ClipboardMediaCache.hasContentKey("g".repeat(64) + "/截图.png"))
+        assertFalse(ClipboardMediaCache.hasContentKey(path.substringBefore('/') + "/"))
+        assertFalse(ClipboardMediaCache.hasContentKey("$path/other"))
+    }
+
+    @Test
     fun sameNameAndLengthNeverChangeAnEarlierUri() {
         val old = copy(first)
         val fresh = copy(second)

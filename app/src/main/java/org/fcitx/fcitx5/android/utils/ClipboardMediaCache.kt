@@ -14,6 +14,10 @@ internal object ClipboardMediaCache {
     const val DIRECTORY = "clipboard_shared"
     private const val KEEP_UNUSED = 32
     private val contentDirectory = Regex("[0-9a-f]{64}")
+    fun hasContentKey(path: String): Boolean =
+        path.indexOf('/') == 64 && path.length > 65 && path.lastIndexOf('/') == 64 &&
+            path.substring(0, 64).matches(contentDirectory)
+
     private val unsafeName = Regex("[^\\p{L}\\p{N} ._()-]")
 
     private fun cacheName(displayName: String): String {
