@@ -20,6 +20,7 @@ import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.annotation.RequiresApi
 import androidx.core.view.allViews
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +28,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.InputView
+import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
@@ -51,9 +55,10 @@ class KeyboardFrameTest {
         val activity = instrumentation.startActivitySync(
             Intent(context, ComponentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ) as ComponentActivity
+        lateinit var editor: EditText
         try {
             val input = withContext(Dispatchers.Main) {
-                val editor = EditText(activity).apply {
+                editor = EditText(activity).apply {
                     inputType = InputType.TYPE_CLASS_TEXT
                     isSaveEnabled = false
                 }
@@ -145,6 +150,9 @@ class KeyboardFrameTest {
                     withTimeout(3000) {
                         while (inputPanelCached.preedit.toString().replace(" ", "") != "wojintianqubeijing") delay(10)
                     }
+                    dragAcrossLongInput(input, line)
+                    rejectReboundCandidate(input, editor)
+                    selectEdgeSuggestion(input, line, hardware, editor)
                 } finally {
                     reset()
                     setAddonConfig("pinyin", saved)
@@ -157,7 +165,120 @@ class KeyboardFrameTest {
         }
     }
 
-    private suspend fun tap(input: InputView, line: PreeditLine, expected: String, hardware: Boolean): Long =
+    private suspend fun awaitUi(check: () -> Boolean) = withContext(Dispatchers.Main) {
+        withTimeout(5000) { while (!check()) delay(10) }
+    }
+
+    private suspend fun FcitxAPI.dragAcrossLongInput(input: InputView, line: PreeditLine) {
+        reset()
+        val raw = "wojintianqubeijingmingtianqushanghaixiageyuequguangzhou"
+        raw.forEach { sendKey(it) }
+        awaitUi {
+            line.isShown && !line.isLayoutRequested && line.scrollX > 0 &&
+                line.text.toString().replace(" ", "") == raw
+        }
+        val down = SystemClock.uptimeMillis()
+        suspend fun drag(action: Int, fraction: Float) = withContext(Dispatchers.Main) {
+            val xy = IntArray(2).also { line.getLocationInWindow(it) }
+            val root = IntArray(2).also { input.getLocationInWindow(it) }
+            val x = xy[0] - root[0] + fraction * line.width
+            val y = xy[1] - root[1] + line.height * 0.5f
+            input.pointer(down, action, x, y)
+        }
+        drag(MotionEvent.ACTION_DOWN, 0.5f)
+        drag(MotionEvent.ACTION_MOVE, 0.01f)
+        awaitUi { line.scrollX == 0 && inputPanelCached.preedit.cursor == 0 }
+        drag(MotionEvent.ACTION_MOVE, 0.99f)
+        awaitUi { line.scrollX > 0 && inputPanelCached.preedit.cursor == line.text.length }
+        drag(MotionEvent.ACTION_UP, 0.99f)
+        assertEquals(raw, inputPanelCached.preedit.toString().replace(" ", ""))
+        Log.i("InputReplay", "Long preedit drag reached both ends")
+    }
+
+    private fun InputView.cell(position: Int): CandidateViewHolder? =
+        (findViewById<RecyclerView>(R.id.candidate_view)
+            ?.findViewHolderForAdapterPosition(position) as? CandidateViewHolder)
+            ?.takeIf { it.itemView.isShown && it.itemView.width > 0 }
+
+    private suspend fun FcitxAPI.rejectReboundCandidate(input: InputView, editor: EditText) {
+        reset()
+        awaitUi { input.cell(0) == null }
+        sendKey('n')
+        awaitUi { input.cell(0) != null }
+        val down = SystemClock.uptimeMillis()
+        val bounds = Rect()
+        val token = withContext(Dispatchers.Main) {
+            val holder = requireNotNull(input.cell(0))
+            val cell = holder.itemView
+            bounds.set(0, 0, cell.width, cell.height)
+            input.offsetDescendantRectToMyCoords(cell, bounds)
+            input.pointer(down, MotionEvent.ACTION_DOWN, bounds.exactCenterX(), bounds.exactCenterY())
+            assertTrue(holder.ui.root.trackingTouch)
+            holder.candidate.token
+        }
+        sendKey('i')
+        awaitUi { input.cell(0)?.let { it.candidate.token != token } == true }
+        withContext(Dispatchers.Main) {
+            input.pointer(down, MotionEvent.ACTION_UP, bounds.exactCenterX(), bounds.exactCenterY())
+        }
+        input.service.postFcitxJob {}.join()
+        instrumentation.waitForIdleSync()
+        assertEquals("ni", inputPanelCached.preedit.toString().replace(" ", ""))
+        assertTrue(withContext(Dispatchers.Main) { editor.text.isEmpty() })
+        Log.i("InputReplay", "A rebound candidate did not consume the original press")
+    }
+
+    private suspend fun FcitxAPI.selectEdgeSuggestion(
+        input: InputView, line: PreeditLine, hardware: Boolean, editor: EditText
+    ) {
+        val pref = AppPrefs.getInstance().keyboard.pinyinTouchCorrection
+        val saved = pref.getValue()
+        assertTrue("Touch correction must be opt-in", !saved)
+        try {
+            // Previously absent targets. A probe is allowed to miss its time budget.
+            for (id in listOf(5, 17, 38, 42)) {
+                val sample = PinyinSamples.cases[id]
+                val keys = sample.input(slip = true)
+                suspend fun type(enabled: Boolean, edge: Boolean) {
+                    reset()
+                    awaitUi { !line.isShown || line.text.isEmpty() }
+                    withContext(Dispatchers.Main) { pref.setValue(enabled) }
+                    keys.indices.forEach { i ->
+                        val x = if (edge) sample.x(i, true) / 100f else 0.5f
+                        tap(input, line, keys.substring(0, i + 1), hardware, x)
+                    }
+                    assertEquals(keys, inputPanelCached.preedit.toString().replace(" ", ""))
+                }
+                type(enabled = false, edge = true)
+                val baseline = getCandidates(0, 5).map { it.text }
+                assertTrue(sample.target !in baseline)
+                type(enabled = true, edge = false)
+                assertEquals(baseline, getCandidates(0, 5).map { it.text })
+                type(enabled = true, edge = true)
+                val words = getCandidates(0, 5)
+                assertEquals(baseline.first(), words.first().text)
+                if (words.getOrNull(1)?.text != sample.target) continue
+                assertEquals("≈", words[1].comment)
+                awaitUi { input.cell(1)?.candidate?.text == sample.target }
+                withContext(Dispatchers.Main) {
+                    assertTrue(requireNotNull(input.cell(1)).itemView.performClick())
+                }
+                awaitUi { editor.text.toString() == sample.target && !line.isShown }
+                input.service.postFcitxJob {}.join()
+                instrumentation.waitForIdleSync()
+                assertEquals(sample.target, withContext(Dispatchers.Main) { editor.text.toString() })
+                Log.i("InputReplay", "Edge suggestion selected once through the keyboard, case=$id")
+                return
+            }
+            throw AssertionError("No touch suggestion from the 26-key keyboard")
+        } finally {
+            withContext(Dispatchers.Main) { pref.setValue(saved) }
+        }
+    }
+
+    private suspend fun tap(
+        input: InputView, line: PreeditLine, expected: String, hardware: Boolean, fraction: Float = 0.5f
+    ): Long =
         withContext(Dispatchers.Main) {
             val keyboard = input.allViews.filterIsInstance<TextKeyboard>().first { it.isShown }
             val key = keyboard.allViews.filterIsInstance<KeyView>().first {
@@ -181,8 +302,9 @@ class KeyboardFrameTest {
             val start = SystemClock.elapsedRealtimeNanos()
             try {
                 val down = SystemClock.uptimeMillis()
-                input.pointer(down, MotionEvent.ACTION_DOWN, bounds.exactCenterX(), bounds.exactCenterY())
-                input.pointer(down, MotionEvent.ACTION_UP, bounds.exactCenterX(), bounds.exactCenterY())
+                val x = bounds.left + fraction * bounds.width()
+                input.pointer(down, MotionEvent.ACTION_DOWN, x, bounds.exactCenterY())
+                input.pointer(down, MotionEvent.ACTION_UP, x, bounds.exactCenterY())
                 val frame = withTimeout(4000) { complete.await() }
                 (frame - start) / 1000L
             } finally {
