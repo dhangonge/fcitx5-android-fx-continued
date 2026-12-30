@@ -234,7 +234,10 @@ class InputReplayTest {
                 source.execSQL("CREATE TABLE clipboard(id INTEGER PRIMARY KEY, text TEXT, attachment INTEGER)")
                 source.version = 9
                 fixture.forEachIndexed { index, uri ->
-                    source.execSQL("INSERT INTO clipboard VALUES(?, ?, ?)", arrayOf(index, uri, if (index == 1) 0 else 1))
+                    source.execSQL(
+                        "INSERT INTO clipboard VALUES(?, ?, ?)",
+                        arrayOf<Any>(index, uri, if (index == 1) 0 else 1)
+                    )
                 }
                 original.copyTo(database)
                 File(original.path + "-wal").copyTo(File(database.path + "-wal"))

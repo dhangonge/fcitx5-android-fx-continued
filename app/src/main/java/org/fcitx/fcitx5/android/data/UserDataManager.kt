@@ -192,7 +192,7 @@ object UserDataManager {
             }
             if (updates.isNotEmpty()) db.transaction {
                 for ((id, uri) in updates) {
-                    execSQL("UPDATE clipboard SET text=? WHERE attachment=1 AND id=?", arrayOf(uri, id))
+                    execSQL("UPDATE clipboard SET text=? WHERE attachment=1 AND id=?", arrayOf<Any>(uri, id))
                 }
             }
         }
