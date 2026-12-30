@@ -39,6 +39,9 @@
 #include <boost/iostreams/device/file_descriptor.hpp>
 #include <boost/iostreams/stream_buffer.hpp>
 #include "customphrase.h"
+#include "androidpinyin.h"
+#include <fcitx/inputpanel.h>
+#include <limits>
 
 #include "androidaddonloader/androidaddonloader.h"
 #include "androidfrontend/androidfrontend_public.h"
@@ -123,7 +126,37 @@ public:
         return p_frontend->call<fcitx::IAndroidFrontend::isInputPanelEmpty>();
     }
 
+    int editablePanel(fcitx::Text &display) {
+        auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
+        auto *engine = pinyinEngine(ic);
+        if (!engine || (display.empty() && ic->inputPanel().clientPreedit().empty())) {
+            panelText_.clear();
+            return 0;
+        }
+        auto source = engine->call<fcitx::IAndroidPinyin::panel>(engine, ic);
+        if (!source.empty() && display.empty()) display = p_instance->outputFilter(ic, source);
+        auto text = source.toString();
+        // Never apply positions across an output filter which rewrote the text.
+        if (text.empty() || display.toString() != text || display.cursor() < 0) {
+            panelText_.clear();
+            return 0;
+        }
+        if (panelText_ != text) {
+            panelText_ = std::move(text);
+            panelRevision_ = panelRevision_ == std::numeric_limits<int>::max() ? 1 : panelRevision_ + 1;
+        }
+        return panelRevision_;
+    }
+
+    bool movePanelCursor(int revision, int position) {
+        if (revision != panelRevision_ || panelText_.empty()) return false;
+        auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
+        auto *engine = pinyinEngine(ic);
+        return engine && engine->call<fcitx::IAndroidPinyin::move>(engine, ic, panelText_, position);
+    }
+
     void resetInputContext() {
+        panelText_.clear();
         p_frontend->call<fcitx::IAndroidFrontend::resetInputContext>();
     }
 
@@ -370,6 +403,7 @@ public:
 
     void focusInputContext(bool focus) {
         if (!p_frontend) return;
+        if (!focus) panelText_.clear();
         p_frontend->call<fcitx::IAndroidFrontend::focusInputContext>(focus);
     }
 
@@ -380,6 +414,7 @@ public:
 
     void deactivateInputContext(int uid) {
         if (!p_frontend) return;
+        panelText_.clear();
         p_frontend->call<fcitx::IAndroidFrontend::deactivateInputContext>(uid);
     }
 
@@ -467,7 +502,18 @@ private:
     fcitx::AddonInstance *p_unicode = nullptr;
     fcitx::AddonInstance *p_clipboard = nullptr;
 
+    std::string panelText_;
+    int panelRevision_ = 0;
+
+    fcitx::InputMethodEngine *pinyinEngine(fcitx::InputContext *ic) {
+        if (!ic || !ic->hasFocus()) return nullptr;
+        const auto *entry = p_instance->inputMethodEntry(ic);
+        if (!entry || entry->addon() != "pinyin") return nullptr;
+        return p_instance->inputMethodEngine(ic);
+    }
+
     void resetGlobalPointers() {
+        panelText_.clear();
         p_instance.reset();
         p_dispatcher.reset();
         p_frontend = nullptr;
@@ -620,8 +666,10 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_startupFcitx(
     };
     auto inputPanelCallback = [](const fcitx::Text &preedit, const fcitx::Text &auxUp, const fcitx::Text &auxDown, const std::vector<CandidateActionEntity> &tabs) {
         auto env = GlobalRef->AttachEnv();
-        auto vararg = JRef<jobjectArray>(env, env->NewObjectArray(4, GlobalRef->Object, nullptr));
-        env->SetObjectArrayElement(vararg, 0, fcitxTextToJObject(env, preedit));
+        auto display = preedit;
+        const int revision = Fcitx::Instance().editablePanel(display);
+        auto vararg = JRef<jobjectArray>(env, env->NewObjectArray(5, GlobalRef->Object, nullptr));
+        env->SetObjectArrayElement(vararg, 0, fcitxTextToJObject(env, display));
         env->SetObjectArrayElement(vararg, 1, fcitxTextToJObject(env, auxUp));
         env->SetObjectArrayElement(vararg, 2, fcitxTextToJObject(env, auxDown));
         auto tabsArray = JRef<jobjectArray>(env, env->NewObjectArray(static_cast<int>(tabs.size()), GlobalRef->CandidateAction, nullptr));
@@ -630,6 +678,8 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_startupFcitx(
             env->SetObjectArrayElement(tabsArray, i++, fcitxCandidateActionToObject(env, tab));
         }
         env->SetObjectArrayElement(vararg, 3, *tabsArray);
+        auto editId = JRef(env, env->NewObject(GlobalRef->Integer, GlobalRef->IntegerInit, revision));
+        env->SetObjectArrayElement(vararg, 4, *editId);
         env->CallStaticVoidMethod(GlobalRef->Fcitx, GlobalRef->HandleFcitxEvent, 3, *vararg);
     };
     auto readyCallback = []() {
@@ -823,6 +873,11 @@ JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_core_Fcitx_repositionCursor(JNIEnv *env, jclass clazz, jint position) {
     FCITX_DEBUG() << "repositionCursor: to " << position;
     Fcitx::Instance().repositionCursor(position);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_repositionPanelCursor(JNIEnv *, jclass, jint revision, jint position) {
+    return Fcitx::Instance().movePanelCursor(revision, position);
 }
 
 extern "C"

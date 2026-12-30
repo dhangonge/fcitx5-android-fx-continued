@@ -56,5 +56,14 @@ option(ENABLE_CLOUDPINYIN "" OFF)
 # prefer OpenCC_DIR rather than fcitx5-chinese-addons/cmake/FindOpenCC.cmake
 set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
 add_subdirectory(fcitx5-chinese-addons)
+
+# Keep the pinned engine and its compile flags. Replace only the Android factory,
+# without modifying the upstream checkout or exposing the private PinyinState ABI.
+set(PINYIN_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/fcitx5-chinese-addons/im/pinyin")
+set_source_files_properties("${PINYIN_SOURCE_DIR}/pinyinenginefactory.cpp"
+        TARGET_DIRECTORY pinyin PROPERTIES HEADER_FILE_ONLY TRUE)
+target_include_directories(pinyin PRIVATE "${PINYIN_SOURCE_DIR}")
+target_sources(pinyin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/androidpinyinfactory.cpp")
+
 # rename to include executable in apk
 set_target_properties(scel2org5 PROPERTIES OUTPUT_NAME libscel2org5.so)

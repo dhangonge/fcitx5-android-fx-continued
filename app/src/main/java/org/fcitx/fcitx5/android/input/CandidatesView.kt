@@ -136,7 +136,7 @@ class CandidatesView(
         setPadding(h, v, h, v)
     }
 
-    private val preeditUi = PreeditUi(ctx, theme, setupTextView)
+    private val preeditUi = PreeditUi(ctx, theme, service, setupTextView)
 
     private val candidatesUi = PagedCandidatesUi(
         ctx, theme, setupTextView,

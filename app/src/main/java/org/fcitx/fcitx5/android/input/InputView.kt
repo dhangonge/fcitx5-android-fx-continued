@@ -2050,6 +2050,7 @@ class InputView(
         if (preedit.ui.root.visibility == View.VISIBLE) {
             val preeditRect = Rect()
             preedit.ui.root.getHitRect(preeditRect)
+            preeditRect.left += preedit.ui.root.paddingLeft
             val textWidth = preedit.ui.actualContentWidth
             if (textWidth > 0 && textWidth < preeditRect.width()) {
                 preeditRect.right = preeditRect.left + textWidth
@@ -2161,6 +2162,7 @@ class InputView(
         if (preedit.ui.root.visibility == View.VISIBLE) {
             val preeditLocation = IntArray(2)
             preedit.ui.root.getLocationInWindow(preeditLocation)
+            preeditLocation[0] += preedit.ui.root.paddingLeft
             val textWidth = preedit.ui.actualContentWidth
             if (textWidth > 0) {
                 preeditRectForRegion = Rect(

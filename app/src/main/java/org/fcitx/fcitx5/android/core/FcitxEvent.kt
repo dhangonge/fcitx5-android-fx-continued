@@ -63,7 +63,8 @@ sealed class FcitxEvent<T>(open val data: T) {
             val auxUp: FormattedText,
             val auxDown: FormattedText,
             val tabs: Array<CandidateAction>,
-            val auxBarActions: Array<AuxBarAction> = emptyArray()
+            val auxBarActions: Array<AuxBarAction> = emptyArray(),
+            val editRevision: Int = 0
         ) {
             constructor() : this(
                 FormattedText.Empty,
@@ -78,7 +79,7 @@ sealed class FcitxEvent<T>(open val data: T) {
 
                 other as Data
 
-                if (preedit != other.preedit) return false
+                if (editRevision != other.editRevision || preedit != other.preedit) return false
                 if (auxUp != other.auxUp) return false
                 if (auxDown != other.auxDown) return false
                 if (!tabs.contentEquals(other.tabs)) return false
@@ -88,7 +89,7 @@ sealed class FcitxEvent<T>(open val data: T) {
             }
 
             override fun hashCode(): Int {
-                var result = preedit.hashCode()
+                var result = 31 * preedit.hashCode() + editRevision
                 result = 31 * result + auxUp.hashCode()
                 result = 31 * result + auxDown.hashCode()
                 result = 31 * result + tabs.contentHashCode()
@@ -299,7 +300,8 @@ sealed class FcitxEvent<T>(open val data: T) {
                         params[0] as FormattedText,
                         params[1] as FormattedText,
                         params[2] as FormattedText,
-                        params[3] as Array<CandidateAction>
+                        params[3] as Array<CandidateAction>,
+                        editRevision = params[4] as Int
                     )
                 )
                 EventType.Ready -> ReadyEvent()

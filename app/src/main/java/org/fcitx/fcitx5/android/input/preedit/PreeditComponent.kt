@@ -10,6 +10,7 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.dependency.context
+import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.mechdancer.dependency.Dependent
 import org.mechdancer.dependency.UniqueComponent
@@ -24,6 +25,7 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
 
     private val context by manager.context()
     private val theme by manager.theme()
+    private val service by manager.inputMethodService()
 
     /**
      * Control whether this PreeditComponent should display preedit text.
@@ -35,7 +37,7 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
         val keyBorder = ThemeManager.prefs.keyBorder.getValue()
         val bkgColor =
             if (!keyBorder && theme is Theme.Builtin) theme.barColor else theme.backgroundColor
-        PreeditUi(context, theme, setupTextView = {
+        PreeditUi(context, theme, service, setupTextView = {
             backgroundColor = bkgColor
             horizontalPadding = dp(8)
         }).apply {

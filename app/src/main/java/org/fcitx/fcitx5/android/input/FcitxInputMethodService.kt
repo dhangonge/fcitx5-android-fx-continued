@@ -128,7 +128,21 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private var jobs = Channel<Job>(capacity = Channel.UNLIMITED)
     private var inputBindingGeneration = 0
-    private var inputSessionGeneration = 0
+    @Volatile private var inputSessionGeneration = 0
+    @Volatile internal var interactionSession = 0L
+        private set
+    @Volatile private var latestPanelMove = 0L
+
+    internal fun movePanelCursor(session: Long, revision: Int, position: Int) {
+        if (session != interactionSession || revision == 0) return
+        val request = ++latestPanelMove
+        postFcitxSessionJob(inputSessionGeneration) {
+            movePanelCursor(revision, position) {
+                session == interactionSession && request == latestPanelMove
+            }
+        }
+    }
+
     private val clipboardContent = ClipboardContentCommitter(this)
     private var pendingCandidatePagingMode: Int? = null
     private var appliedCandidatePagingMode: Int? = null
@@ -1610,6 +1624,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        interactionSession++
         val previous = lastStartedEditorInfo
         if (!restarting || previous?.packageName != attribute.packageName) clipboardContent.finishInput()
         val sameField = restarting && previous != null && !previous.packageName.isNullOrBlank() &&
@@ -2002,6 +2017,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        interactionSession++
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
         inputView?.closeClipboardSearch()
         MainService.stopSyncService(this)
@@ -2024,6 +2040,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
+        interactionSession++
         clipboardContent.finishInput()
         inputView?.closeClipboardSearch()
         lastStartedEditorInfo = null
@@ -2038,6 +2055,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onUnbindInput() {
+        interactionSession++
         clipboardContent.finishInput()
         cachedKeyEvents.evictAll()
         cachedKeyEventIndex = 0

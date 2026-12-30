@@ -106,6 +106,12 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override suspend fun isEmpty(): Boolean = withFcitxContext { isInputPanelEmpty() }
     override suspend fun reset() = withFcitxContext { resetInputContext() }
     override suspend fun moveCursor(position: Int) = withFcitxContext { repositionCursor(position) }
+    override suspend fun movePanelCursor(revision: Int, position: Int, isCurrent: () -> Boolean) =
+        withFcitxContext {
+            isCurrent() && inputPanelCached.editRevision == revision &&
+                repositionPanelCursor(revision, position)
+        }
+
     override suspend fun availableIme() =
         withFcitxContext { availableInputMethods() ?: emptyArray() }
 
@@ -283,6 +289,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun repositionCursor(position: Int)
+
+        @JvmStatic
+        external fun repositionPanelCursor(revision: Int, position: Int): Boolean
 
         @JvmStatic
         external fun toggleInputMethod()
