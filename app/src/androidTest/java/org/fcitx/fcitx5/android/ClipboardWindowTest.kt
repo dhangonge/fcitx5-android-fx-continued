@@ -57,17 +57,36 @@ class ClipboardWindowTest {
         val old = history.getValue()
         val group = ClipboardManager.saveGroup(null, "Fixture")
         val automation = instrumentation.uiAutomation
+        fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText() }
         try {
             ClipboardManager.setMembership(listOf(entry.id), setOf(group), emptySet())
+            val duplicate = ClipboardManager.importLocalEntry(
+                uri.toString(), attachment = true, type = "image/png", notifyListeners = false
+            )
+            assertEquals(entry.id, duplicate?.id)
+            assertEquals(listOf(group), ClipboardManager.groupsForEntry(entry.id))
             history.setValue(ClipboardCategory.Custom(group).name)
             // Force the actual grant to reference the protected file, not its cache copy.
             context.contentResolver.delete(uri, null, null)
+            val component = context.packageName + "/org.fcitx.fcitx5.android.input.FcitxInputMethodService"
+            if (shell("settings get secure default_input_method").trim() != component) {
+                shell("ime enable $component")
+                shell("ime set $component")
+            }
+            assertTrue("IME was not selected", shell("settings get secure default_input_method").trim() == component)
             for (fixture in 0..3) {
                 val command = "am start -W -f 0x10008000 -n " +
                     "$editor/org.fcitx.fcitx5.android.common.ImeTestActivity --ei fixture $fixture"
-                ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use {
-                    it.readBytes()
+                val start = shell(command)
+                assertTrue("Could not start test editor", "Status: ok" in start)
+                val active = withTimeoutOrNull(5000) {
+                    while (automation.rootInActiveWindow?.packageName != editor) delay(100)
+                    true
                 }
+                assertTrue("Recipient did not acquire focus", active == true)
+                Log.i("InputReplay", "Editor $fixture started and focused")
                 val input = await("editor $fixture keyboard") {
                     WindowInspector.getGlobalWindowViews().asSequence()
                         .flatMap { it.allViews }.filterIsInstance<InputView>().firstOrNull {

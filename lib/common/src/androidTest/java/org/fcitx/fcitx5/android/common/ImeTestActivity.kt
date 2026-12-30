@@ -28,6 +28,7 @@ class ImeTestActivity : Activity() {
     private var received = 0
     private var rejected = 0
     private var restarts = 0
+    private var replayEditor: EditText? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,11 +69,28 @@ class ImeTestActivity : Activity() {
             fixtures.getOrNull(intent.getIntExtra("fixture", -1))?.let { editor ->
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
                     WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                editor.requestFocus()
-                editor.post { getSystemService(InputMethodManager::class.java)?.showSoftInput(editor, 0) }
+                replayEditor = editor
             }
         }
         setContentView(ScrollView(this).apply { addView(fields) })
+        replayEditor?.requestFocus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        val editor = replayEditor ?: return
+        if (!hasFocus) return
+        replayEditor = null
+        editor.requestFocus()
+        val imm = getSystemService(InputMethodManager::class.java) ?: return
+        val show = object : Runnable {
+            var attempts = 0
+            override fun run() {
+                if (!editor.hasWindowFocus() || !editor.hasFocus()) return
+                if (!imm.showSoftInput(editor, 0) && ++attempts < 30) editor.postDelayed(this, 150L)
+            }
+        }
+        editor.post(show)
     }
 
     @android.annotation.TargetApi(Build.VERSION_CODES.N_MR1)
