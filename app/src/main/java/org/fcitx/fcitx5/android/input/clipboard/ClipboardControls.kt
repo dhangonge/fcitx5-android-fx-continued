@@ -10,6 +10,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -17,11 +18,11 @@ import androidx.annotation.StringRes
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardTabs
-import org.fcitx.fcitx5.android.ui.main.ClipboardCategoryActivity
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.inputMotionEnabled
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
+import org.fcitx.fcitx5.android.ui.main.ClipboardCategoryActivity
 import org.fcitx.fcitx5.android.utils.rippleDrawable
 import splitties.dimensions.dp
 import splitties.views.dsl.core.add
@@ -38,11 +39,9 @@ internal fun clipboardSurface(color: Int, radius: Float) = GradientDrawable().ap
     setColor(color)
 }
 
-internal fun clipboardPressEffect(theme: Theme, radius: Float): Drawable {
+internal fun View.clipboardPressEffect(theme: Theme, radius: Float): Drawable {
     val highlight = theme.keyPressHighlightColor
-    return if (ThemeManager.prefs.keyRippleEffect.getValue() &&
-        !AppPrefs.getInstance().advanced.disableAnimation.getValue()
-    ) {
+    return if (ThemeManager.prefs.keyRippleEffect.getValue() && context.inputMotionEnabled()) {
         rippleDrawable(highlight, clipboardSurface(Color.WHITE, radius))
     } else {
         StateListDrawable().apply {
@@ -96,8 +95,8 @@ internal class ClipboardButton(
 internal fun clipboardButtonRow(ctx: Context, buttons: Collection<ClipboardButton>) =
     HorizontalScrollView(ctx).apply {
         isHorizontalScrollBarEnabled = false
-        if (AppPrefs.getInstance().advanced.disableAnimation.getValue()) {
-            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        if (!ctx.inputMotionEnabled()) {
+            overScrollMode = View.OVER_SCROLL_NEVER
         }
         isFillViewport = true
         val row = LinearLayout(ctx).apply {

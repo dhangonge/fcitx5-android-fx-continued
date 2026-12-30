@@ -11,8 +11,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.Build
-import android.provider.Settings
 import android.view.MotionEvent
 import android.view.animation.DecelerateInterpolator
 import androidx.core.animation.doOnEnd
@@ -20,10 +18,10 @@ import androidx.core.graphics.withSave
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import org.fcitx.fcitx5.android.core.CandidateWord
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.font.FontProviders
+import org.fcitx.fcitx5.android.input.inputMotionEnabled
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
@@ -46,7 +44,6 @@ class CandidateItemUi(
         setTextColor(theme.candidateTextColor)
     }
 
-    private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
     private var fontGeneration = Long.MIN_VALUE
     private var active = false
     private var candidate = CandidateWord.Empty
@@ -107,14 +104,8 @@ class CandidateItemUi(
             add(text, lParams(wrapContent, matchParent) { gravity = gravityCenter })
         }
 
-        private fun motionEnabled(): Boolean = isAttachedToWindow && isShown && isLaidOut &&
-            !disableAnimation && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ValueAnimator.areAnimatorsEnabled()
-            } else {
-                Settings.Global.getFloat(
-                    ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-                ) > 0f
-            }
+        private fun motionEnabled(): Boolean =
+            isAttachedToWindow && isShown && isLaidOut && ctx.inputMotionEnabled()
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val handled = super.onTouchEvent(event)

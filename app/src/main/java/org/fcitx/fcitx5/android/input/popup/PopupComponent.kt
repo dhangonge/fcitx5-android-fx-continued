@@ -4,19 +4,16 @@
  */
 package org.fcitx.fcitx5.android.input.popup
 
-import android.animation.ValueAnimator
 import android.graphics.Rect
-import android.os.Build
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.broadcast.PunctuationComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.theme
+import org.fcitx.fcitx5.android.input.inputMotionEnabled
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import org.mechdancer.dependency.Dependent
@@ -45,13 +42,6 @@ class PopupComponent :
 
     private val showingEntryUi = HashMap<Int, PopupEntryUi>()
     private var owner = View.NO_ID
-    private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
-
-    private fun animatePreviews() = !disableAnimation && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        ValueAnimator.areAnimatorsEnabled()
-    } else {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    }
     private val freeEntryUi = LinkedList<PopupEntryUi>()
 
     private val showingContainerUi = HashMap<Int, PopupContainerUi>()
@@ -144,7 +134,7 @@ class PopupComponent :
             root.addView(popup.root)
         }
         showingEntryUi[viewId] = popup
-        if (content.isNotEmpty() && animatePreviews()) {
+        if (content.isNotEmpty() && context.inputMotionEnabled()) {
             popup.root.apply {
                 pivotX = popupWidth * 0.5f
                 pivotY = popupHeight.toFloat()
@@ -301,7 +291,7 @@ class PopupComponent :
         val hadContainer = showingContainerUi.containsKey(viewId)
         dismissPopupContainer(viewId)
         val popup = showingEntryUi[viewId] ?: return
-        if (immediate || hadContainer || !animatePreviews()) {
+        if (immediate || hadContainer || !context.inputMotionEnabled()) {
             dismissPopupEntry(viewId, popup)
             return
         }
