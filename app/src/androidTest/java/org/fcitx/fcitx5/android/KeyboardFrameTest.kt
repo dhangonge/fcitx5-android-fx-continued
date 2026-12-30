@@ -31,12 +31,17 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.data.phrases.PhraseBook
+import org.fcitx.fcitx5.android.data.phrases.PhraseStore
+import org.fcitx.fcitx5.android.data.phrases.SavedPhrase
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
+import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
+import org.fcitx.fcitx5.android.input.phrases.PhraseAdapter
 import org.fcitx.fcitx5.android.input.preedit.PreeditLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,7 +65,7 @@ class KeyboardFrameTest {
         try {
             val input = withContext(Dispatchers.Main) {
                 editor = EditText(activity).apply {
-                    inputType = InputType.TYPE_CLASS_TEXT
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     isSaveEnabled = false
                 }
                 activity.setContentView(editor)
@@ -105,20 +110,7 @@ class KeyboardFrameTest {
                     val hardware = withContext(Dispatchers.Main) { input.isHardwareAccelerated }
                     val end = if (hardware) "commit" else "after_draw"
                     Log.i("InputReplay", "frame api=${Build.VERSION.SDK_INT} abi=${Build.SUPPORTED_ABIS.first()} end=$end")
-                    val time = ArrayList<Long>()
-                    repeat(7) { pass ->
-                        for (keys in listOf("nihaozhongguo", "mingtianqubeijing")) {
-                            reset()
-                            withTimeout(3000) {
-                                while (withContext(Dispatchers.Main) { line.isShown && line.text.isNotEmpty() }) delay(5)
-                            }
-                            keys.indices.forEach { i ->
-                                val micros = tap(input, line, keys.substring(0, i + 1), hardware)
-                                if (pass != 0) time.add(micros)
-                            }
-                        }
-                    }
-                    logTiming("key_to_preedit_${end}_us", time)
+                    measurePairedTaps(input, line, hardware, end)
                     // Hit the real line in InputView, including its padding and any horizontal scroll.
                     reset()
                     "wojintainqubeijing".forEach { sendKey(it) }
@@ -154,6 +146,7 @@ class KeyboardFrameTest {
                     rejectReboundCandidate(input, editor)
                     selectEdgeSuggestion(input, line, hardware, editor)
                     dragAcrossLongInput(input, line)
+                    pasteSavedPhrase(input, line, editor)
                 } finally {
                     reset()
                     setAddonConfig("pinyin", saved)
@@ -163,6 +156,76 @@ class KeyboardFrameTest {
             }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    private suspend fun FcitxAPI.measurePairedTaps(
+        input: InputView, line: PreeditLine, hardware: Boolean, end: String
+    ) {
+        val pref = AppPrefs.getInstance().keyboard.pinyinTouchCorrection
+        val saved = pref.getValue()
+        val baseline = ArrayList<Long>()
+        val experiment = ArrayList<Long>()
+        try {
+            // Warm up each path, then counterbalance the order of two identical touch sequences.
+            repeat(7) { pass ->
+                for (turn in 0..1) {
+                    val enabled = (turn + pass) % 2 == 1
+                    withContext(Dispatchers.Main) { pref.setValue(enabled) }
+                    for (keys in listOf("nihaozhongguo", "mingtianqubeijing")) {
+                        reset()
+                        awaitUi("empty frame between samples") { !line.isShown || line.text.isEmpty() }
+                        keys.indices.forEach { i ->
+                            val x = if (i == 1) 0.09f else 0.5f
+                            val micros = tap(input, line, keys.substring(0, i + 1), hardware, x)
+                            if (pass != 0) (if (enabled) experiment else baseline).add(micros)
+                        }
+                    }
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) { pref.setValue(saved) }
+        }
+        logTiming("key_to_preedit_${end}_us", baseline)
+        logTiming("touch_key_to_preedit_${end}_us", experiment)
+    }
+
+    private suspend fun FcitxAPI.pasteSavedPhrase(input: InputView, line: PreeditLine, editor: EditText) {
+        reset()
+        awaitUi("empty panel before phrases") { !line.isShown || line.text.isEmpty() }
+        val before = withContext(Dispatchers.Main) { editor.text.toString() }
+        val store = PhraseStore.local
+        val phrase = SavedPhrase(PhraseBook.newId(), "Replay label", "  A\nB\n", null, true)
+        val other = SavedPhrase(PhraseBook.newId(), "Other", "Second", null, false)
+        fun results() = input.allViews.filterIsInstance<RecyclerView>()
+            .firstOrNull { it.isShown && it.adapter is PhraseAdapter }
+        store.update { it.save(phrase, null).save(other, null) }
+        try {
+            withContext(Dispatchers.Main) { input.executeButtonAction("saved_phrases") }
+            awaitUi("saved phrase panel") { results()?.adapter?.itemCount == 2 }
+            withContext(Dispatchers.Main) {
+                val search = input.allViews.first {
+                    it.isShown && it.contentDescription == context.getString(R.string.phrase_search)
+                }
+                assertTrue(search.performClick())
+                assertTrue(input.clipboardSearchActive)
+                assertTrue(input.handleClipboardSearchKeyAction(KeyAction.CommitAction("replay")))
+            }
+            awaitUi("filtered phrase") {
+                val list = results()
+                list?.adapter?.itemCount == 1 && list.findViewHolderForAdapterPosition(0) != null
+            }
+            withContext(Dispatchers.Main) {
+                assertEquals(before, editor.text.toString())
+                val holder = requireNotNull(results()?.findViewHolderForAdapterPosition(0))
+                assertTrue(holder.itemView.performClick())
+            }
+            awaitUi("multiline phrase committed") {
+                !input.clipboardSearchActive && editor.text.toString() == before + phrase.body
+            }
+            Log.i("InputReplay", "Saved phrase search stayed in the IME and pasted only the exact body")
+        } finally {
+            store.update { it.delete(phrase).delete(other) }
         }
     }
 
