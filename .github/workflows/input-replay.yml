@@ -30,6 +30,7 @@ jobs:
           sudo apt-get install -y extra-cmake-modules gettext
           ./prepare_personal_build.sh
           git submodule status | grep -E 'cpp/(prebuilt|libime|fcitx5|fcitx5-chinese-addons) '
+          sha256sum lib/fcitx5/src/main/cpp/prebuilt/libime/data/{sc.dict,zh_CN.lm,zh_CN.lm.predict}
       - uses: gradle/actions/setup-gradle@v6
       - name: Build debug keyboard, model plugin and instrumentation
         run: |

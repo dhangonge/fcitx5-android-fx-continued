@@ -8,9 +8,14 @@ adb install -t app/build/outputs/apk/androidTest/fx/debug/*.apk
 
 # Exercise preview interruption with Android property animations enabled.
 adb shell settings put global animator_duration_scale 1
-# Keep only aggregate counters emitted by the synthetic fixture.
 output=$(mktemp)
-adb shell am instrument -w -r -e class org.fcitx.fcitx5.android.InputReplayTest \
-    org.fcitx.fcitx5.android.fx.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
-adb logcat -d -s InputReplay:I '*:S'
-grep -Eq '^OK \([1-9][0-9]* tests?\)' "$output"
+run_replay() {
+    adb logcat -c
+    adb shell am instrument -w -r -e class "org.fcitx.fcitx5.android.$1" \
+        org.fcitx.fcitx5.android.fx.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
+    adb logcat -d -s InputReplay:I '*:S'
+    grep -Eq '^OK \([1-9][0-9]* tests?\)' "$output"
+}
+# No text selection or learned history before the quality measurement.
+run_replay PinyinQualityTest
+run_replay InputReplayTest

@@ -8,7 +8,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Bundle
-import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.ContextThemeWrapper
@@ -28,10 +27,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
-import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardMembership
@@ -250,37 +247,6 @@ class InputReplayTest {
                 if (text.cursor >= 0 && text.toString().take(text.cursor).count { it != ' ' } == count) break
                 delay(5)
             }
-        }
-    }
-
-    private fun withEngine(block: suspend FcitxAPI.() -> Unit) = runBlocking {
-        val client = "input-replay"
-        try {
-            withTimeout(90000) {
-                FcitxDaemon.connect(client).runOnReady {
-                    val enabled = enabledIme().map { it.uniqueName }
-                    val uid = Process.myUid()
-                    setEnabledIme(arrayOf("pinyin", "shuangpin"))
-                    activate(uid, context.packageName)
-                    setCapFlags(CapabilityFlags.DefaultFlags)
-                    focus(true)
-                    activateIme("pinyin")
-                    assertEquals("pinyin", currentIme().uniqueName)
-                    setCandidatePagingMode(1)
-                    val saved = getAddonConfig("pinyin")["cfg"]
-                    try {
-                        block()
-                    } finally {
-                        reset()
-                        setAddonConfig("pinyin", saved)
-                        focus(false)
-                        deactivate(uid)
-                        setEnabledIme(enabled.toTypedArray())
-                    }
-                }
-            }
-        } finally {
-            FcitxDaemon.disconnect(client)
         }
     }
 
