@@ -9,7 +9,8 @@ data class CandidateWord @JvmOverloads constructor(
     val label: String,
     val text: String,
     val comment: String,
-    val spaceBetweenComment: Boolean = true
+    val spaceBetweenComment: Boolean = true,
+    val token: Long = 0
 ) {
     fun textWithComment(): String {
         return buildString {

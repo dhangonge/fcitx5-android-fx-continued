@@ -12,7 +12,7 @@ class CandidateViewHolder(val ui: CandidateItemUi) : RecyclerView.ViewHolder(ui.
     var idx = -1
         private set
 
-    var listenersAttached = false
+    internal val clicks = CandidateClicks(this)
     var lastMinWidth = Int.MIN_VALUE
     var lastFlexGrow = Float.NaN
 
@@ -28,6 +28,7 @@ class CandidateViewHolder(val ui: CandidateItemUi) : RecyclerView.ViewHolder(ui.
     }
 
     fun clear() {
+        clicks.clear()
         update(-1, CandidateWord.Empty)
     }
 }

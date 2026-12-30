@@ -53,6 +53,7 @@ interface FcitxAPI {
     suspend fun sendKey(sym: KeySym, states: KeyStates, code: Int = 0, up: Boolean = false, timestamp: Int = -1)
 
     suspend fun select(idx: Int): Boolean
+    suspend fun selectVisible(idx: Int, token: Long, session: Long, isCurrent: () -> Boolean): Boolean
     suspend fun isEmpty(): Boolean
     suspend fun reset()
     suspend fun moveCursor(position: Int)
@@ -103,8 +104,8 @@ interface FcitxAPI {
 
     suspend fun getCandidates(offset: Int, limit: Int): Array<CandidateWord>
 
-    suspend fun getCandidateActions(idx: Int): Array<CandidateAction>
-    suspend fun triggerCandidateAction(idx: Int, actionIdx: Int)
+    suspend fun getCandidateActions(idx: Int, token: Long): Array<CandidateAction>
+    suspend fun triggerCandidateAction(idx: Int, token: Long, actionIdx: Int, isCurrent: () -> Boolean)
 
     suspend fun setCandidatePagingMode(mode: Int)
     suspend fun offsetCandidatePage(delta: Int, swipeRequestId: Int = 0)

@@ -84,6 +84,8 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     private var lastClickTime = 0L
     private var maybeDoubleTap = false
 
+    internal var onTouchFinished: (() -> Unit)? = null
+
     var onDoubleTapListener: ((View) -> Unit)? = null
     var onRepeatListener: ((View) -> Unit)? = null
     var onGestureListener: OnGestureListener? = null
@@ -151,6 +153,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     }
 
     fun cancelGestures() {
+        onTouchFinished?.invoke()
         isPressed = false
         resetState()
         // reset double tap state on cancel
@@ -226,6 +229,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                         performClick()
                     }
                 }
+                onTouchFinished?.invoke()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {

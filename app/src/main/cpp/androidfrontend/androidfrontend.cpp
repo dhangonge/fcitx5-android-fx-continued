@@ -14,6 +14,7 @@
 #include <fcitx-utils/event.h>
 
 #include "androidfrontend.h"
+#include "candidatebindings.h"
 
 namespace fcitx {
 
@@ -95,6 +96,7 @@ public:
         std::vector<CandidateEntity> candidates;
         int total = 0;
         const auto &list = inputPanel().candidateList();
+        bindings_.begin(list);
         if (list) {
             const auto &bulk = list->toBulk();
             if (bulk) {
@@ -105,7 +107,7 @@ public:
                     try {
                         // maybe unnecessary; I don't see anywhere using `CandidateWord::setPlaceHolder`
                         // if (candidate.isPlaceHolder()) continue;
-                        candidates.emplace_back(candidateEntity(bulk->candidateFromAll(i)));
+                        candidates.emplace_back(candidateEntity(i, true, bulk->candidateFromAll(i)));
                     } catch (const std::invalid_argument &e) {
                         FCITX_WARN() << "updateCandidatesBulk(): " << e.what();
                         total = static_cast<int>(candidates.size());
@@ -115,7 +117,7 @@ public:
             } else {
                 total = list->size();
                 for (int i = 0; i < total; i++) {
-                    candidates.emplace_back(candidateEntity(list->candidate(i)));
+                    candidates.emplace_back(candidateEntity(i, false, list->candidate(i)));
                 }
             }
         }
@@ -124,6 +126,7 @@ public:
 
     void updateCandidatesPaged() {
         const auto &list = inputPanel().candidateList();
+        bindings_.begin(list);
         if (!list) {
             frontend_->updatePagedCandidate(PagedCandidateEntity::Empty);
             return;
@@ -141,7 +144,7 @@ public:
         std::vector<CandidateEntity> candidates;
         candidates.reserve(size);
         for (int i = 0; i < size; i++) {
-            candidates.emplace_back(candidateEntityWithLabel(list->label(i), list->candidate(i)));
+            candidates.emplace_back(candidateEntity(i, false, list->candidate(i), filterString(list->label(i))));
         }
         PagedCandidateEntity paged(candidates, cursorIndex, layoutHint, hasPrev, hasNext);
         paged.swipeRequestId = candidateSwipeRequestId_;
@@ -191,9 +194,10 @@ public:
         return true;
     }
 
-    std::vector<CandidateEntity> getCandidates(const int offset, const int limit, bool paged) {
+    std::vector<CandidateEntity> getCandidates(const int offset, const int limit) {
         std::vector<CandidateEntity> candidates;
         const auto &list = inputPanel().candidateList();
+        bindings_.begin(list);
         if (list) {
             const int last = offset + limit;
             const auto &bulk = list->toBulk();
@@ -202,13 +206,8 @@ public:
                 const int end = totalSize < 0 ? last : std::min(totalSize, last);
                 for (int i = offset; i < end; i++) {
                     try {
-                        // Match selectCandidatePaged and candidate actions even when a
-                        // keyboard-driven page change has no known global offset.
-                        if (paged && i < list->size()) {
-                            candidates.emplace_back(candidateEntity(list->candidate(i)));
-                        } else {
-                            candidates.emplace_back(candidateEntity(bulk->candidateFromAll(i)));
-                        }
+                        // Expanded candidates always use the global bulk index.
+                        candidates.emplace_back(candidateEntity(i, true, bulk->candidateFromAll(i)));
                     } catch (const std::invalid_argument &e) {
                         break;
                     }
@@ -216,60 +215,44 @@ public:
             } else {
                 const int end = std::min(list->size(), last);
                 for (int i = offset; i < end; i++) {
-                    candidates.emplace_back(candidateEntityWithLabel(list->label(i), list->candidate(i)));
+                    candidates.emplace_back(candidateEntity(i, false, list->candidate(i), filterString(list->label(i))));
                 }
             }
         }
         return candidates;
     }
 
-    std::vector<CandidateActionEntity> getCandidateAction(const int idx) {
+    void clearBindings() { bindings_.clear(); }
+
+    bool selectVisibleCandidate(int index, int64_t token) {
+        auto list = inputPanel().candidateList();
+        if (!hasFocus()) return false;
+        auto *word = bindings_.resolve(list, index, token);
+        if (!word) return false;
+        bindings_.clear();
+        word->select(this);
+        return true;
+    }
+
+    std::vector<CandidateActionEntity> getCandidateAction(int idx, int64_t token) {
         std::vector<CandidateActionEntity> actions;
-        const auto &list = inputPanel().candidateList();
-        if (list) {
-            const auto &actionable = list->toActionable();
-            if (actionable) {
-                if (idx >= list->size()) {
-                    const auto &bulk = list->toBulk();
-                    if (bulk) {
-                        try {
-                            const auto &c = bulk->candidateFromAll(idx);
-                            for (const auto &a: actionable->candidateActions(c)) {
-                                actions.emplace_back(a);
-                            }
-                        } catch (const std::exception &e) {
-                            FCITX_WARN() << "getCandidateAction(" << idx << ") failed:" << e.what();
-                        }
-                    }
-                } else {
-                    const auto &c = list->candidate(idx);
-                    for (const auto &a: actionable->candidateActions(c)) {
-                        actions.emplace_back(a);
-                    }
+        auto list = inputPanel().candidateList();
+        if (list && list->toActionable() && hasFocus()) {
+            if (auto *word = bindings_.resolve(list, idx, token)) {
+                for (const auto &a : list->toActionable()->candidateActions(*word)) {
+                    actions.emplace_back(a);
                 }
             }
         }
         return actions;
     }
 
-    void triggerCandidateAction(const int idx, const int actionIdx) {
-        const auto &list = inputPanel().candidateList();
-        if (!list) return;
-        const auto &actionable = list->toActionable();
-        if (!actionable) return;
-        if (idx >= list->size()) {
-            const auto &bulk = list->toBulk();
-            if (bulk) {
-                try {
-                    const auto &c = bulk->candidateFromAll(idx);
-                    actionable->triggerAction(c, actionIdx);
-                } catch (const std::exception &e) {
-                    FCITX_WARN() << "triggerCandidateAction(" << idx << ") failed:" << e.what();
-                }
+    void triggerCandidateAction(int idx, int64_t token, int actionIdx) {
+        auto list = inputPanel().candidateList();
+        if (list && list->toActionable() && hasFocus()) {
+            if (auto *word = bindings_.resolve(list, idx, token)) {
+                list->toActionable()->triggerAction(*word, actionIdx);
             }
-        } else {
-            const auto &c = list->candidate(idx);
-            actionable->triggerAction(c, actionIdx);
         }
     }
 
@@ -323,14 +306,13 @@ private:
         return filterText(orig).toString();
     }
 
-    CandidateEntity candidateEntity(const CandidateWord &candidate) {
-        return CandidateEntity("", filterString(candidate.text()),
-                               filterString(candidate.comment()), candidate.spaceBetweenComment());
-    }
+    CandidateBindings bindings_;
 
-    CandidateEntity candidateEntityWithLabel(const Text &label, const CandidateWord &candidate) {
-        return CandidateEntity(filterString(label), filterString(candidate.text()),
-                               filterString(candidate.comment()), candidate.spaceBetweenComment());
+    CandidateEntity candidateEntity(int index, bool bulk, const CandidateWord &word, std::string label = {}) {
+        CandidateEntity result(std::move(label), filterString(word.text()), filterString(word.comment()),
+                               word.spaceBetweenComment());
+        result.token = bindings_.bind(index, bulk, word, result);
+        return result;
     }
 };
 
@@ -357,6 +339,7 @@ AndroidFrontend::AndroidFrontend(Instance *instance)
                 auto &e = static_cast<InputContextSwitchInputMethodEvent &>(event);
                 if (e.inputContext() != activeIC_) return;
                 const auto &reason = static_cast<std::underlying_type<InputMethodSwitchedReason>::type>(e.reason());
+                activeIC_->clearBindings();
                 const std::string &oldIM = e.oldInputMethod();
                 switchInputMethodCallback(reason, oldIM);
             }
@@ -430,14 +413,26 @@ bool AndroidFrontend::selectCandidate(int idx) {
     }
 }
 
-std::vector<CandidateActionEntity> AndroidFrontend::getCandidateActions(const int idx) {
-    if (!activeIC_) return {};
-    return activeIC_->getCandidateAction(idx);
+bool AndroidFrontend::selectVisibleCandidate(int idx, int64_t token) {
+    return activeIC_ && activeIC_->selectVisibleCandidate(idx, token);
 }
 
-void AndroidFrontend::triggerCandidateAction(const int idx, const int actionIdx) {
+std::vector<CandidateActionEntity> AndroidFrontend::getCandidateActions(int idx, int64_t token) {
+    if (!activeIC_) return {};
+    try {
+        return activeIC_->getCandidateAction(idx, token);
+    } catch (const std::exception &) {
+        return {};
+    }
+}
+
+void AndroidFrontend::triggerCandidateAction(int idx, int64_t token, int actionIdx) {
     if (!activeIC_) return;
-    activeIC_->triggerCandidateAction(idx, actionIdx);
+    try {
+        activeIC_->triggerCandidateAction(idx, token, actionIdx);
+    } catch (const std::exception &) {
+        FCITX_WARN() << "Candidate action no longer available";
+    }
 }
 
 void AndroidFrontend::triggerTabAction(const int idx) {
@@ -452,6 +447,7 @@ bool AndroidFrontend::isInputPanelEmpty() {
 
 void AndroidFrontend::resetInputContext() {
     if (!activeIC_) return;
+    activeIC_->clearBindings();
     activeIC_->reset();
 }
 
@@ -466,6 +462,7 @@ void AndroidFrontend::focusInputContext(bool focus) {
     if (focus) {
         activeIC_->focusIn();
     } else {
+        activeIC_->clearBindings();
         activeIC_->focusOut();
     }
 }
@@ -489,6 +486,7 @@ InputContext *AndroidFrontend::activeInputContext() const {
 void AndroidFrontend::deactivateInputContext(const int uid) {
     auto *ptr = icCache_.find(uid);
     if (!ptr) return;
+    if (activeIC_) activeIC_->clearBindings();
     focusGroup_.setFocusedInputContext(nullptr);
     activeIC_ = nullptr;
 }
@@ -504,7 +502,7 @@ void AndroidFrontend::setCandidateListCallback(const CandidateListCallback &call
 
 std::vector<CandidateEntity> AndroidFrontend::getCandidates(const int offset, const int limit) {
     if (!activeIC_) return {};
-    return activeIC_->getCandidates(offset, limit, pagingMode_ != 0);
+    return activeIC_->getCandidates(offset, limit);
 }
 
 void AndroidFrontend::deleteSurrounding(const int before, const int after) {

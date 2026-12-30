@@ -598,6 +598,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun handleFcitxEvent(event: FcitxEvent<*>) {
+        if (event.selectionSession != null && event.selectionSession != interactionSession) return
         if ((pendingSearchReset != null && ClipboardSearchInputRouter.isEditorEvent(event)) ||
             inputView?.handleClipboardSearchEvent(event) == true
         ) {

@@ -21,6 +21,8 @@ import com.google.android.flexbox.FlexboxLayoutManager
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.FcitxEvent.PagedCandidateEvent.LayoutHint
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.input.BaseInputView
+import org.fcitx.fcitx5.android.input.candidates.CandidateClicks
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.recyclerview.recyclerView
 
@@ -28,8 +30,7 @@ class PagedCandidatesUi(
     override val ctx: Context,
     val theme: Theme,
     private val setupTextView: TextView.() -> Unit,
-    private val onCandidateClick: (Int) -> Unit,
-    private val onCandidateAction: (Int, String, View) -> Unit,
+    private val owner: BaseInputView,
     private val onPrevPage: () -> Unit,
     private val onNextPage: () -> Unit,
     private val highlightRadius: Float
@@ -42,7 +43,9 @@ class PagedCandidatesUi(
     private var isReversed = false
 
     sealed class UiHolder(open val ui: Ui) : RecyclerView.ViewHolder(ui.root) {
-        class Candidate(override val ui: LabeledCandidateItemUi) : UiHolder(ui)
+        class Candidate(override val ui: LabeledCandidateItemUi) : UiHolder(ui) {
+            internal val clicks = CandidateClicks(this)
+        }
         class Pagination(override val ui: PaginationUi) : UiHolder(ui)
     }
 
@@ -52,7 +55,7 @@ class PagedCandidatesUi(
         }
 
         override fun getItemId(position: Int): Long =
-            data.candidates.getOrNull(position).hashCode().toLong()
+            data.candidates.getOrNull(position)?.token ?: Long.MIN_VALUE
 
         override fun getItemCount() =
             data.candidates.size + (if (data.hasPrev || data.hasNext) 1 else 0)
@@ -81,13 +84,7 @@ class PagedCandidatesUi(
                 is UiHolder.Candidate -> {
                     val candidate = data.candidates[position]
                     holder.ui.update(candidate, active = position == data.cursorIndex)
-                    holder.ui.root.setOnClickListener {
-                        onCandidateClick.invoke(position)
-                    }
-                    holder.ui.root.setOnLongClickListener { v ->
-                        onCandidateAction.invoke(position, candidate.text, v)
-                        true
-                    }
+                    holder.clicks.bind(owner, position, candidate)
                     holder.ui.root.updateLayoutParams<FlexboxLayoutManager.LayoutParams> {
                         width = if (isVertical) MATCH_PARENT else WRAP_CONTENT
                     }
@@ -105,7 +102,7 @@ class PagedCandidatesUi(
 
         override fun onViewRecycled(holder: UiHolder) {
             if (holder is UiHolder.Candidate) {
-                holder.ui.root.setOnClickListener(null)
+                holder.clicks.clear()
             }
             super.onViewRecycled(holder)
         }

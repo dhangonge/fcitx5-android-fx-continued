@@ -1,0 +1,44 @@
+--- a/src/lib/fcitx/candidatelist.cpp
++++ b/src/lib/fcitx/candidatelist.cpp
+@@ -8,4 +8,6 @@
+ #include "candidatelist.h"
+ #include <algorithm>
++#include <atomic>
++#include <cstdint>
+ #include <cstddef>
+ #include <functional>
+@@ -194,6 +196,10 @@
+ }
+
++static std::atomic<uint64_t> nextCandidateIdentity{1};
++
+ class CandidateWordPrivate {
+ public:
++    const uint64_t androidIdentity_ =
++        nextCandidateIdentity.fetch_add(1, std::memory_order_relaxed);
+     CandidateWordPrivate(Text &&text) : text_(std::move(text)) {}
+     Text text_;
+@@ -209,4 +215,9 @@
+
+ CandidateWord::~CandidateWord() {}
++
++uint64_t CandidateWord::androidIdentity() const {
++    FCITX_D();
++    return d->androidIdentity_;
++}
+
+ const Text &CandidateWord::text() const {
+--- a/src/lib/fcitx/candidatelist.h
++++ b/src/lib/fcitx/candidatelist.h
+@@ -9,4 +9,5 @@
+
+ #include <cstddef>
++#include <cstdint>
+ #include <functional>
+ #include <memory>
+@@ -44,4 +45,5 @@
+     CandidateWord(Text text = {});
+     virtual ~CandidateWord();
++    uint64_t androidIdentity() const;
+     /**
+      * Called when candidate is selected by user.

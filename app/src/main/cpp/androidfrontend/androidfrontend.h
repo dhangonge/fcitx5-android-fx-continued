@@ -33,6 +33,7 @@ public:
     void keyEvent(const Key &key, bool isRelease, int timestamp);
     void forwardKey(const Key &key, bool isRelease);
     bool selectCandidate(int idx);
+    bool selectVisibleCandidate(int idx, int64_t token);
     bool isInputPanelEmpty();
     void resetInputContext();
     void repositionCursor(int idx);
@@ -42,8 +43,8 @@ public:
     [[nodiscard]] InputContext *activeInputContext() const;
     void setCapabilityFlags(uint64_t flag);
     std::vector<CandidateEntity> getCandidates(int offset, int limit);
-    std::vector<CandidateActionEntity> getCandidateActions(int idx);
-    void triggerCandidateAction(int idx, int actionIdx);
+    std::vector<CandidateActionEntity> getCandidateActions(int idx, int64_t token);
+    void triggerCandidateAction(int idx, int64_t token, int actionIdx);
     void triggerTabAction(int idx);
     void deleteSurrounding(int before, int after);
     void showToast(const std::string &s);
@@ -65,6 +66,7 @@ public:
 private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, keyEvent);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, selectCandidate);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, selectVisibleCandidate);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, isInputPanelEmpty);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, resetInputContext);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, repositionCursor);

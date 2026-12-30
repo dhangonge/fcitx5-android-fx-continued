@@ -6,6 +6,8 @@ package org.fcitx.fcitx5.android.core
 
 sealed class FcitxEvent<T>(open val data: T) {
 
+    internal var selectionSession: Long? = null
+
     abstract val eventType: EventType
 
     data class CandidateListEvent(override val data: Data) :

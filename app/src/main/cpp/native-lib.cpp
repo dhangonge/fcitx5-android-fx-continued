@@ -122,6 +122,10 @@ public:
         return p_frontend->call<fcitx::IAndroidFrontend::selectCandidate>(idx);
     }
 
+    bool selectVisible(int idx, int64_t token) {
+        return p_frontend->call<fcitx::IAndroidFrontend::selectVisibleCandidate>(idx, token);
+    }
+
     bool isInputPanelEmpty() {
         return p_frontend->call<fcitx::IAndroidFrontend::isInputPanelEmpty>();
     }
@@ -449,16 +453,16 @@ public:
         return p_frontend->call<fcitx::IAndroidFrontend::getCandidates>(offset, limit);
     }
 
-    std::vector<CandidateActionEntity> getCandidateActions(int idx) {
+    std::vector<CandidateActionEntity> getCandidateActions(int idx, int64_t token) {
         auto actions = std::vector<CandidateActionEntity>();
-        for (const auto &a: p_frontend->call<fcitx::IAndroidFrontend::getCandidateActions>(idx)) {
+        for (const auto &a: p_frontend->call<fcitx::IAndroidFrontend::getCandidateActions>(idx, token)) {
             actions.emplace_back(a);
         }
         return actions;
     }
 
-    void triggerCandidateAction(int idx, int actionIdx) {
-        return p_frontend->call<fcitx::IAndroidFrontend::triggerCandidateAction>(idx, actionIdx);
+    void triggerCandidateAction(int idx, int64_t token, int actionIdx) {
+        return p_frontend->call<fcitx::IAndroidFrontend::triggerCandidateAction>(idx, token, actionIdx);
     }
 
     void setCandidatePagingMode(int mode) {
@@ -854,6 +858,12 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_selectCandidate(JNIEnv *env, jclass cla
     return Fcitx::Instance().select(idx);
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_selectVisibleCandidate(JNIEnv *, jclass, jint idx, jlong token) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
+    return Fcitx::Instance().selectVisible(idx, token);
+}
+
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_org_fcitx_fcitx5_android_core_Fcitx_isInputPanelEmpty(JNIEnv *env, jclass clazz) {
@@ -877,6 +887,7 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_repositionCursor(JNIEnv *env, jclass cl
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_fcitx_fcitx5_android_core_Fcitx_repositionPanelCursor(JNIEnv *, jclass, jint revision, jint position) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
     return Fcitx::Instance().movePanelCursor(revision, position);
 }
 
@@ -1132,9 +1143,9 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_getFcitxCandidates(JNIEnv *env, jclass 
 
 extern "C"
 JNIEXPORT jobjectArray JNICALL
-Java_org_fcitx_fcitx5_android_core_Fcitx_getFcitxCandidateActions(JNIEnv *env, jclass clazz, jint idx) {
+Java_org_fcitx_fcitx5_android_core_Fcitx_getFcitxCandidateActions(JNIEnv *env, jclass clazz, jint idx, jlong token) {
     RETURN_VALUE_IF_NOT_RUNNING(nullptr)
-    auto actions = Fcitx::Instance().getCandidateActions(idx);
+    auto actions = Fcitx::Instance().getCandidateActions(idx, token);
     int size = static_cast<int>(actions.size());
     jobjectArray array = env->NewObjectArray(size, GlobalRef->CandidateAction, nullptr);
     for (int i = 0; i < size; i++) {
@@ -1146,9 +1157,9 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_getFcitxCandidateActions(JNIEnv *env, j
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_org_fcitx_fcitx5_android_core_Fcitx_triggerFcitxCandidateAction(JNIEnv *env, jclass clazz, jint idx, jint action_idx) {
+Java_org_fcitx_fcitx5_android_core_Fcitx_triggerFcitxCandidateAction(JNIEnv *env, jclass clazz, jint idx, jlong token, jint action_idx) {
     RETURN_IF_NOT_RUNNING
-    Fcitx::Instance().triggerCandidateAction(idx, action_idx);
+    Fcitx::Instance().triggerCandidateAction(idx, token, action_idx);
 }
 
 extern "C"

@@ -14,6 +14,9 @@ echo "applying fcitx5 patch"
 pushd lib/fcitx5/src/main/cpp/fcitx5
 # reset to clean state first
 git checkout -- .
+# A private serial distinguishes even same-address replacements without changing
+# the public CandidateWord layout used by separately installed plugins.
+git apply ../candidate-identity.patch || exit 1
 git apply ../../../../../../plugin/rime/src/main/cpp/fcitx5-rime/fcitx5-alt-trigger-v4point1.patch || echo "fcitx5 patch already applied or failed"
 popd
 

@@ -23,7 +23,6 @@ import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.FcitxEvent.PagedCandidateEvent
 import org.fcitx.fcitx5.android.core.InputMethodEntry
-import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.BooleanKey.ExpandedCandidatesEmpty
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEvent.ExpandedCandidatesUpdated
@@ -35,7 +34,6 @@ import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateM
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AutoFillWidth
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
-import org.fcitx.fcitx5.android.input.dependency.fcitx
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.inputView
 import org.fcitx.fcitx5.android.input.dependency.theme
@@ -48,7 +46,6 @@ class HorizontalCandidateComponent :
     UniqueViewComponent<HorizontalCandidateComponent, RecyclerView>(), InputBroadcastReceiver {
 
     private val context by manager.context()
-    private val fcitx by manager.fcitx()
     private val theme by manager.theme()
     private val inputView by manager.inputView()
     private val service by manager.inputMethodService()
@@ -284,26 +281,11 @@ class HorizontalCandidateComponent :
                 params.flexGrow = if (widths == null) layoutFlexGrow else 0f
                 params.flexShrink = if (widths == null) 1f else 0f
                 holder.itemView.layoutParams = params
-                holder.itemView.setOnClickListener {
-                    val idx = holder.idx
-                    if (pendingPage != null || holder.bindingAdapterPosition == RecyclerView.NO_POSITION ||
-                        idx < 0 || (adapter.total >= 0 && idx >= adapter.total)
-                    ) return@setOnClickListener
-                    fcitx.launchOnReady { it.select(idx) }
-                }
-                holder.itemView.setOnLongClickListener {
-                    if (pendingPage == null && holder.bindingAdapterPosition != RecyclerView.NO_POSITION) {
-                        swipeListener.cancel()
-                        inputView.showCandidateActionMenu(holder.idx, holder.candidate.text, holder.ui.root)
-                    }
-                    true
-                }
-            }
-
-            override fun onViewRecycled(holder: CandidateViewHolder) {
-                holder.itemView.setOnClickListener(null)
-                holder.itemView.setOnLongClickListener(null)
-                super.onViewRecycled(holder)
+                holder.clicks.bind(
+                    inputView, holder.idx, holder.candidate,
+                    enabled = { pendingPage == null && (adapter.total < 0 || holder.idx < adapter.total) },
+                    beforeMenu = swipeListener::cancel
+                )
             }
         }
     }

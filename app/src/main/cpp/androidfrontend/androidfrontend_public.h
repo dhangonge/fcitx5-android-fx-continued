@@ -30,6 +30,9 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, keyEvent,
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, selectCandidate,
                              bool(int idx))
 
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, selectVisibleCandidate,
+                             bool(int, int64_t))
+
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, isInputPanelEmpty,
                              bool())
 
@@ -58,10 +61,10 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidates,
                              std::vector<CandidateEntity>(const int, const int))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateActions,
-                             std::vector<CandidateActionEntity>(const int))
+                             std::vector<CandidateActionEntity>(int, int64_t))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, triggerCandidateAction,
-                             void(const int, const int))
+                             void(int, int64_t, int))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, triggerTabAction,
                              void(const int))

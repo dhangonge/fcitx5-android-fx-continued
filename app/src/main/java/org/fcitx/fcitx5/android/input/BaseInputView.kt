@@ -24,6 +24,7 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs
+import org.fcitx.fcitx5.android.input.candidates.CandidateTarget
 import org.fcitx.fcitx5.android.utils.item
 import org.fcitx.fcitx5.android.utils.navbarFrameHeight
 import org.fcitx.fcitx5.android.utils.styledColorOrDefault
@@ -48,7 +49,9 @@ abstract class BaseInputView(
     private fun setupFcitxEventHandler() {
         eventHandlerJob = service.lifecycleScope.launch {
             fcitx.runImmediately { eventFlow }.collect {
-                handleFcitxEvent(it)
+                if (it.selectionSession == null || it.selectionSession == service.interactionSession) {
+                    handleFcitxEvent(it)
+                }
             }
         }
     }
@@ -67,20 +70,16 @@ abstract class BaseInputView(
             }
         }
 
-    private fun triggerCandidateAction(idx: Int, actionIdx: Int) {
-        fcitx.runIfReady { triggerCandidateAction(idx, actionIdx) }
-    }
-
     private var candidateActionMenu: PopupMenu? = null
 
     val themedContext = context.withTheme(R.style.Theme_InputViewTheme)
 
-    fun showCandidateActionMenu(idx: Int, text: String, view: View) {
+    internal fun showCandidateActionMenu(target: CandidateTarget, view: View) {
         candidateActionMenu?.dismiss()
         candidateActionMenu = null
         service.lifecycleScope.launch {
-            val actions = fcitx.runOnReady { getCandidateActions(idx) }
-            if (actions.isEmpty()) return@launch
+            val actions = fcitx.runOnReady { getCandidateActions(target.index, target.word.token) }
+            if (actions.isEmpty() || !view.isShown || target.session != service.interactionSession) return@launch
             InputFeedbacks.hapticFeedback(view, longPress = true)
             candidateActionMenu = PopupMenu(themedContext, view).apply {
                 menu.add(buildSpannedString {
@@ -91,7 +90,7 @@ abstract class BaseInputView(
                                 theme.genericActiveForegroundColor
                             )
                         ) {
-                            append(text)
+                            append(target.word.text)
                         }
                     }
                 }).apply {
@@ -99,7 +98,11 @@ abstract class BaseInputView(
                 }
                 actions.forEach { action ->
                     menu.item(action.text) {
-                        triggerCandidateAction(idx, action.id)
+                        service.postFcitxJob {
+                            triggerCandidateAction(target.index, target.word.token, action.id) {
+                                target.session == service.interactionSession
+                            }
+                        }
                     }
                 }
                 setOnDismissListener {

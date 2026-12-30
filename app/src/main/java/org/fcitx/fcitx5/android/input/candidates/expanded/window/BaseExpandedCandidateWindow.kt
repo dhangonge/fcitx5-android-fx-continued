@@ -186,28 +186,14 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
     }
 
     fun bindCandidateUiViewHolder(holder: CandidateViewHolder) {
-        holder.itemView.setOnClickListener {
-            val idx = holder.idx
+        holder.clicks.bind(inputView, holder.idx, holder.candidate, enabled = {
             val total = horizontalCandidate.adapter.total
-            if (idx < 0 || (total >= 0 && idx >= total)) {
-                return@setOnClickListener
-            }
-            fcitx.launchOnReady { it.select(idx) }
-        }
-        holder.itemView.setOnLongClickListener {
-            val idx = holder.idx
-            val total = horizontalCandidate.adapter.total
-            if (idx < 0 || (total >= 0 && idx >= total)) {
-                return@setOnLongClickListener true
-            }
-            inputView.showCandidateActionMenu(holder.idx, holder.candidate.text, holder.ui.root)
-            true
-        }
+            total < 0 || holder.idx < total
+        })
     }
 
     fun recycleCandidateViewHolder(holder: CandidateViewHolder) {
-        holder.itemView.setOnClickListener(null)
-        holder.itemView.setOnLongClickListener(null)
+        holder.clear()
     }
 
     override fun onDetached() {

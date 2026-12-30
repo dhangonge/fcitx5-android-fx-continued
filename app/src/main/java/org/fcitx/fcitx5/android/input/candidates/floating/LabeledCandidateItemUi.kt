@@ -13,6 +13,7 @@ import androidx.core.text.color
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.candidates.appendCandidateComment
+import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.textView
 
@@ -23,8 +24,13 @@ class LabeledCandidateItemUi(
     private val highlightRadius: Float
 ) : Ui {
 
-    override val root = textView {
+    private val label = textView {
         setupTextView(this)
+    }
+
+    override val root = CustomGestureView(ctx).apply {
+        longPressFeedbackEnabled = false
+        addView(label)
     }
 
     private val highlightDrawable = GradientDrawable().apply {
@@ -36,7 +42,7 @@ class LabeledCandidateItemUi(
         val labelFg = if (active) theme.genericActiveForegroundColor else theme.candidateLabelColor
         val fg = if (active) theme.genericActiveForegroundColor else theme.candidateTextColor
         val altFg = if (active) theme.genericActiveForegroundColor else theme.candidateCommentColor
-        root.text = buildSpannedString {
+        label.text = buildSpannedString {
             color(labelFg) {
                 append(candidate.label)
             }
