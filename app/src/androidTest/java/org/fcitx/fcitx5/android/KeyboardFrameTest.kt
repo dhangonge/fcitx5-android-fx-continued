@@ -37,6 +37,7 @@ import org.fcitx.fcitx5.android.data.phrases.SavedPhrase
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
+import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
@@ -147,6 +148,7 @@ class KeyboardFrameTest {
                     selectEdgeSuggestion(input, line, hardware, editor)
                     dragAcrossLongInput(input, line)
                     pasteSavedPhrase(input, line, editor)
+                    editFloatingPreedit(input, editor)
                 } finally {
                     reset()
                     setAddonConfig("pinyin", saved)
@@ -235,6 +237,66 @@ class KeyboardFrameTest {
             true
         }
         assertTrue("UI timeout at $label", reached == true)
+    }
+
+    private suspend fun FcitxAPI.editFloatingPreedit(input: InputView, editor: EditText) {
+        val mode = AppPrefs.getInstance().candidates.mode
+        val previous = mode.getValue()
+        val service = input.service
+        val before = withContext(Dispatchers.Main) { editor.text.toString() }
+        fun visibleLine() = service.candidatesView?.allViews?.filterIsInstance<PreeditLine>()
+            ?.firstOrNull { it.isShown && it.width > 0 && !it.isLayoutRequested }
+        try {
+            reset()
+            withContext(Dispatchers.Main) { mode.setValue(FloatingCandidatesMode.Always) }
+            instrumentation.waitForIdleSync()
+            "nihaoma".forEach { sendKey(it) }
+            awaitUi("floating preedit") { visibleLine()?.text?.toString()?.replace(" ", "") == "nihaoma" }
+            instrumentation.waitForIdleSync()
+            val (x, y, outside) = withContext(Dispatchers.Main) {
+                val line = requireNotNull(visibleLine())
+                val xy = IntArray(2).also { line.getLocationOnScreen(it) }
+                val x = xy[0] + line.totalPaddingLeft + line.layout.getPrimaryHorizontal(1) - line.scrollX
+                val y = xy[1] + 0.5f * line.height
+                val outside = xy[1] + line.height + line.resources.displayMetrics.density * 16f
+                assertTrue("Floating line was clipped", line.getGlobalVisibleRect(Rect()))
+                assertTrue("Floating line overlaps keyboard", outside < service.inputView!!.getInputFieldTopY())
+                Triple(x, y, outside)
+            }
+            // Go through Android's popup input window, not directly through the rendered TextView.
+            val automation = instrumentation.uiAutomation
+            fun gesture(leave: Boolean) {
+                val down = SystemClock.uptimeMillis()
+                fun send(action: Int, height: Float) {
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, height, 0)
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
+                    try {
+                        assertTrue(automation.injectInputEvent(event, true))
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                send(MotionEvent.ACTION_DOWN, y)
+                if (leave) send(MotionEvent.ACTION_MOVE, outside)
+                send(MotionEvent.ACTION_UP, if (leave) outside else y)
+            }
+            val end = inputPanelCached.preedit.cursor
+            gesture(leave = true)
+            service.postFcitxJob {}.join()
+            instrumentation.waitForIdleSync()
+            assertEquals(end, inputPanelCached.preedit.cursor)
+            gesture(leave = false)
+            awaitUi("tap through floating receiver") { inputPanelCached.preedit.cursor == 1 }
+            sendKey('a')
+            awaitUi("floating edit retained suffix") {
+                visibleLine()?.text?.toString()?.replace(" ", "") == "naihaoma"
+            }
+            assertEquals(before, withContext(Dispatchers.Main) { editor.text.toString() })
+            Log.i("InputReplay", "Floating preedit accepted a screen tap and cancelled a drag over candidates")
+        } finally {
+            reset()
+            withContext(Dispatchers.Main) { mode.setValue(previous) }
+        }
     }
 
     private suspend fun FcitxAPI.dragAcrossLongInput(input: InputView, line: PreeditLine) {
