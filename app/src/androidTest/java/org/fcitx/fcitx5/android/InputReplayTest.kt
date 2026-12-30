@@ -18,6 +18,7 @@ import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputContentInfo
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -29,6 +30,12 @@ import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardMembership
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardGroup
+import org.fcitx.fcitx5.android.data.phrases.PhraseBook
+import org.fcitx.fcitx5.android.data.phrases.PhraseStore
+import org.fcitx.fcitx5.android.data.phrases.SavedPhrase
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardContentCommitter
@@ -47,6 +54,87 @@ import java.io.ByteArrayOutputStream
 class InputReplayTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+
+    @Test
+    fun upgradeClipboardAndRetainCategorizedMedia() = runBlocking {
+        val name = "input-replay-${System.nanoTime()}.db"
+        val bytes = byteArrayOf(7, 5, 3)
+        val cache = ClipboardUriStore.saveIncoming(context, "media-test.png", bytes)
+        val folder = java.io.File(context.cacheDir, name)
+        var retained: android.net.Uri? = null
+        try {
+            context.openOrCreateDatabase(name, 0, null).use { old ->
+                old.execSQL(
+                    "CREATE TABLE clipboard (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "text TEXT NOT NULL, originalText TEXT NOT NULL DEFAULT '', " +
+                        "originalRootUri TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL, " +
+                        "timestamp INTEGER NOT NULL DEFAULT -1, type TEXT NOT NULL DEFAULT 'text/plain', " +
+                        "source TEXT NOT NULL DEFAULT 'local', deleted INTEGER NOT NULL DEFAULT 0, " +
+                        "sensitive INTEGER NOT NULL DEFAULT 0, attachment INTEGER NOT NULL DEFAULT 0)"
+                )
+                old.execSQL("INSERT INTO clipboard(text,pinned) VALUES('fixture',1)")
+                old.execSQL("INSERT INTO clipboard(text,pinned,attachment,source,type) VALUES(?,0,1,?,'image/png')",
+                    arrayOf(cache.toString(), ClipboardEntry.SOURCE_REMOTE))
+                old.execSQL("INSERT INTO clipboard(text,pinned) VALUES(?,0)", arrayOf("  A\nB\n"))
+                old.version = 8
+            }
+            val db = Room.databaseBuilder(context, ClipboardDatabase::class.java, name).build()
+            try {
+                val dao = db.clipboardDao()
+                assertEquals(3, dao.itemCount())
+                assertTrue(requireNotNull(dao.get(1)).pinned)
+                val image = requireNotNull(dao.get(2))
+                assertTrue(image.isImage())
+                assertEquals(ClipboardEntry.SOURCE_REMOTE, image.source)
+                val body = requireNotNull(dao.get(3)).text
+                val original = SavedPhrase("fixture", "", body, null, false)
+                PhraseStore(folder).update { PhraseBook.Empty.save(original, null) }
+                val first = dao.createGroup(ClipboardGroup(name = "one", position = 0))
+                val second = dao.createGroup(ClipboardGroup(name = "two", position = 1))
+                val durable = android.net.Uri.parse(ClipboardUriStore.retain(context, image.text))
+                retained = durable
+                dao.retainAttachment(image.id, durable.toString())
+                dao.addToGroup(listOf(ClipboardMembership(first, 2), ClipboardMembership(second, 2),
+                    ClipboardMembership(second, 3)))
+                dao.renameGroup(second, "renamed")
+                dao.removeGroup(first)
+                assertEquals(listOf(second), dao.groupsForEntry(2))
+                assertEquals(listOf(2, 3), dao.searchGroup(second, "a").map { it.id }.sorted())
+                assertEquals(0, dao.trimMediaHistory(0))
+                assertEquals(0, dao.trimTextHistory(ClipboardEntry.SOURCE_LOCAL, 0))
+                assertEquals(listOf(1), dao.findAllIds().toList())
+                dao.clearUnfiled()
+                assertEquals(2, dao.itemCount())
+                context.contentResolver.delete(cache, null, null)
+                dao.markAsDeleted(listOf(2))
+                assertTrue(durable.toString() in dao.retainedContentUris())
+                dao.undoDelete(listOf(2))
+                assertEquals(listOf(second), dao.groupsForEntry(2))
+                val read = requireNotNull(context.contentResolver.openInputStream(durable)).use { it.readBytes() }
+                assertTrue(bytes.contentEquals(read))
+                dao.markAsDeleted(listOf(3))
+                dao.realDelete(listOf(3))
+                assertTrue(dao.groupsForEntry(3).isEmpty())
+                dao.removeGroup(second)
+                assertEquals(1, dao.itemCount())
+                assertEquals(1, dao.trimMediaHistory(0))
+                val saved = PhraseStore(folder).read().phrases.single()
+                withContext(Dispatchers.Main) {
+                    val editor = EditText(context)
+                    val input = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+                    assertTrue(input.commitText(saved.body, 1))
+                    assertEquals("  A\nB\n", editor.text.toString())
+                }
+            } finally {
+                db.close()
+            }
+        } finally {
+            retained?.let { context.contentResolver.delete(it, null, null) }
+            context.contentResolver.delete(cache, null, null)
+            context.deleteDatabase(name)
+            folder.deleteRecursively()
+        }
+    }
 
     @Test
     fun imageCommit() = runBlocking {

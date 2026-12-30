@@ -285,6 +285,15 @@
         </activity>
 
         <activity
+            android:name=".ui.main.ClipboardCategoryActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=".ui.main.ClipboardCategoryActivity"
+            android:label="@string/clipboard_manage_groups"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ui.main.PhraseEditorActivity"
             android:exported="false"
             android:excludeFromRecents="true"

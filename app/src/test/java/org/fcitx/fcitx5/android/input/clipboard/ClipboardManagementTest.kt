@@ -7,6 +7,8 @@ package org.fcitx.fcitx5.android.input.clipboard
 import kotlinx.coroutines.runBlocking
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardContent
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardTabs
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardGroup
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.clipboard.searchClipboardEntries
 import org.fcitx.fcitx5.android.data.clipboard.searchMediaEntries
@@ -23,6 +25,21 @@ class ClipboardManagementTest {
         }
         assertEquals(ClipboardCategory.All, ClipboardCategory.fromPreference(""))
         assertEquals(ClipboardCategory.All, ClipboardCategory.fromPreference("unknown"))
+    }
+
+    @Test
+    fun stableIdsSurviveReorderingAndHiddenTabsFallBackToAVisibleEntry() {
+        val saved = ClipboardCategory.Custom(99)
+        assertEquals(saved, ClipboardCategory.fromPreference(saved.name))
+        assertEquals(ClipboardCategory.All, ClipboardCategory.fromPreference("group:-1"))
+        val tabs = ClipboardTabs(
+            listOf(ClipboardGroup(7, "one", 0), ClipboardGroup(99, "two", 1)),
+            listOf("All", "Remote")
+        )
+        assertEquals(saved, tabs.fallback(saved))
+        assertEquals(ClipboardCategory.Favorites, tabs.fallback(ClipboardCategory.Remote))
+        assertEquals(ClipboardCategory.Favorites, tabs.copy(groups = emptyList()).fallback(saved))
+        assertEquals(ClipboardCategory.All, ClipboardTabs(hidden = ClipboardCategory.entries.map { it.name }).visible.single())
     }
 
     @Test

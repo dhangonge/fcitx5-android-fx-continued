@@ -7,10 +7,76 @@ package org.fcitx.fcitx5.android.data.clipboard.db
 import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+private const val UNFILED = "id NOT IN (SELECT entryId FROM clipboard_membership)"
 
 @Dao
 interface ClipboardDao {
+    @Query("SELECT * FROM clipboard_group ORDER BY position, id")
+    fun observeGroups(): Flow<List<ClipboardGroup>>
+
+    @Query("SELECT * FROM clipboard_group ORDER BY position, id")
+    suspend fun groups(): List<ClipboardGroup>
+
+    @Query("SELECT name FROM clipboard_hidden_category")
+    fun observeHidden(): Flow<List<String>>
+
+    @Query("SELECT name FROM clipboard_hidden_category")
+    suspend fun hidden(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun hide(category: HiddenClipboardCategory)
+
+    @Query("DELETE FROM clipboard_hidden_category WHERE name=:name")
+    suspend fun show(name: String)
+
+    @Insert
+    suspend fun createGroup(group: ClipboardGroup): Long
+
+    @Query("UPDATE clipboard_group SET name=:name WHERE id=:id")
+    suspend fun renameGroup(id: Long, name: String): Int
+
+    @Query("DELETE FROM clipboard_group WHERE id=:id")
+    suspend fun removeGroup(id: Long)
+
+    @Query("UPDATE clipboard_group SET position=:position WHERE id=:id")
+    suspend fun moveGroup(id: Long, position: Int)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addToGroup(rows: List<ClipboardMembership>)
+
+    @Query("DELETE FROM clipboard_membership WHERE groupId=:groupId AND entryId IN (:ids)")
+    suspend fun removeFromGroup(groupId: Long, ids: List<Int>)
+
+    @Query("SELECT groupId FROM clipboard_membership WHERE entryId=:id")
+    suspend fun groupsForEntry(id: Int): List<Long>
+
+    @Query("SELECT * FROM clipboard WHERE deleted=0 AND attachment=1 AND id IN (:ids)")
+    suspend fun selectedAttachments(ids: List<Int>): List<ClipboardEntry>
+
+    @Query("UPDATE clipboard SET text=:uri WHERE id=:id AND attachment=1 AND deleted=0")
+    suspend fun retainAttachment(id: Int, uri: String)
+
+    @Query(
+        "SELECT c.* FROM clipboard c INNER JOIN clipboard_membership m ON c.id=m.entryId " +
+            "WHERE m.groupId=:groupId AND c.deleted=0 ORDER BY c.pinned DESC, c.timestamp DESC"
+    )
+    fun groupEntries(groupId: Long): PagingSource<Int, ClipboardEntry>
+
+    @Query(
+        "SELECT c.* FROM clipboard c INNER JOIN clipboard_membership m ON c.id=m.entryId " +
+            "WHERE m.groupId=:groupId AND c.deleted=0 AND (c.attachment=1 OR instr(lower(c.text), lower(:query))>0) " +
+            "ORDER BY c.timestamp DESC"
+    )
+    suspend fun searchGroup(groupId: Long, query: String): List<ClipboardEntry>
+
+    @Query("DELETE FROM clipboard WHERE $UNFILED")
+    suspend fun clearUnfiled()
+
+
     @Insert
     suspend fun insert(clipboardEntry: ClipboardEntry): Long
 
@@ -68,65 +134,65 @@ interface ClipboardDao {
         attachment: Boolean = false
     ): ClipboardEntry?
 
-    @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0")
+    @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0 AND $UNFILED")
     suspend fun findAllIds(): IntArray
 
-    @Query("SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=0 AND deleted=0)")
+    @Query("SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=0 AND deleted=0 AND $UNFILED)")
     suspend fun haveUnpinnedEntries(): Boolean
 
-    @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=0 AND deleted=0")
+    @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=0 AND deleted=0 AND $UNFILED")
     suspend fun findUnpinnedIds(): IntArray
 
-    @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=1 AND deleted=0")
+    @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=1 AND deleted=0 AND $UNFILED")
     suspend fun findPinnedIds(): IntArray
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} " +
             "WHERE source=:source AND attachment=0 " +
-            "AND pinned=0 AND deleted=0)"
+            "AND pinned=0 AND deleted=0 AND $UNFILED)"
     )
     suspend fun haveUnpinnedTextEntriesBySource(source: String): Boolean
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND pinned=0 AND deleted=0)"
+            "WHERE source=:source AND pinned=0 AND deleted=0 AND $UNFILED)"
     )
     suspend fun haveUnpinnedEntriesBySource(source: String): Boolean
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE attachment=1 AND pinned=0 AND deleted=0)"
+            "WHERE attachment=1 AND pinned=0 AND deleted=0 AND $UNFILED)"
     )
     suspend fun haveUnpinnedMediaEntries(): Boolean
 
     @Query(
         "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND deleted=0"
+            "WHERE source=:source AND deleted=0 AND $UNFILED"
     )
     suspend fun findAllEntryIdsBySource(source: String): IntArray
 
     @Query(
         "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
             "WHERE source=:source AND attachment=0 " +
-            "AND pinned=0 AND deleted=0"
+            "AND pinned=0 AND deleted=0 AND $UNFILED"
     )
     suspend fun findUnpinnedTextEntryIdsBySource(source: String): IntArray
 
     @Query(
         "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND pinned=0 AND deleted=0"
+            "WHERE source=:source AND pinned=0 AND deleted=0 AND $UNFILED"
     )
     suspend fun findUnpinnedEntryIdsBySource(source: String): IntArray
 
     @Query(
         "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE attachment=1 AND deleted=0"
+            "WHERE attachment=1 AND deleted=0 AND $UNFILED"
     )
     suspend fun findAllMediaEntryIds(): IntArray
 
     @Query(
         "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE attachment=1 AND pinned=0 AND deleted=0"
+            "WHERE attachment=1 AND pinned=0 AND deleted=0 AND $UNFILED"
     )
     suspend fun findUnpinnedMediaEntryIds(): IntArray
 
@@ -170,7 +236,7 @@ interface ClipboardDao {
     @Query(
         "DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE id IN (" +
             "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND attachment=0 AND pinned=0 AND deleted=0 " +
+            "WHERE source=:source AND attachment=0 AND pinned=0 AND deleted=0 AND $UNFILED " +
             "ORDER BY id DESC LIMIT -1 OFFSET :keep)"
     )
     suspend fun trimTextHistory(source: String, keep: Int): Int
@@ -178,7 +244,7 @@ interface ClipboardDao {
     @Query(
         "DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE id IN (" +
             "SELECT id FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE attachment=1 AND pinned=0 AND deleted=0 " +
+            "WHERE attachment=1 AND pinned=0 AND deleted=0 AND $UNFILED " +
             "ORDER BY id DESC LIMIT -1 OFFSET :keep)"
     )
     suspend fun trimMediaHistory(keep: Int): Int
@@ -210,4 +276,7 @@ interface ClipboardDao {
 
     @Query("DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=1 AND id IN (:ids)")
     suspend fun realDelete(ids: List<Int>)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM clipboard WHERE deleted=1 AND attachment=1 AND id IN (:ids))")
+    suspend fun hasDeletedMedia(ids: List<Int>): Boolean
 }

@@ -11,8 +11,10 @@ import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [ClipboardEntry::class],
-    version = 8,
+    entities = [
+        ClipboardEntry::class, ClipboardGroup::class, ClipboardMembership::class, HiddenClipboardCategory::class
+    ],
+    version = 9,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -20,7 +22,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8, spec = ClipboardDatabase.MarkAttachments::class)
+        AutoMigration(from = 7, to = 8, spec = ClipboardDatabase.MarkAttachments::class),
+        AutoMigration(from = 8, to = 9)
     ]
 )
 abstract class ClipboardDatabase : RoomDatabase() {

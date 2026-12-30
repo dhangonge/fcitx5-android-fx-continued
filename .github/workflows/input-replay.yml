@@ -35,6 +35,13 @@ jobs:
         run: |
           ./gradlew -PbuildABI=x86_64 -PmainApplicationId=org.fcitx.fcitx5.android.fx.debug \
             :app:assembleFxDebug :app:assembleFxDebugAndroidTest :plugin:pinyin-lm:assembleDebug
+      - name: Capture Room migration schema
+        if: always()
+        run: |
+          schema=app/schemas/org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase/9.json
+          if test -f "$schema"; then
+            echo "ROOM_SCHEMA=$(base64 -w0 "$schema")"
+          fi
       - name: Allow this runner to use KVM
         run: sudo setfacl -m "u:$USER:rw" /dev/kvm
       - name: Replay synthetic input on a clean Android image

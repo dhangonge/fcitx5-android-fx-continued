@@ -973,4 +973,21 @@
     <string name="library_down">Move down</string>
     <string name="library_group_invalid">Enter a different, non-empty name.</string>
     <string name="phrase_transfer">Import or export phrases</string>
+    <string name="clipboard_group">Category</string>
+    <string name="clipboard_manage_groups">Manage categories</string>
+    <string name="clipboard_visible_groups">Show system categories</string>
+    <string name="clipboard_one_category">Keep at least one system category visible.</string>
+    <string name="clipboard_add_group">New category</string>
+    <string name="clipboard_rename_group">Rename category</string>
+    <string name="clipboard_delete_group">Delete category</string>
+    <string name="clipboard_remove_group_confirm">Remove this category? The items and their other categories are kept. Ungrouped items will follow the history limits.</string>
+    <string name="clipboard_file_items">Categorize</string>
+    <string name="clipboard_file_hint">Choose categories for %1$d items. Categorized items are kept when you clear history or change its limits.</string>
+    <string name="clipboard_organize_hint">Drag to reorder your categories. Long press a clipboard item to categorize it. For multiple items, open search and tap Select.</string>
+    <string name="clipboard_add_selected">Add to selected categories</string>
+    <string name="clipboard_remove_selected">Remove from selected categories</string>
+    <string name="clipboard_group_failure">Could not update categories. Check that the items and files are available.</string>
+    <string name="clipboard_group_results">%1$d results in this category</string>
+    <string name="clipboard_clear_unfiled_confirm">Clear unfiled history, including unfiled favorites? Items in custom categories are kept.</string>
+    <string name="clipboard_keep_filed">Items in custom categories will be kept.</string>
 </resources>

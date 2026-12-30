@@ -87,7 +87,7 @@ internal object ClipboardMediaCache {
     }
 
     @Synchronized
-    fun prune(cacheDir: File, activePaths: Set<String>) {
+    fun prune(cacheDir: File, activePaths: Set<String>, keepUnused: Int = KEEP_UNUSED) {
         val root = File(cacheDir, DIRECTORY)
         val files = root.listFiles()?.flatMap { item ->
             when {
@@ -98,7 +98,7 @@ internal object ClipboardMediaCache {
         } ?: return
         files.filterNot { it.relativeTo(root).path in activePaths }
             .sortedByDescending { it.lastModified() }
-            .drop(KEEP_UNUSED)
+            .drop(keepUnused)
             .forEach { file ->
                 if (file.delete() && file.parentFile != root) file.parentFile?.delete()
             }

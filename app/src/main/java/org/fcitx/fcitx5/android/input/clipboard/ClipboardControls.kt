@@ -10,10 +10,14 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.annotation.StringRes
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardTabs
+import org.fcitx.fcitx5.android.ui.main.ClipboardCategoryActivity
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -92,6 +96,9 @@ internal class ClipboardButton(
 internal fun clipboardButtonRow(ctx: Context, buttons: Collection<ClipboardButton>) =
     HorizontalScrollView(ctx).apply {
         isHorizontalScrollBarEnabled = false
+        if (AppPrefs.getInstance().advanced.disableAnimation.getValue()) {
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        }
         isFillViewport = true
         val row = LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -105,29 +112,48 @@ internal fun clipboardButtonRow(ctx: Context, buttons: Collection<ClipboardButto
         addView(row, wrapContent, wrapContent)
     }
 
-internal class ClipboardCategoryBar(ctx: Context, theme: Theme) {
-    private val buttons = ClipboardCategory.entries.associateWith {
-        ClipboardButton(ctx, theme, it.titleRes)
-    }
-    val root = clipboardButtonRow(ctx, buttons.values)
+internal class ClipboardCategoryBar(private val ctx: Context, private val theme: Theme) {
+    private val buttons = linkedMapOf<ClipboardCategory, ClipboardButton>()
+    val root = FrameLayout(ctx)
     var onSelected: ((ClipboardCategory) -> Unit)? = null
+    private lateinit var scroll: HorizontalScrollView
 
     init {
-        buttons.forEach { (category, button) ->
-            button.setOnClickListener { onSelected?.invoke(category) }
+        bind(ClipboardTabs())
+    }
+
+    fun bind(tabs: ClipboardTabs) {
+        buttons.clear()
+        val names = tabs.groups.associate { it.id to it.name }
+        tabs.visible.forEach { category ->
+            buttons[category] = ClipboardButton(ctx, theme, category.titleRes).apply {
+                if (category is ClipboardCategory.Custom) setTitle(names.getValue(category.id))
+                setOnClickListener { onSelected?.invoke(category) }
+                setOnLongClickListener {
+                    ClipboardCategoryActivity.open(ctx)
+                    true
+                }
+            }
         }
+        val manage = ClipboardButton(ctx, theme, R.string.clipboard_manage_groups).apply {
+            setOnClickListener { ClipboardCategoryActivity.open(ctx) }
+        }
+        scroll = clipboardButtonRow(ctx, buttons.values + manage)
+        root.removeAllViews()
+        root.addView(scroll, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
     }
 
     fun select(category: ClipboardCategory) {
         buttons.forEach { (item, button) -> button.setActive(item == category) }
-        val active = buttons.getValue(category)
-        root.post {
-            if (active.isSelected && root.width > 0) {
-                val inset = root.context.dp(8)
+        val active = buttons[category] ?: return
+        val row = scroll
+        row.post {
+            if (active.isSelected && row === scroll && row.width > 0) {
+                val inset = ctx.dp(8)
                 val start = active.left - inset
-                val end = active.right + inset - root.width
-                if (start < root.scrollX) root.scrollTo(start, 0)
-                else if (end > root.scrollX) root.scrollTo(end, 0)
+                val end = active.right + inset - row.width
+                if (start < row.scrollX) row.scrollTo(start, 0)
+                else if (end > row.scrollX) row.scrollTo(end, 0)
             }
         }
     }

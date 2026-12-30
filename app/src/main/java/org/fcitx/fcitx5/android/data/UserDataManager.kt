@@ -108,6 +108,8 @@ object UserDataManager {
             writeSharedPrefsTree(sharedPrefsDir, zipStream)
             // databases
             writeFileTree(dataBasesDir, "databases", zipStream)
+            val media = appContext.filesDir.resolve("clipboard_shared")
+            if (media.isDirectory) writeFileTree(media, "clipboard_retained", zipStream)
             PhraseStore.local.backup(zipStream)
             // external
             writeFileTree(
@@ -136,6 +138,7 @@ object UserDataManager {
             targets = linkedMapOf(
                 "shared_prefs" to { sharedPrefsDir },
                 "databases" to { dataBasesDir },
+                "clipboard_retained" to { appContext.filesDir.resolve("clipboard_shared") },
                 PhraseStore.SECTION to { PhraseStore.local.directory },
                 "external" to { externalDir() },
                 "recently_used" to { recentlyUsedDir },

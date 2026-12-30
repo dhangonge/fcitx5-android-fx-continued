@@ -6,15 +6,34 @@ package org.fcitx.fcitx5.android.data.clipboard
 
 import androidx.annotation.StringRes
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardGroup
 
-enum class ClipboardCategory(@StringRes val titleRes: Int) {
-    All(R.string.clipboard_category_all),
-    Favorites(R.string.clipboard_category_favorites),
-    Local(R.string.clipboard_category_local),
-    Media(R.string.clipboard_category_media),
-    Remote(R.string.clipboard_category_remote);
+sealed class ClipboardCategory(val name: String, @StringRes val titleRes: Int) {
+    data object All : ClipboardCategory("All", R.string.clipboard_category_all)
+    data object Favorites : ClipboardCategory("Favorites", R.string.clipboard_category_favorites)
+    data object Local : ClipboardCategory("Local", R.string.clipboard_category_local)
+    data object Media : ClipboardCategory("Media", R.string.clipboard_category_media)
+    data object Remote : ClipboardCategory("Remote", R.string.clipboard_category_remote)
+    data class Custom(val id: Long) : ClipboardCategory("group:$id", R.string.clipboard_group)
 
     companion object {
-        fun fromPreference(name: String) = entries.firstOrNull { it.name == name } ?: All
+        val entries get() = listOf(All, Favorites, Local, Media, Remote)
+
+        fun fromPreference(name: String): ClipboardCategory {
+            if (name.startsWith("group:")) {
+                name.substringAfter(':').toLongOrNull()?.takeIf { it > 0 }?.let { return Custom(it) }
+            }
+            return entries.firstOrNull { it.name == name } ?: All
+        }
     }
+}
+
+internal data class ClipboardTabs(
+    val groups: List<ClipboardGroup> = emptyList(),
+    val hidden: List<String> = emptyList()
+) {
+    val visible = ClipboardCategory.entries.filterNot { it.name in hidden }
+        .ifEmpty { listOf(ClipboardCategory.All) } + groups.map { ClipboardCategory.Custom(it.id) }
+
+    fun fallback(category: ClipboardCategory) = if (category in visible) category else visible.first()
 }

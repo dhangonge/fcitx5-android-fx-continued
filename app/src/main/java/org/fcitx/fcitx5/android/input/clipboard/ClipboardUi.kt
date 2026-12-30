@@ -50,7 +50,7 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
         add(enableUi.root, lParams(matchParent, matchParent))
     }
 
-    private val categories = ClipboardCategoryBar(ctx, theme)
+    internal val categories = ClipboardCategoryBar(ctx, theme)
 
     private val keyBorder by ThemeManager.prefs.keyBorder
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
@@ -90,7 +90,13 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
         categories.onSelected = listener
     }
 
-    fun setSelectedCategory(category: ClipboardCategory) = categories.select(category)
+    private var custom = false
+
+    fun setSelectedCategory(category: ClipboardCategory) {
+        categories.select(category)
+        custom = category is ClipboardCategory.Custom
+        deleteAllButton.visibility = if (custom || viewAnimator.displayedChild != 0) View.INVISIBLE else View.VISIBLE
+    }
 
     fun switchUiByState(state: ClipboardStateMachine.State) {
         Timber.d("Switch clipboard to $state")
@@ -99,7 +105,7 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
         val listening = state != ClipboardStateMachine.State.EnableListening
         categories.root.visibility = if (listening) View.VISIBLE else View.GONE
         searchButton.visibility = if (listening) View.VISIBLE else View.INVISIBLE
-        deleteAllButton.visibility = if (state == ClipboardStateMachine.State.Normal) {
+        deleteAllButton.visibility = if (!custom && state == ClipboardStateMachine.State.Normal) {
             View.VISIBLE
         } else View.INVISIBLE
         viewAnimator.displayedChild = when (state) {

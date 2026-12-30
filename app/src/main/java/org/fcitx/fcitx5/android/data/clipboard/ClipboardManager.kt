@@ -15,6 +15,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +24,9 @@ import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDao
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardGroup
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardMembership
+import org.fcitx.fcitx5.android.data.clipboard.db.HiddenClipboardCategory
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.utils.ClipboardUriStore
@@ -86,7 +91,8 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     private val limitListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
         launch {
             mutex.withLock {
-                clbDb.withTransaction { removeOutdated() }
+                val trimmedMedia = clbDb.withTransaction { removeOutdated() }
+                if (trimmedMedia) pruneMediaCache()
                 updateItemCount()
             }
         }
@@ -121,9 +127,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         return entry.copy(text = staged.uri.toString(), type = type)
     }
 
-    private suspend fun pruneMediaCache(latest: ClipboardEntry) {
+    private suspend fun pruneMediaCache(latest: ClipboardEntry? = lastEntry) {
         try {
-            val active = clbDao.retainedContentUris() + latest.text
+            val active = clbDao.retainedContentUris() + listOfNotNull(latest?.text)
             withContext(Dispatchers.IO) {
                 ClipboardUriStore.prune(appContext, active)
             }
@@ -184,8 +190,6 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     fun init(context: Context) {
         clbDb = Room
             .databaseBuilder(context, ClipboardDatabase::class.java, "clbdb")
-            // allow wipe the database instead of crashing when downgrade
-            .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
             .build()
         clbDao = clbDb.clipboardDao()
         enabledListener.onChange(enabledPref.key, enabledPref.getValue())
@@ -198,9 +202,82 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     suspend fun get(id: Int) = clbDao.get(id)
 
+    internal fun tabs() = combine(clbDao.observeGroups(), clbDao.observeHidden(), ::ClipboardTabs)
+        .distinctUntilChanged()
+
+    internal suspend fun setCategoryVisible(category: ClipboardCategory, visible: Boolean) = mutex.withLock {
+        require(category in ClipboardCategory.entries)
+        if (visible) {
+            clbDao.show(category.name)
+        } else {
+            val hidden = clbDao.hidden()
+            require(ClipboardCategory.entries.any { it != category && it.name !in hidden })
+            clbDao.hide(HiddenClipboardCategory(category.name))
+        }
+    }
+
+    internal suspend fun saveGroup(id: Long?, name: String): Long = mutex.withLock {
+        val trimmed = name.trim()
+        val groups = clbDao.groups()
+        require(trimmed.isNotEmpty() && groups.none { it.id != id && it.name.equals(trimmed, true) })
+        if (id == null) {
+            clbDao.createGroup(ClipboardGroup(name = trimmed, position = (groups.lastOrNull()?.position ?: -1) + 1))
+        } else {
+            check(clbDao.renameGroup(id, trimmed) == 1)
+            id
+        }
+    }
+
+    internal suspend fun removeGroup(groupId: Long) = mutex.withLock { clbDao.removeGroup(groupId) }
+
+    internal suspend fun reorderGroups(ids: List<Long>) = mutex.withLock {
+        clbDb.withTransaction {
+            val current = clbDao.groups()
+            require(ids.size == current.size && ids.toSet() == current.map { it.id }.toSet())
+            ids.forEachIndexed { index, id -> clbDao.moveGroup(id, index) }
+        }
+    }
+
+    internal suspend fun groupsForEntry(entryId: Int) = clbDao.groupsForEntry(entryId)
+
+    internal suspend fun setMembership(
+        ids: Collection<Int>, add: Set<Long>, remove: Set<Long>
+    ) = mutex.withLock {
+        require(add.intersect(remove).isEmpty())
+        val batches = ids.distinct().chunked(ID_BATCH_SIZE)
+        if (batches.isEmpty() || (add.isEmpty() && remove.isEmpty())) return@withLock
+        val retained = mutableMapOf<Int, String>()
+        try {
+            if (add.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    for (batch in batches) {
+                        for (entry in clbDao.selectedAttachments(batch)) {
+                            retained[entry.id] = ClipboardUriStore.retain(appContext, entry.text)
+                        }
+                    }
+                }
+            }
+            clbDb.withTransaction {
+                retained.forEach { (id, uri) -> clbDao.retainAttachment(id, uri) }
+                for (batch in batches) {
+                    val active = clbDao.activeIds(batch)
+                    check(active.size == batch.size)
+                    for (group in add) clbDao.addToGroup(active.map { ClipboardMembership(group, it) })
+                    for (group in remove) clbDao.removeFromGroup(group, active)
+                }
+            }
+            lastEntry?.let { entry -> retained[entry.id]?.let { lastEntry = entry.copy(text = it) } }
+        } catch (e: Exception) {
+            if (retained.isNotEmpty()) pruneMediaCache()
+            throw e
+        }
+    }
+
+    internal fun groupEntries(groupId: Long) = clbDao.groupEntries(groupId)
+
     suspend fun haveUnpinned(category: ClipboardCategory) = when (category) {
         ClipboardCategory.All -> clbDao.haveUnpinnedEntries()
-        ClipboardCategory.Favorites -> false
+        ClipboardCategory.Favorites, is ClipboardCategory.Custom -> false
         ClipboardCategory.Local -> clbDao.haveUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_LOCAL)
         ClipboardCategory.Remote -> clbDao.haveUnpinnedEntriesBySource(ClipboardEntry.SOURCE_REMOTE)
         ClipboardCategory.Media -> clbDao.haveUnpinnedMediaEntries()
@@ -227,8 +304,8 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         mutex.withLock {
             clbDb.withTransaction {
                 ids.chunked(ID_BATCH_SIZE).forEach { clbDao.updatePinStatusForIds(it, pinned) }
-                if (!pinned) removeOutdated()
-            }
+                !pinned && removeOutdated()
+            }.also { if (it) pruneMediaCache() }
             if (!pinned) updateItemCount()
         }
     }
@@ -241,8 +318,14 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         query = query,
         category = category,
         fallbackFromLocalToAll = fallbackFromLocalToAll,
-        searchCategory = { target, normalizedQuery ->
+        searchCategory = search@{ target, normalizedQuery ->
             val text = when (target) {
+                is ClipboardCategory.Custom -> {
+                    val (media, entries) = clbDao.searchGroup(target.id, normalizedQuery).partition { it.attachment }
+                    return@search mergeClipboardSearchEntries(
+                        entries, searchMediaEntries(media, normalizedQuery, target, ::resolveMediaFileName)
+                    )
+                }
                 ClipboardCategory.All -> clbDao.searchTextEntries(normalizedQuery)
                 ClipboardCategory.Favorites -> clbDao.searchFavoriteTextEntries(normalizedQuery)
                 ClipboardCategory.Local -> clbDao.searchTextEntriesBySource(
@@ -285,6 +368,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     suspend fun deleteAll(category: ClipboardCategory, skipPinned: Boolean): List<Int> = markDeleted {
         val ids = when (category) {
+            is ClipboardCategory.Custom -> intArrayOf()
             ClipboardCategory.All -> if (skipPinned) clbDao.findUnpinnedIds() else clbDao.findAllIds()
             ClipboardCategory.Favorites -> if (skipPinned) intArrayOf() else clbDao.findPinnedIds()
             ClipboardCategory.Local -> clbDao.findUnpinnedTextEntryIdsBySource(ClipboardEntry.SOURCE_LOCAL)
@@ -321,22 +405,27 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     }
 
     // Clipboard history owns database rows, not the source documents referenced by their URIs.
-    suspend fun finishDelete(ids: List<Int>): Set<String> = clbDb.withTransaction {
+    suspend fun finishDelete(ids: List<Int>): Set<String> = mutex.withLock {
         val suppressed = linkedSetOf<String>()
-        ids.chunked(ID_BATCH_SIZE).forEach { batch ->
-            clbDao.deletedBySource(batch, ClipboardEntry.SOURCE_REMOTE)
-                .mapNotNullTo(suppressed) { it.remoteSuppressionContent() }
-            clbDao.realDelete(batch)
+        val removedMedia = clbDb.withTransaction {
+            var removed = false
+            ids.chunked(ID_BATCH_SIZE).forEach { batch ->
+                clbDao.deletedBySource(batch, ClipboardEntry.SOURCE_REMOTE)
+                    .mapNotNullTo(suppressed) { it.remoteSuppressionContent() }
+                if (!removed) removed = clbDao.hasDeletedMedia(batch)
+                clbDao.realDelete(batch)
+            }
+            removed
         }
+        if (removedMedia) pruneMediaCache()
         suppressed
     }
 
-    suspend fun nukeTable() {
-        withContext(coroutineContext) {
-            clbDb.clearAllTables()
-            clearLastEntry()
-            updateItemCount()
-        }
+    suspend fun clearHistory() = mutex.withLock {
+        clbDao.clearUnfiled()
+        clearLastEntry()
+        pruneMediaCache()
+        updateItemCount()
     }
 
     suspend fun importRemoteEntry(
@@ -419,10 +508,10 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         }
     }
 
-    private suspend fun removeOutdated() {
+    private suspend fun removeOutdated(): Boolean {
         clbDao.trimTextHistory(ClipboardEntry.SOURCE_LOCAL, localLimitPref.getValue().coerceAtLeast(0))
         clbDao.trimTextHistory(ClipboardEntry.SOURCE_REMOTE, remoteLimitPref.getValue().coerceAtLeast(0))
-        clbDao.trimMediaHistory(mediaLimitPref.getValue().coerceAtLeast(0))
+        return clbDao.trimMediaHistory(mediaLimitPref.getValue().coerceAtLeast(0)) > 0
     }
 
     private fun ClipboardEntry.remoteSuppressionContent(): String? {

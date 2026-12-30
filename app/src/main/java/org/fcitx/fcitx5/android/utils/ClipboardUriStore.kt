@@ -59,13 +59,28 @@ object ClipboardUriStore {
     private fun cacheUri(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, file)
 
+    private fun retainedPrefix(context: Context) =
+        "content://" + context.packageName + FILE_PROVIDER_SUFFIX + "/clipboard_retained/"
+
+    /** Android may evict cache files even while their history rows are protected. */
+    internal fun retain(context: Context, raw: String): String {
+        if (raw.startsWith(retainedPrefix(context))) return raw
+        val uri = requireNotNull(raw.toClipboardUriOrNull())
+        val name = resolveDisplayName(context, uri, resolveMimeType(context, uri))
+        val file = requireNotNull(openInputStreamWithRetry(context, uri)).use {
+            ClipboardMediaCache.copy(context.filesDir, name, it)
+        }
+        return cacheUri(context, file).toString()
+    }
+
     internal fun prune(context: Context, active: List<String>) {
-        val prefix = "content://" + context.packageName + FILE_PROVIDER_SUFFIX +
-            "/" + ClipboardMediaCache.DIRECTORY + "/"
-        val paths = active.mapNotNullTo(mutableSetOf()) {
+        fun paths(prefix: String) = active.mapNotNullTo(mutableSetOf()) {
             if (it.startsWith(prefix)) Uri.decode(it.removePrefix(prefix)) else null
         }
-        ClipboardMediaCache.prune(context.cacheDir, paths)
+        val cache = "content://" + context.packageName + FILE_PROVIDER_SUFFIX +
+            "/" + ClipboardMediaCache.DIRECTORY + "/"
+        ClipboardMediaCache.prune(context.cacheDir, paths(cache))
+        ClipboardMediaCache.prune(context.filesDir, paths(retainedPrefix(context)), keepUnused = 0)
     }
 
     internal fun openInputStream(context: Context, uri: Uri) = when (uri.scheme?.lowercase(Locale.ROOT)) {

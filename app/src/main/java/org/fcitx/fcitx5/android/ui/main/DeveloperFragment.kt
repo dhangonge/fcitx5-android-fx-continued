@@ -120,11 +120,11 @@ class DeveloperFragment : PaddingPreferenceFragment() {
             addPreference(R.string.clear_clb_db) {
                 MaterialAlertDialogBuilder(context)
                     .setTitle(R.string.clear_clb_db)
-                    .setMessage(R.string.clear_clp_db_confirm)
+                    .setMessage(R.string.clipboard_clear_unfiled_confirm)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
                         lifecycleScope.launch {
                             withContext(Dispatchers.IO) {
-                                ClipboardManager.nukeTable()
+                                ClipboardManager.clearHistory()
                             }
                             context.toast(R.string.done)
                         }

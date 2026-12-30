@@ -83,6 +83,7 @@ class ClipboardWindow(
     private val clipboardEntryRadius by ThemeManager.prefs.clipboardEntryRadius
 
     private var currentCategory = initialCategory ?: ClipboardCategory.All
+    private var tabsJob: Job? = null
     private var adapterSubmitJob: Job? = null
     private val pasteJob by lazy { ClipboardPasteJob(service.lifecycleScope) }
 
@@ -252,14 +253,15 @@ class ClipboardWindow(
             ClipboardCategory.Local -> ClipboardManager.localTextEntries()
             ClipboardCategory.Media -> ClipboardManager.mediaEntries()
             ClipboardCategory.Remote -> ClipboardManager.remoteEntries()
+            is ClipboardCategory.Custom -> ClipboardManager.groupEntries(category.id)
         }
     }
 
     private fun submitCategory(category: ClipboardCategory) {
+        ui.setSelectedCategory(category)
         if (currentCategory == category && adapterSubmitJob?.isActive == true) return
         currentCategory = category
         lastCategory = category.name
-        ui.setSelectedCategory(category)
         adapterSubmitJob?.cancel()
         adapterSubmitJob = service.lifecycleScope.launch {
             entriesPager(category).flow.collectLatest {
@@ -311,7 +313,11 @@ class ClipboardWindow(
                 }
             }
             searchButton.setOnClickListener {
-                service.inputView?.openClipboardSearch()
+                val category = currentCategory
+                val draft = if (category is ClipboardCategory.Custom) {
+                    ClipboardSearchDraft(ClipboardSearchInputState(), category, true, false, null)
+                } else null
+                service.inputView?.openClipboardSearch(draft)
             }
             settingsButton.setOnClickListener {
                 AppUtil.launchMainToRoute(context, SettingsRoute.Clipboard)
@@ -338,6 +344,7 @@ class ClipboardWindow(
                     }
                 }
             }).isEnabled = false
+            menu.add(R.string.clipboard_keep_filed).isEnabled = false
             menu.add(android.R.string.cancel)
             menu.item(android.R.string.ok) {
                 service.lifecycleScope.launch {
@@ -368,13 +375,19 @@ class ClipboardWindow(
             val empty = it.append.endOfPaginationReached && adapter.itemCount < 1
             stateMachine.push(ClipboardDbUpdated, ClipboardDbEmpty to empty)
         }
-        submitCategory(currentCategory)
+        tabsJob = service.lifecycleScope.launch {
+            ClipboardManager.tabs().collectLatest { tabs ->
+                ui.categories.bind(tabs)
+                submitCategory(tabs.fallback(currentCategory))
+            }
+        }
         clipboardEnabledPref.registerOnChangeListener(clipboardEnabledListener)
     }
 
     override fun onDetached() {
         pasteJob.cancel()
         clipboardEnabledPref.unregisterOnChangeListener(clipboardEnabledListener)
+        tabsJob?.cancel()
         adapter.onDetached()
         adapterSubmitJob?.cancel()
         promptMenu?.dismiss()

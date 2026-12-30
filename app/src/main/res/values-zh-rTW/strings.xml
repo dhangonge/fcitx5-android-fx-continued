@@ -970,4 +970,21 @@
     <string name="library_down">下移</string>
     <string name="library_group_invalid">請輸入非空且不重複的名稱。</string>
     <string name="phrase_transfer">匯入或匯出常用語</string>
+    <string name="clipboard_group">分類</string>
+    <string name="clipboard_manage_groups">管理分類</string>
+    <string name="clipboard_visible_groups">顯示系統分類</string>
+    <string name="clipboard_one_category">至少保留一個系統分類。</string>
+    <string name="clipboard_add_group">新增分類</string>
+    <string name="clipboard_rename_group">重新命名分類</string>
+    <string name="clipboard_delete_group">刪除分類</string>
+    <string name="clipboard_remove_group_confirm">刪除此分類？項目和其他分類都會保留。未分類的項目將重新受歷史上限約束。</string>
+    <string name="clipboard_file_items">分類</string>
+    <string name="clipboard_file_hint">為 %1$d 筆記錄選擇分類。清空歷史或調整上限時，會保留已分類的記錄。</string>
+    <string name="clipboard_organize_hint">拖曳調整分類順序。長按剪貼簿項目可分類，批次操作請在搜尋中點選「多選」。</string>
+    <string name="clipboard_add_selected">加入所選分類</string>
+    <string name="clipboard_remove_selected">移出所選分類</string>
+    <string name="clipboard_group_failure">分類未更新，請檢查項目和檔案是否可用。</string>
+    <string name="clipboard_group_results">此分類內找到 %1$d 筆</string>
+    <string name="clipboard_clear_unfiled_confirm">清空未分類的記錄（含未分類的收藏）？自訂分類中的項目會保留。</string>
+    <string name="clipboard_keep_filed">保留自訂分類中的項目。</string>
 </resources>

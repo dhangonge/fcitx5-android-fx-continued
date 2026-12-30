@@ -102,7 +102,7 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         setTextColor(theme.altKeyTextColor)
     }
 
-    private val categories = ClipboardCategoryBar(ctx, theme)
+    internal val categories = ClipboardCategoryBar(ctx, theme)
 
     val recyclerView = recyclerView {
         addItemDecoration(SpacesItemDecoration(dp(4)))
@@ -209,6 +209,7 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
 
     internal val selectAllButton = ClipboardButton(ctx, theme, R.string.clipboard_search_select_all)
     internal val invertSelectionButton = ClipboardButton(ctx, theme, R.string.clipboard_search_invert_selection)
+    internal val fileButton = ClipboardButton(ctx, theme, R.string.clipboard_file_items)
     internal val batchPinButton = ClipboardButton(ctx, theme, R.string.clipboard_search_batch_pin)
     internal val batchUnpinButton = ClipboardButton(ctx, theme, R.string.clipboard_search_batch_unpin)
     internal val batchDeleteButton = ClipboardButton(ctx, theme, R.string.clipboard_search_batch_delete).apply {
@@ -217,7 +218,7 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
 
     private val selectionBar = clipboardButtonRow(
         ctx,
-        listOf(selectAllButton, invertSelectionButton, batchPinButton, batchUnpinButton, batchDeleteButton)
+        listOf(selectAllButton, invertSelectionButton, fileButton, batchPinButton, batchUnpinButton, batchDeleteButton)
     ).apply {
         visibility = View.GONE
     }
@@ -286,7 +287,7 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
             dragHandle.text = ctx.getString(R.string.clipboard_search_selected_count, count)
         }
         val enabled = count > 0
-        listOf(batchPinButton, batchUnpinButton, batchDeleteButton).forEach { button ->
+        listOf(fileButton, batchPinButton, batchUnpinButton, batchDeleteButton).forEach { button ->
             button.isEnabled = enabled
             button.alpha = if (enabled) 1f else 0.4f
         }

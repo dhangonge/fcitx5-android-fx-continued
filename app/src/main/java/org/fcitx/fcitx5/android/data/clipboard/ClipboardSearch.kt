@@ -34,7 +34,7 @@ fun searchMediaEntries(
                 ClipboardCategory.Local -> false
                 ClipboardCategory.Favorites -> it.pinned
                 ClipboardCategory.Remote -> it.source == ClipboardEntry.SOURCE_REMOTE
-                ClipboardCategory.All, ClipboardCategory.Media -> true
+                ClipboardCategory.All, ClipboardCategory.Media, is ClipboardCategory.Custom -> true
             }
         }
         .filter {

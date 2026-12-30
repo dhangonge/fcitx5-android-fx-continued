@@ -238,6 +238,9 @@ abstract class ClipboardAdapter(
             if (entry.isImage()) {
                 add(EntryMenuRow(R.string.clipboard_copy_image, R.drawable.ic_baseline_content_copy_24) { onCopyImage(entry) })
             }
+            add(EntryMenuRow(R.string.clipboard_file_items, R.drawable.ic_baseline_list_alt_24) {
+                org.fcitx.fcitx5.android.ui.main.ClipboardCategoryActivity.open(ctx, listOf(entry.id))
+            })
             if (entry.pinned) {
                 add(EntryMenuRow(R.string.remove_from_favorites, R.drawable.ic_outline_push_pin_24) { onUnpin(entry.id) })
             } else {

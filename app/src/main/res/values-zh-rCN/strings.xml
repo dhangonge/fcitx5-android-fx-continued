@@ -972,4 +972,21 @@
     <string name="library_down">下移</string>
     <string name="library_group_invalid">请输入非空且不重复的名称。</string>
     <string name="phrase_transfer">导入或导出常用语</string>
+    <string name="clipboard_group">分类</string>
+    <string name="clipboard_manage_groups">管理分类</string>
+    <string name="clipboard_visible_groups">显示系统分类</string>
+    <string name="clipboard_one_category">至少保留一个系统分类。</string>
+    <string name="clipboard_add_group">新建分类</string>
+    <string name="clipboard_rename_group">重命名分类</string>
+    <string name="clipboard_delete_group">删除分类</string>
+    <string name="clipboard_remove_group_confirm">删除该分类？条目和其他分类都会保留。没有分类的条目将重新受历史限额约束。</string>
+    <string name="clipboard_file_items">归类</string>
+    <string name="clipboard_file_hint">为 %1$d 条记录选择分类。清空历史或调整限额时，会保留已归类的记录。</string>
+    <string name="clipboard_organize_hint">拖动调整分类顺序。长按剪贴板条目可归类，批量操作请在搜索中点「多选」。</string>
+    <string name="clipboard_add_selected">加入所选分类</string>
+    <string name="clipboard_remove_selected">移出所选分类</string>
+    <string name="clipboard_group_failure">分类未更新，请检查条目和文件是否可用。</string>
+    <string name="clipboard_group_results">此分类内找到 %1$d 条</string>
+    <string name="clipboard_clear_unfiled_confirm">清空未归类的记录（含未归类的收藏）？自定义分类中的条目会保留。</string>
+    <string name="clipboard_keep_filed">保留自定义分类中的条目。</string>
 </resources>

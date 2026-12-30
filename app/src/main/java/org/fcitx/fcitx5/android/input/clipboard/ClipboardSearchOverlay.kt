@@ -89,7 +89,8 @@ class ClipboardSearchOverlay(
         })
     }
     private var searchJob: Job? = null
-    private var selectedCategory = ClipboardCategory.Local
+    private var tabsJob: Job? = null
+    private var selectedCategory: ClipboardCategory = ClipboardCategory.Local
     private var categoryExplicitlySelected = false
     private val undo = ClipboardUndo(root, theme, scope) { onInputChanged(force = true) }
     private var session = 0
@@ -137,6 +138,13 @@ class ClipboardSearchOverlay(
         }
         ui.selectAllButton.setOnClickListener { adapter.selectAll() }
         ui.invertSelectionButton.setOnClickListener { adapter.invertSelection() }
+        ui.fileButton.setOnClickListener {
+            val ids = adapter.selectedEntryIds()
+            if (ids.isNotEmpty()) {
+                org.fcitx.fcitx5.android.ui.main.ClipboardCategoryActivity.open(context, ids)
+                requestDismiss(ClipboardSearchDismissReason.Explicit)
+            }
+        }
         ui.batchDeleteButton.setOnClickListener { batchDelete() }
         ui.batchPinButton.setOnClickListener { batchSetPinned(true) }
         ui.batchUnpinButton.setOnClickListener { batchSetPinned(false) }
@@ -173,6 +181,20 @@ class ClipboardSearchOverlay(
         searchingPhrases = draft?.phrases == true
         phraseGroup = draft?.groupId
         ui.setPhraseMode(searchingPhrases)
+        tabsJob?.cancel()
+        if (!searchingPhrases) {
+            tabsJob = scope.launch {
+                ClipboardManager.tabs().collect { tabs ->
+                    ui.categories.bind(tabs)
+                    val valid = tabs.fallback(selectedCategory)
+                    ui.setSelectedCategory(valid)
+                    if (valid != selectedCategory) {
+                        selectedCategory = valid
+                        onInputChanged(force = true)
+                    }
+                }
+            }
+        }
         if (searchingPhrases) {
             ui.recyclerView.layoutManager = LinearLayoutManager(context)
             ui.recyclerView.adapter = phraseAdapter
@@ -191,6 +213,7 @@ class ClipboardSearchOverlay(
         ui.dragHandle.removeCallbacks(activateDrag)
         dragActivated = false
         session++
+        tabsJob?.cancel()
         searchJob?.cancel()
         searchJob = null
         lastSearch = null
@@ -320,6 +343,7 @@ class ClipboardSearchOverlay(
                 val status = if (result.usedAutomaticFallback) {
                     R.string.clipboard_search_auto_all_results
                 } else when (result.category) {
+                    is ClipboardCategory.Custom -> R.string.clipboard_group_results
                     ClipboardCategory.All -> R.string.clipboard_search_all_results
                     ClipboardCategory.Favorites -> R.string.clipboard_search_favorite_results
                     ClipboardCategory.Local -> R.string.clipboard_search_local_results
