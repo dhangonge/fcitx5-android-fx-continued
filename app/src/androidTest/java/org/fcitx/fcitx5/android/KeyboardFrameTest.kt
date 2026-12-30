@@ -75,8 +75,8 @@ class KeyboardFrameTest {
             input.fcitx.runOnReady {
                 val enabled = enabledIme().map { it.uniqueName }
                 val previous = currentIme().uniqueName
-                if ("pinyin" !in enabled) setEnabledIme((enabled + "pinyin").toTypedArray())
-                activateIme("pinyin")
+                // Let subtype synchronization on Android 14+ finish before measuring.
+                setEnabledIme(arrayOf("pinyin", "shuangpin"))
                 val saved = getAddonConfig("pinyin")["cfg"]
                 try {
                     setAddonConfig("pinyin", RawConfig(arrayOf(
@@ -84,6 +84,13 @@ class KeyboardFrameTest {
                         RawConfig("Prediction", false),
                         RawConfig("PreeditMode", "Do not show")
                     )))
+                    input.service.postFcitxJob { activateIme("pinyin") }.join()
+                    withTimeout(10000) {
+                        do {
+                            if (currentIme().uniqueName != "pinyin") activateIme("pinyin")
+                            delay(200)
+                        } while (currentIme().uniqueName != "pinyin")
+                    }
                     instrumentation.waitForIdleSync()
                     assertEquals("pinyin", currentIme().uniqueName)
                     val line = withContext(Dispatchers.Main) {

@@ -29,10 +29,9 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
-    <!-- remove intent queries merged from library manifest (namely Android-Image-Cropper) -->
-    <queries tools:node="removeAll" />
-
-    <queries>
+    <!-- Keep the host's plugin queries when merging a flavor/debug overlay, and
+         exclude unrelated queries brought in by libraries. -->
+    <queries tools:node="replace">
         <intent>
             <action android:name="${applicationId}.plugin.MANIFEST" />
         </intent>
