@@ -930,10 +930,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     internal suspend fun exportClipboardImage(entry: ClipboardEntry, share: Boolean) {
         if (!entry.isImage()) return
-        val generation = inputSessionGeneration
+        val session = interactionSession
         try {
             val content = clipboardContent.prepare(entry)
-            if (generation != inputSessionGeneration || !currentInputStarted || !isInputViewShown) return
+            if (session != interactionSession || !currentInputStarted || !isInputViewShown) return
             if (content != null) {
                 content.export(this, entry, share)
                 return
@@ -943,7 +943,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         } catch (_: Exception) {
             // The cache or the target application may have disappeared.
         }
-        if (generation == inputSessionGeneration && isInputViewShown) {
+        if (session == interactionSession && isInputViewShown) {
             Toast.makeText(this, R.string.clipboard_image_unavailable, Toast.LENGTH_SHORT).show()
         }
     }
@@ -953,18 +953,18 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         val committed = if (entry.isUriEntry()) {
             val editor = currentInputEditorInfo ?: return false
             val connection = currentInputConnection ?: return false
-            val generation = inputSessionGeneration
-            val result = clipboardContent.paste(entry, editor, connection) {
-                generation == inputSessionGeneration && currentInputConnection === connection &&
+            val session = interactionSession
+            fun isCurrent() =
+                session == interactionSession && currentInputConnection === connection &&
                     currentInputEditorInfo === editor && isInputViewShown && currentInputStarted
-            }
+            val result = clipboardContent.paste(entry, editor, connection, ::isCurrent)
             when (result) {
                 ClipboardPasteResult.Committed -> true
                 ClipboardPasteResult.Stale -> false
                 else -> {
                     if (entry.isImage() && result != ClipboardPasteResult.Failed) {
                         showDialog(imagePasteFallback(inputView?.context ?: this) { share ->
-                            if (generation == inputSessionGeneration && currentInputConnection === connection) {
+                            if (isCurrent()) {
                                 lifecycleScope.launch { exportClipboardImage(entry, share) }
                             }
                         })
@@ -1640,10 +1640,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         interactionSession++
         val previous = lastStartedEditorInfo
-        if (!restarting || previous?.packageName != attribute.packageName) clipboardContent.finishInput()
         val sameField = restarting && previous != null && !previous.packageName.isNullOrBlank() &&
             previous.packageName == attribute.packageName && previous.fieldId == attribute.fieldId &&
             previous.fieldName == attribute.fieldName
+        if (!sameField) clipboardContent.finishInput()
         val sameEditor = sameField && previous != null && previous.inputType == attribute.inputType &&
             previous.imeOptions == attribute.imeOptions
         val voiceActive = VoiceInputProviderManager.isActive()
