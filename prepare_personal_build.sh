@@ -28,7 +28,12 @@ prebuilt_pin=$(git ls-tree HEAD -- lib/fcitx5/src/main/cpp/prebuilt | awk '{prin
 pushd lib/fcitx5/src/main/cpp/prebuilt
 git remote add gh https://github.com/fxliang/prebuilt.git || git remote set-url gh https://github.com/fxliang/prebuilt.git
 git fetch -v gh master
-git checkout gh/master
+if [[ -n "${INPUT_REPLAY_PREBUILT:-}" ]]; then
+    git fetch gh "$INPUT_REPLAY_PREBUILT" || exit 1
+    git checkout --detach "$INPUT_REPLAY_PREBUILT" || exit 1
+else
+    git checkout gh/master
+fi
 git fetch -v origin "$prebuilt_pin" || true
 git checkout "$prebuilt_pin" -- nlohmann_json || echo "WARNING: failed to restore prebuilt nlohmann_json"
 popd

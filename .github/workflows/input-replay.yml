@@ -25,6 +25,8 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v4
       - name: Prepare native dependencies
+        env:
+          INPUT_REPLAY_PREBUILT: bbe671fec9bec6ce553fdd9d180f716623cec814
         run: |
           sudo apt-get update
           sudo apt-get install -y extra-cmake-modules gettext
