@@ -6,6 +6,8 @@ package org.fcitx.fcitx5.android
 
 import android.os.SystemClock
 import android.util.Log
+import org.fcitx.fcitx5.android.core.CapabilityFlag
+import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.core.data.DataManager
@@ -13,6 +15,7 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.FcitxKeyAction
 import org.fcitx.fcitx5.android.input.keyboard.PinyinTouch
 import org.fcitx.fcitx5.android.ui.main.settings.im.PinyinModelStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
@@ -61,6 +64,48 @@ class PinyinQualityTest {
             })
         }
         assertTrue("No missing target recovered", gained.isNotEmpty())
+        verifyFallbacks(gained.map { slips[it] }.firstOrNull { it.position < it.raw.lastIndex } ?: slips[5])
+    }
+
+    private suspend fun FcitxAPI.verifyFallbacks(sample: PinyinSamples.Case) {
+        val keys = sample.input(slip = true)
+        suspend fun type(
+            touch: Boolean, changeSession: Boolean = false, guard: () -> Boolean = { true }
+        ): List<Pair<String, String>> {
+            reset()
+            keys.forEachIndexed { i, c ->
+                val key = FcitxKeyAction(c.toString())
+                if (!touch) {
+                    sendKey(key.act, key.states.states, key.code, key.up)
+                } else {
+                    val session = if (changeSession && i > sample.position) 2L else 1L
+                    val side = PinyinTouch.side(sample.x(i, true), 50f, 100, 100)
+                    val added = sendPinyinTap(key.act, key.code, side, session) { i < keys.lastIndex || guard() }
+                    if (i == keys.lastIndex) assertFalse("Fallback inserted a suggestion", added)
+                }
+            }
+            return getCandidates(0, 16).map { it.text to it.comment }
+        }
+        val base = type(false)
+        assertTrue(base.isNotEmpty() && base.none { it.first == sample.target })
+        assertEquals(base, type(true) { false })
+        // A newer key can arrive between dispatch of the raw letter and the dictionary lookup.
+        var checks = 0
+        assertEquals(base, type(true) { ++checks == 1 })
+        if (sample.position < keys.lastIndex) assertEquals(base, type(true, changeSession = true))
+        try {
+            for (flag in listOf(CapabilityFlag.Sensitive, CapabilityFlag.Password)) {
+                reset()
+                setCapFlags(CapabilityFlags(CapabilityFlags.DefaultFlags.flags or flag.flag))
+                assertEquals(type(false), type(true))
+            }
+        } finally {
+            reset()
+            setCapFlags(CapabilityFlags.DefaultFlags)
+        }
+        configure("None")
+        assertEquals(type(false), type(true))
+        Log.i("InputReplay", "Touch fallbacks matched ordinary keys for stale, private and disabled inputs")
     }
 
     private fun verifyAsset(name: String, expected: String) {
