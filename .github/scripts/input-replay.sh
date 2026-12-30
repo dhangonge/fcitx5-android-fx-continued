@@ -11,7 +11,7 @@ adb shell settings put global animator_duration_scale 1
 output=$(mktemp)
 run_replay() {
     adb logcat -c
-    adb shell am instrument -w -r -e class "org.fcitx.fcitx5.android.$1" \
+    adb shell am instrument -w -r -e isolatedIme true -e class "org.fcitx.fcitx5.android.$1" \
         org.fcitx.fcitx5.android.fx.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
     adb logcat -d -s InputReplay:I '*:S'
     grep -Eq '^OK \([1-9][0-9]* tests?\)' "$output"
@@ -19,3 +19,10 @@ run_replay() {
 # No text selection or learned history before the quality measurement.
 run_replay PinyinQualityTest
 run_replay InputReplayTest
+
+# Only on this disposable emulator, select our debug IME to exercise its actual service window.
+component=org.fcitx.fcitx5.android.fx.debug/org.fcitx.fcitx5.android.input.FcitxInputMethodService
+adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell ime enable "$component"
+adb shell ime set "$component"
+run_replay KeyboardFrameTest
