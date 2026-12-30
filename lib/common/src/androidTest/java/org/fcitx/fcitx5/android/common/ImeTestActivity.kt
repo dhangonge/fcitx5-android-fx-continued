@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
@@ -57,10 +58,19 @@ class ImeTestActivity : Activity() {
         }
         fields.addView(plain)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-            fields.addView(MediaEditor("image/png", false, "仅接收 PNG"))
-            fields.addView(MediaEditor("image/*", false, "接收图片"))
-            fields.addView(MediaEditor("image/*", false, "接收图片，未声明类型", advertise = false))
-            fields.addView(MediaEditor("image/*", true, "声明支持图片，但拒绝提交"))
+            val fixtures = listOf(
+                MediaEditor("image/png", false, "仅接收 PNG"),
+                MediaEditor("image/*", false, "接收图片"),
+                MediaEditor("image/*", false, "接收图片，未声明类型", advertise = false),
+                MediaEditor("image/*", true, "声明支持图片，但拒绝提交")
+            )
+            fixtures.forEach { fields.addView(it) }
+            fixtures.getOrNull(intent.getIntExtra("fixture", -1))?.let { editor ->
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                editor.requestFocus()
+                editor.post { getSystemService(InputMethodManager::class.java)?.showSoftInput(editor, 0) }
+            }
         }
         setContentView(ScrollView(this).apply { addView(fields) })
     }

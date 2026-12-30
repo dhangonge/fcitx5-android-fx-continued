@@ -37,7 +37,8 @@ jobs:
       - name: Build debug keyboard, model plugin and instrumentation
         run: |
           ./gradlew -PbuildABI=x86_64 -PmainApplicationId=org.fcitx.fcitx5.android.fx.debug \
-            :app:assembleFxDebug :app:assembleFxDebugAndroidTest :plugin:pinyin-lm:assembleDebug
+            :app:assembleFxDebug :app:assembleFxDebugAndroidTest :plugin:pinyin-lm:assembleDebug \
+            :lib:common:assembleDebugAndroidTest
           apkanalyzer manifest print app/build/outputs/apk/fx/debug/*.apk | sed -n '/<queries>/,/<\/queries>/p'
           unzip -l plugin/pinyin-lm/build/outputs/apk/debug/*.apk | grep -E 'assets/(descriptor.json|usr/share/libime/)'
           unzip -p plugin/pinyin-lm/build/outputs/apk/debug/*.apk assets/descriptor.json | grep zh_CN.lm
