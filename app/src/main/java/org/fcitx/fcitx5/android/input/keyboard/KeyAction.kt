@@ -68,7 +68,8 @@ sealed class KeyAction {
         val act: String,
         val code: Int = ScancodeMapping.charToScancode(act[0]),
         val states: KeyStates = KeyStates.Virtual,
-        val up: Boolean = false
+        val up: Boolean = false,
+        val touch: PinyinTouch? = null
     ) : KeyAction()
 
     data class SymAction(val sym: KeySym, val states: KeyStates = KeyStates.Virtual) : KeyAction()

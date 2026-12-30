@@ -247,6 +247,10 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "space_key_label_mode",
             SpaceKeyLabelMode.Default
         )
+        val pinyinTouchCorrection = switch(
+            R.string.pinyin_touch_correction, "pinyin_touch_correction", false,
+            R.string.pinyin_touch_correction_summary
+        )
         val spaceSwipeMoveCursor =
             switch(R.string.space_swipe_move_cursor, "space_swipe_move_cursor", true)
         val showLangSwitchKey =

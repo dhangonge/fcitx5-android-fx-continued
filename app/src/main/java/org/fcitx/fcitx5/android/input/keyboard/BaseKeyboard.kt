@@ -136,6 +136,7 @@ abstract class BaseKeyboard(
 
     var popupActionListener: PopupActionListener? = null
 
+    private var qwerty = false
     private val letters = LetterTapOrder<KeyAction.FcitxKeyAction> { onAction(it) }
     private var releasePosted = false
     private val releaseLetters = Runnable {
@@ -405,6 +406,7 @@ abstract class BaseKeyboard(
         lastSplitState = splitKeyboard
         lastSplitGap = splitKeyboardManager.gapPercent / 100f
         val sourceRows = keyLayout
+        qwerty = this is TextKeyboard && !splitKeyboard && PinyinTouch.isQwerty(sourceRows)
         val originalHeights = resolveRowHeightPercents(sourceRows)
         val existingNumberRow = NumberRowKeys.alreadyPresent(sourceRows)
         val addNumberRow = !existingNumberRow && sourceRows.isNotEmpty() && showNumberRow()
@@ -1512,6 +1514,7 @@ abstract class BaseKeyboard(
         if (view.trackingTouch) view.cancelGestures()
         view.allowEdgeReturn = false
         view.onTouchStarted = null
+        view.onTapConfirmed = null
         view.onTapInterrupted = null
         view.onTouchFinished = null
         view.setOnClickListener(null)
@@ -1542,10 +1545,25 @@ abstract class BaseKeyboard(
                     ) {
                         view.allowEdgeReturn = true
                         view.onTouchStarted = { letters.begin(view.id) }
-                        view.onTouchFinished = { finishLetter(view.id) }
+                        var touch: PinyinTouch? = null
+                        if (this is TextKeyboard && qwerty && view.def is KeyDef.Appearance.AltText) {
+                            view.onTapConfirmed = { x, y ->
+                                if (prefs.keyboard.pinyinTouchCorrection.getValue() && acceptsPinyinTaps()) {
+                                    val service = getService()
+                                    if (service != null && service.allowsPinyinTouch()) {
+                                        touch = PinyinTouch(service.interactionSession,
+                                            PinyinTouch.side(x, y, view.width, view.height))
+                                    }
+                                }
+                            }
+                        }
+                        view.onTouchFinished = {
+                            touch = null
+                            finishLetter(view.id)
+                        }
                         view.onTapInterrupted = view.onTouchFinished
                         view.setOnClickListener {
-                            letters.click(view.id, tap)
+                            letters.click(view.id, if (touch == null) tap else tap.copy(touch = touch))
                             if (!releasePosted && letters.hasDeferred) {
                                 releasePosted = postDelayed(releaseLetters, ViewConfiguration.getTapTimeout().toLong())
                             }

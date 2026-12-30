@@ -6,6 +6,7 @@
 
 #include <sys/stat.h>
 
+#include <chrono>
 #include <memory>
 #include <future>
 #include <fstream>
@@ -115,14 +116,48 @@ public:
     }
 
     void sendKey(fcitx::Key key, bool up, int timestamp) {
+        if (edge_.side) edge_ = {};
         p_frontend->call<fcitx::IAndroidFrontend::keyEvent>(key, up, timestamp);
     }
 
+    bool sendPinyinTap(fcitx::Key key, int side, int64_t session, const std::function<bool()> &current) {
+        if (!side && !edge_.side) {
+            sendKey(key, false, -1);
+            return false;
+        }
+        auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
+        auto *engine = pinyinEngine(ic);
+        if (!engine || p_instance->inputMethodEntry(ic)->uniqueName() != "pinyin" ||
+            ic->capabilityFlags().testAny(fcitx::CapabilityFlag::PasswordOrSensitive)) {
+            sendKey(key, false, -1);
+            return false;
+        }
+
+        // Only an uninterrupted sequence of observed taps in this exact composition
+        // can extend the hint. No copy of the user's input buffer is needed.
+        auto previous = ic->inputPanel().candidateList();
+        const auto now = std::chrono::steady_clock::now();
+        int distance = 0;
+        if (!side && previous && edge_.session == session && edge_.list.lock() == previous &&
+            edge_.expires > now && edge_.distance < 15) {
+            distance = edge_.distance + 1;
+            side = edge_.side;
+        }
+        sendKey(key, false, -1);
+        if (!side || !current() || pinyinEngine(ic) != engine) return false;
+        auto list = ic->inputPanel().candidateList();
+        if (!list || list == previous) return false;
+        edge_ = {list, now + std::chrono::seconds(4), session, side, distance};
+        return engine->call<fcitx::IAndroidPinyin::touch>(engine, ic, side, distance, current);
+    }
+
     bool select(int idx) {
+        edge_ = {};
         return p_frontend->call<fcitx::IAndroidFrontend::selectCandidate>(idx);
     }
 
     bool selectVisible(int idx, int64_t token) {
+        edge_ = {};
         return p_frontend->call<fcitx::IAndroidFrontend::selectVisibleCandidate>(idx, token);
     }
 
@@ -153,6 +188,7 @@ public:
     }
 
     bool movePanelCursor(int revision, int position) {
+        edge_ = {};
         if (revision != panelRevision_ || panelText_.empty()) return false;
         auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
         auto *engine = pinyinEngine(ic);
@@ -160,6 +196,7 @@ public:
     }
 
     void resetInputContext() {
+        edge_ = {};
         panelText_.clear();
         p_frontend->call<fcitx::IAndroidFrontend::resetInputContext>();
     }
@@ -406,23 +443,27 @@ public:
     }
 
     void focusInputContext(bool focus) {
+        edge_ = {};
         if (!p_frontend) return;
         if (!focus) panelText_.clear();
         p_frontend->call<fcitx::IAndroidFrontend::focusInputContext>(focus);
     }
 
     void activateInputContext(int uid, const std::string &pkgName) {
+        edge_ = {};
         if (!p_frontend) return;
         p_frontend->call<fcitx::IAndroidFrontend::activateInputContext>(uid, pkgName);
     }
 
     void deactivateInputContext(int uid) {
+        edge_ = {};
         if (!p_frontend) return;
         panelText_.clear();
         p_frontend->call<fcitx::IAndroidFrontend::deactivateInputContext>(uid);
     }
 
     void setCapabilityFlags(uint64_t flags) {
+        edge_ = {};
         if (!p_frontend) return;
         p_frontend->call<fcitx::IAndroidFrontend::setCapabilityFlags>(flags);
     }
@@ -506,6 +547,13 @@ private:
     fcitx::AddonInstance *p_unicode = nullptr;
     fcitx::AddonInstance *p_clipboard = nullptr;
 
+    struct Edge {
+        std::weak_ptr<fcitx::CandidateList> list;
+        std::chrono::steady_clock::time_point expires;
+        int64_t session = 0;
+        int side = 0;
+        int distance = 0;
+    } edge_;
     std::string panelText_;
     int panelRevision_ = 0;
 
@@ -829,6 +877,18 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_sendKeyToFcitxString(JNIEnv *env, jclas
                          fcitx::KeyStates(static_cast<uint32_t>(state)),
                          code + /* evdev offset */ 8};
     Fcitx::Instance().sendKey(parsedKey, up, timestamp);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_sendPinyinTapToFcitx(
+        JNIEnv *env, jclass, jstring key, jint state, jint code, jint side, jlong session, jobject guard) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
+    const fcitx::Key parsed{fcitx::Key::keySymFromString(CString(env, key)),
+                            fcitx::KeyStates(static_cast<uint32_t>(state)), code + 8};
+    const auto check = env->GetMethodID(env->GetObjectClass(guard), "isCurrent", "()Z");
+    return Fcitx::Instance().sendPinyinTap(parsed, side, session, [env, guard, check] {
+        return check && env->CallBooleanMethod(guard, check) == JNI_TRUE;
+    });
 }
 
 extern "C"

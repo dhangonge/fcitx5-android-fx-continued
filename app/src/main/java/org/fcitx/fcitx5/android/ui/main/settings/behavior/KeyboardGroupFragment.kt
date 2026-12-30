@@ -434,7 +434,7 @@ open class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
                 "swipe_symbol_behavior", "keep_keyboard_letters_uppercase",
                 "reset_keyboard_on_focus_change",
                 "space_long_press_behavior", "space_key_label_mode",
-                "space_swipe_move_cursor", "show_lang_switch_key",
+                "pinyin_touch_correction", "space_swipe_move_cursor", "show_lang_switch_key",
                 "lang_switch_key_behavior",
             ),
             GROUP_FEEDBACK to setOf(

@@ -97,6 +97,7 @@ import org.fcitx.fcitx5.android.input.cursor.canRetainEditorState
 import org.fcitx.fcitx5.android.input.cursor.compatibleTextEditor
 import org.fcitx.fcitx5.android.input.cursor.matchesRestartedComposition
 import org.fcitx.fcitx5.android.input.cursor.shouldSendEditorArrow
+import org.fcitx.fcitx5.android.input.keyboard.PinyinTouch
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
@@ -137,6 +138,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     // A verified restart can preserve the current list without rebinding its cells.
     internal fun isCurrentComposition(boundSession: Long) =
         boundSession in compositionStartedAt..interactionSession
+
+    internal fun allowsPinyinTouch(): Boolean {
+        val info = currentInputEditorInfo ?: return false
+        return currentInputStarted && isInputViewShown && currentInputConnection != null &&
+            inputView?.clipboardSearchActive == false &&
+            PinyinTouch.allowsEditor(info.inputType, info.imeOptions, info.privateImeOptions, capabilityFlags)
+    }
 
     internal fun movePanelCursor(session: Long, revision: Int, position: Int) {
         if (session != interactionSession || revision == 0) return

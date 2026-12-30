@@ -994,4 +994,6 @@
     <string name="layout_try_saved">试打已保存的键盘</string>
     <string name="layout_try_saved_detail">试打使用当前输入法及已保存的设置。未保存的改动仍只在预览中显示。离开时清空试打内容。</string>
     <string name="layout_try_here">在这里试打</string>
+    <string name="pinyin_touch_correction">拼音触点纠错（实验）</string>
+    <string name="pinyin_touch_correction_summary">内置全拼 26 键布局中，点到按键边缘时可补充相邻拼法的候选。保留原按键和首选词，触点不保存、不上传。</string>
 </resources>

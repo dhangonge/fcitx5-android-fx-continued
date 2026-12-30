@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.core.FcitxAPI
+import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
@@ -62,6 +63,7 @@ class CommonKeyActionListener :
     private val langSwitchKeyBehavior by kbdPrefs.langSwitchKeyBehavior
 
     private var backspaceSwipeState = Stopped
+    @Volatile private var latestKey = 0L
 
     // there should be a new fcitx API for this
     private suspend fun FcitxAPI.commitAndReset() {
@@ -89,15 +91,29 @@ class CommonKeyActionListener :
     }
 
     val listener by lazy {
-        KeyActionListener { action, _ ->
+        KeyActionListener { action, source ->
+            val sequence = ++latestKey
             // Pickers, expanded candidates and the toolbar also dispatch directly to this listener.
             if (service.inputView?.handleClipboardSearchKeyAction(action) == true) {
                 backspaceSwipeState = Stopped
                 return@KeyActionListener
             }
             when (action) {
-                is FcitxKeyAction -> service.postFcitxJob {
-                    sendKey(action.act, action.states.states, action.code, action.up)
+                is FcitxKeyAction -> {
+                    val touch = action.touch
+                    if (touch != null && source == KeyActionListener.Source.Keyboard &&
+                        !action.up && action.states == KeyStates.Virtual && service.allowsPinyinTouch()
+                    ) {
+                        service.postFcitxJob {
+                            if (touch.session != service.interactionSession) return@postFcitxJob
+                            sendPinyinTap(action.act, action.code, touch.side, touch.session) {
+                                latestKey == sequence && touch.session == service.interactionSession &&
+                                    kbdPrefs.pinyinTouchCorrection.getValue()
+                            }
+                        }
+                    } else service.postFcitxJob {
+                        sendKey(action.act, action.states.states, action.code, action.up)
+                    }
                 }
                 is SymAction -> service.postFcitxJob {
                     sendKey(action.sym, action.states)

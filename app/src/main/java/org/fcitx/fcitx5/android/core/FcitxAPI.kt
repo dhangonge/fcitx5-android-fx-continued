@@ -52,6 +52,9 @@ interface FcitxAPI {
 
     suspend fun sendKey(sym: KeySym, states: KeyStates, code: Int = 0, up: Boolean = false, timestamp: Int = -1)
 
+    /** Sends the original virtual letter once. True only when an additional suggestion was applied. */
+    suspend fun sendPinyinTap(key: String, code: Int, side: Int, session: Long, isCurrent: () -> Boolean): Boolean
+
     suspend fun select(idx: Int): Boolean
     suspend fun selectVisible(idx: Int, token: Long, session: Long, isCurrent: () -> Boolean): Boolean
     suspend fun isEmpty(): Boolean

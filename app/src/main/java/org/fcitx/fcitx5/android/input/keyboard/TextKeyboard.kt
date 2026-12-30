@@ -1021,6 +1021,9 @@ class TextKeyboard private constructor(
 
     private var capsState: CapsState = CapsState.None
 
+    internal fun acceptsPinyinTaps() = !isPreview && layoutState.ime?.uniqueName == "pinyin" &&
+        effectiveLayer == null && !isShowingNumericLayout() && !isDisplayCapsOn()
+
     private fun isDisplayCapsOn(): Boolean {
         return capsState != CapsState.None || isSimulatedCapsLockOn()
     }

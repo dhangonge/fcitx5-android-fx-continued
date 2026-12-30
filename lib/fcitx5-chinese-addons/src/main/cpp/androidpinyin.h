@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <functional>
 #include <fcitx/addoninstance.h>
 #include <fcitx/inputmethodengine.h>
 #include <fcitx/text.h>
@@ -13,3 +14,6 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidPinyin, panel,
 FCITX_ADDON_DECLARE_FUNCTION(AndroidPinyin, move,
                              bool(fcitx::InputMethodEngine *, fcitx::InputContext *,
                                   const std::string &, int))
+FCITX_ADDON_DECLARE_FUNCTION(AndroidPinyin, touch,
+                             bool(fcitx::InputMethodEngine *, fcitx::InputContext *,
+                                  int, int, const std::function<bool()> &))

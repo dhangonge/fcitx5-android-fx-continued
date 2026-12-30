@@ -103,6 +103,18 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     ) =
         withFcitxContext { sendKeySymToFcitx(sym.sym, states.toInt(), code, up, timestamp) }
 
+    override suspend fun sendPinyinTap(
+        key: String, code: Int, side: Int, session: Long, isCurrent: () -> Boolean
+    ): Boolean = withFcitxContext {
+        val states = KeyStates.Virtual.toInt()
+        if (side !in -1..1 || key.length != 1 || key[0] !in 'a'..'z' || !isCurrent()) {
+            sendKeyToFcitxString(key, states, code, false, -1)
+            false
+        } else {
+            sendPinyinTapToFcitx(key, states, code, side, session, TapGuard(isCurrent))
+        }
+    }
+
     override suspend fun select(idx: Int): Boolean = withFcitxContext { selectCandidate(idx) }
     override suspend fun selectVisible(idx: Int, token: Long, session: Long, isCurrent: () -> Boolean) =
         withFcitxContext {
@@ -278,6 +290,16 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun reloadFcitxConfig()
+
+        @Keep
+        private class TapGuard(private val check: () -> Boolean) {
+            fun isCurrent() = check()
+        }
+
+        @JvmStatic
+        private external fun sendPinyinTapToFcitx(
+            key: String, state: Int, code: Int, side: Int, session: Long, guard: TapGuard
+        ): Boolean
 
         @JvmStatic
         external fun sendKeyToFcitxString(

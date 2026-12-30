@@ -51,6 +51,7 @@ object SettingsCatalog {
         Item("reset_keyboard_on_focus_change", R.string.reset_keyboard_on_focus_change, "keyboard", "keys", SettingsTarget.Section("keys")),
         Item("space_long_press_behavior", R.string.space_long_press_behavior, "keyboard", "keys", SettingsTarget.Section("keys")),
         Item("space_key_label_mode", R.string.space_key_label_mode, "keyboard", "keys", SettingsTarget.Section("keys")),
+        Item("pinyin_touch_correction", R.string.pinyin_touch_correction, "keyboard", "keys", SettingsTarget.Section("keys")),
         Item("space_swipe_move_cursor", R.string.space_swipe_move_cursor, "keyboard", "keys", SettingsTarget.Section("keys")),
         Item("show_lang_switch_key", R.string.show_lang_switch_key, "keyboard", "keys", SettingsTarget.Section("keys")),
         Item("lang_switch_key_behavior", R.string.lang_switch_key_behavior, "keyboard", "keys", SettingsTarget.Section("keys")),

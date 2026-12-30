@@ -90,6 +90,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     private var maybeDoubleTap = false
 
     internal var onTouchStarted: (() -> Unit)? = null
+    internal var onTapConfirmed: ((Float, Float) -> Unit)? = null
     internal var onTapInterrupted: (() -> Unit)? = null
     internal var onTouchFinished: (() -> Unit)? = null
 
@@ -251,6 +252,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                 }
                 lastClickTime = now
             } else {
+                onTapConfirmed?.invoke(x, y)
                 performClick()
             }
         } finally {

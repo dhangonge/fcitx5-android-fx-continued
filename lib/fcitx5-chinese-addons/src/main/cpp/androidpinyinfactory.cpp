@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
  */
 #include "androidpinyin.h"
+#include "androidpinyintouch.h"
 #include "pinyin.h"
 #include <algorithm>
 #include <fcitx-utils/utf8.h>
@@ -84,6 +85,17 @@ public:
     }
 };
 
+class SuggestTouch final : public AddonFunctionAdaptorErasure<IAndroidPinyin::touch::Signature> {
+public:
+    bool callback(InputMethodEngine *engine, InputContext *ic, int side, int distance,
+                  const std::function<bool()> &current) override {
+        auto *state = activeState(engine, ic);
+        if (!state) return false;
+        return androidpinyin::suggest(static_cast<PinyinEngine *>(engine), ic, state->context_,
+                                      side, distance, current);
+    }
+};
+
 class AndroidPinyinFactory final : public AddonFactory {
 public:
     AddonInstance *create(AddonManager *manager) override {
@@ -91,12 +103,14 @@ public:
         auto engine = std::make_unique<PinyinEngine>(manager->instance());
         engine->registerCallback(IAndroidPinyin::panel::Name::data(), &panel_);
         engine->registerCallback(IAndroidPinyin::move::Name::data(), &move_);
+        engine->registerCallback(IAndroidPinyin::touch::Name::data(), &touch_);
         return engine.release();
     }
 
 private:
     ReadPanel panel_;
     MovePanelCursor move_;
+    SuggestTouch touch_;
 };
 
 } // namespace
