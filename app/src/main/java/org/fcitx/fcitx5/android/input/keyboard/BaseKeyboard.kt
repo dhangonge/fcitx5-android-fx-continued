@@ -20,6 +20,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.util.SparseArray
 import android.util.SparseIntArray
 import android.view.Gravity
 import android.view.KeyEvent
@@ -258,10 +259,10 @@ abstract class BaseKeyboard(
     private var lastSplitState = false
     private var lastSplitGap = 0f
 
-    private class TouchTarget(val view: KeyView)
-
     /** Active pointer targets for the custom touch dispatch workaround. */
-    private val touchTargets = hashMapOf<Int, TouchTarget>()
+    private val touchTargets = SparseArray<KeyView>(2)
+    private val windowLocation = IntArray(2)
+    private var interceptedDown: KeyView? = null
 
     /**
      * Find a key view by its type tag. Returns the first matching view or null if not found.
@@ -1678,17 +1679,17 @@ abstract class BaseKeyboard(
             }
         }
 
-        val (x, y) = intArrayOf(0, 0).also { getLocationInWindow(it) }
+        val (x, y) = windowLocation.also { getLocationInWindow(it) }
         bounds.set(x, y, x + width, y + height)
     }
 
     fun updateBounds() {
-        val (x, y) = intArrayOf(0, 0).also { getLocationInWindow(it) }
+        val (x, y) = windowLocation.also { getLocationInWindow(it) }
         bounds.set(x, y, x + width, y + height)
         if (::keyRows.isInitialized) {
             keyRows.forEach { row ->
-                row.children.forEach {
-                    (it as? KeyView)?.invalidateCachedBounds()
+                for (i in 0 until row.childCount) {
+                    (row.getChildAt(i) as? KeyView)?.invalidateCachedBounds()
                 }
             }
         }
@@ -1716,49 +1717,39 @@ abstract class BaseKeyboard(
         return result
     }
 
-    private fun findTargetChild(x: Float, y: Float): View? {
-        updateBounds()
-        val x1 = x.roundToInt() + bounds.left
-        val y1 = y.roundToInt() + bounds.top
-        return keyRows.asSequence().flatMap { it.children }.find {
-            if (it !is KeyView) false else it.isEnabled && it.bounds.contains(x1, y1)
-        }
-    }
-
-    /**
-     * HashMap of [PointerId (Int)][MotionEvent.getPointerId] to [TouchTarget]
-     * for custom touch event dispatching
-     */
     private fun releaseAllTouchTargets() {
-        while (touchTargets.isNotEmpty()) {
-            val id = touchTargets.keys.first()
-            touchTargets.remove(id)?.view?.cancelGestures()
+        interceptedDown = null
+        while (touchTargets.size() > 0) {
+            val index = touchTargets.size() - 1
+            val key = touchTargets.valueAt(index)
+            touchTargets.removeAt(index)
+            key.cancelGestures()
         }
     }
 
-    private fun findTouchTarget(event: MotionEvent, pointerIndex: Int): TouchTarget? {
+    private fun findTouchTarget(event: MotionEvent, pointerIndex: Int): KeyView? {
+        if (!::keyRows.isInitialized) return null
         updateBounds()
         val x = event.getX(pointerIndex).roundToInt() + bounds.left
         val y = event.getY(pointerIndex).roundToInt() + bounds.top
-        val key = keyRows.asSequence()
-            .flatMap { it.children }
-            .filterIsInstance<KeyView>()
-            .find { it.isEnabled && it.bounds.contains(x, y) }
-            ?: return null
-        return TouchTarget(key)
+        for (row in keyRows) {
+            for (i in 0 until row.childCount) {
+                val key = row.getChildAt(i) as? KeyView ?: continue
+                if (key.isEnabled && key.bounds.contains(x, y)) return key
+            }
+        }
+        return null
     }
 
     private fun dispatchMotionEventToTarget(
         event: MotionEvent,
         action: Int,
         pointerIndex: Int,
-        target: TouchTarget
+        target: KeyView
     ) {
-        val childLocationInWindow = intArrayOf(0, 0).also {
-            target.view.getLocationInWindow(it)
-        }
-        val childX = event.getX(pointerIndex) + bounds.left - childLocationInWindow[0]
-        val childY = event.getY(pointerIndex) + bounds.top - childLocationInWindow[1]
+        target.getLocationInWindow(windowLocation)
+        val childX = event.getX(pointerIndex) + bounds.left - windowLocation[0]
+        val childY = event.getY(pointerIndex) + bounds.top - windowLocation[1]
         val e = MotionEvent.obtain(
             event.downTime, event.eventTime, action,
             childX, childY, event.getPressure(pointerIndex), event.getSize(pointerIndex),
@@ -1766,7 +1757,7 @@ abstract class BaseKeyboard(
             event.deviceId, event.edgeFlags
         )
         try {
-            target.view.dispatchTouchEvent(e)
+            target.dispatchTouchEvent(e)
         } finally {
             e.recycle()
         }
@@ -1779,25 +1770,23 @@ abstract class BaseKeyboard(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         // Intercept only key presses for the workaround. Auxiliary bar RecyclerViews
         // must receive their own touch stream for scrolling and clicks.
-        return if (
-            vivoKeypressWorkaround &&
-            ev.actionMasked == MotionEvent.ACTION_DOWN &&
-            findTargetChild(ev.x, ev.y) != null
-        ) {
-            true
-        } else {
-            super.onInterceptTouchEvent(ev)
+        if (vivoKeypressWorkaround && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            // ViewGroup immediately dispatches this same down to onTouchEvent.
+            interceptedDown = findTouchTarget(ev, 0)
+            if (interceptedDown != null) return true
         }
+        return super.onInterceptTouchEvent(ev)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (vivoKeypressWorkaround) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    val intercepted = interceptedDown
                     releaseAllTouchTargets()
                     val pid = event.getPointerId(0)
-                    val target = findTouchTarget(event, 0) ?: return false
-                    touchTargets[pid] = target
+                    val target = intercepted ?: findTouchTarget(event, 0) ?: return false
+                    touchTargets.put(pid, target)
                     dispatchMotionEventToTarget(event, MotionEvent.ACTION_DOWN, 0, target)
                     return true
                 }
@@ -1805,8 +1794,8 @@ abstract class BaseKeyboard(
                     val i = event.actionIndex
                     val pid = event.getPointerId(i)
                     val target = findTouchTarget(event, i) ?: return true
-                    if (touchTargets.values.any { it.view === target.view }) return true
-                    touchTargets[pid] = target
+                    if (touchTargets.indexOfValue(target) >= 0) return true
+                    touchTargets.put(pid, target)
                     dispatchMotionEventToTarget(event, MotionEvent.ACTION_DOWN, i, target)
                     return true
                 }
