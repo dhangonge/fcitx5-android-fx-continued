@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -65,11 +67,17 @@ class ImeTestActivity : Activity() {
                 MediaEditor("image/*", false, "接收图片，未声明类型", advertise = false),
                 MediaEditor("image/*", true, "声明支持图片，但拒绝提交")
             )
-            fixtures.forEach { fields.addView(it) }
-            fixtures.getOrNull(intent.getIntExtra("fixture", -1))?.let { editor ->
+            val selected = fixtures.getOrNull(intent.getIntExtra("fixture", -1))
+            if (selected == null) {
+                fixtures.forEach { fields.addView(it) }
+            } else {
+                // Give the one editor under test the first focusable slot, even on small displays.
+                fields.removeView(restart)
+                fields.removeView(plain)
+                fields.addView(selected)
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
                     WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                replayEditor = editor
+                replayEditor = selected
             }
         }
         setContentView(ScrollView(this).apply { addView(fields) })
@@ -87,7 +95,10 @@ class ImeTestActivity : Activity() {
             var attempts = 0
             override fun run() {
                 if (!editor.hasWindowFocus() || !editor.hasFocus()) return
-                if (!imm.showSoftInput(editor, 0) && ++attempts < 30) editor.postDelayed(this, 150L)
+                if (Build.VERSION.SDK_INT >= 30 && editor.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) return
+                val requested = imm.showSoftInput(editor, 0)
+                if (attempts == 0) Log.i("InputReplay", "Editor requested IME=$requested")
+                if ((Build.VERSION.SDK_INT >= 30 || !requested) && ++attempts < 15) editor.postDelayed(this, 300L)
             }
         }
         editor.post(show)
@@ -108,8 +119,13 @@ class ImeTestActivity : Activity() {
         override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
             val base = super.onCreateInputConnection(outAttrs) ?: return null
             outAttrs.contentMimeTypes = if (advertise) arrayOf(mime) else null
+            if (intent.hasExtra("fixture")) {
+                outAttrs.fieldName = "media-" + intent.getIntExtra("fixture", -1)
+                Log.i("InputReplay", "Opened test media connection")
+            }
             return object : InputConnectionWrapper(base, false) {
                 override fun commitContent(info: InputContentInfo, flags: Int, opts: Bundle?): Boolean {
+                    if (intent.hasExtra("fixture")) Log.i("InputReplay", "Editor received commitContent")
                     if (reject || !info.description.hasMimeType(mime)) {
                         result.text = "拒收 ${++rejected} 次"
                         return false

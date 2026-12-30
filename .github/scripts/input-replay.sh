@@ -31,6 +31,7 @@ component=org.fcitx.fcitx5.android.fx.debug/org.fcitx.fcitx5.android.input.Fcitx
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell ime enable "$component"
 adb shell ime set "$component"
-run_replay KeyboardFrameTest
-run_replay ClipboardWindowTest
+# Starting am instrument again force-stops the process hosting the selected IME.
+# Exercise the second UID while Android still has the service bound.
+run_replay KeyboardFrameTest,org.fcitx.fcitx5.android.ClipboardWindowTest
 exit "$failed"

@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -12,6 +13,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import android.widget.TextView
 import androidx.annotation.RequiresApi
@@ -83,17 +85,26 @@ class ClipboardWindowTest {
                     "$editor/org.fcitx.fcitx5.android.common.ImeTestActivity --ei fixture $fixture"
                 val start = shell(command)
                 assertTrue("Could not start test editor", "Status: ok" in start)
+                val bounds = Rect()
                 val active = withTimeoutOrNull(5000) {
-                    while (automation.rootInActiveWindow?.packageName != editor) delay(100)
+                    while (true) {
+                        val node = automation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                        if (node?.packageName?.toString() == editor && node.isEditable) {
+                            node.getBoundsInScreen(bounds)
+                            if (!bounds.isEmpty) break
+                        }
+                        delay(100)
+                    }
                     true
                 }
-                assertTrue("Recipient did not acquire focus", active == true)
-                Log.i("InputReplay", "Editor $fixture started and focused")
+                assertTrue("Recipient edit field did not acquire focus", active == true)
+                shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+                Log.i("InputReplay", "Editor $fixture focused and tapped")
                 val input = await("editor $fixture keyboard") {
                     WindowInspector.getGlobalWindowViews().asSequence()
                         .flatMap { it.allViews }.filterIsInstance<InputView>().firstOrNull {
                             val info = it.service.currentInputEditorInfo
-                            it.isShown && it.width > 0 && info?.packageName == editor &&
+                            it.isShown && it.width > 0 && info?.packageName == editor && info.fieldName == "media-$fixture" &&
                                 it.service.isInputViewShown && it.service.currentInputConnection != null
                         }
                 }
@@ -185,6 +196,17 @@ class ClipboardWindowTest {
                 item = read()
             }
             item
-        } ?: throw AssertionError("Timed out waiting for $name")
+        } ?: run {
+            val roots = WindowInspector.getGlobalWindowViews()
+            val views = roots.asSequence().flatMap { it.allViews }.filterIsInstance<InputView>().toList()
+            Log.i("InputReplay", "IME roots=${roots.size} inputs=${views.size}")
+            for (input in views) {
+                val service = input.service
+                val field = service.currentInputEditorInfo?.fieldName?.takeIf { it in listOf("media-0", "media-1", "media-2", "media-3") }
+                Log.i("InputReplay", "IME shown=${input.isShown} width=${input.width} " +
+                    "serviceShown=${service.isInputViewShown} field=$field connected=${service.currentInputConnection != null}")
+            }
+            throw AssertionError("Timed out waiting for $name")
+        }
     }
 }
