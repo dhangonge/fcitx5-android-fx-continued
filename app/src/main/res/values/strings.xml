@@ -995,6 +995,6 @@
     <string name="layout_try_saved">Try saved keyboard</string>
     <string name="layout_try_saved_detail">This field uses your active keyboard and saved settings. Unsaved edits stay in the preview. Text is cleared when you leave.</string>
     <string name="layout_try_here">Type here</string>
-    <string name="pinyin_touch_correction">Pinyin touch correction (experimental)</string>
-    <string name="pinyin_touch_correction_summary">On the 26-key full Pinyin keyboard, taps near a key edge can suggest a nearby spelling. Keeps the original keys and first candidate. No touch data is saved or sent.</string>
+    <string name="pinyin_touch_correction">Pinyin touch correction (preview)</string>
+    <string name="pinyin_touch_correction_summary">On the 26-key full Pinyin keyboard, this experiment suggests nearby spellings for taps near key edges. It keeps your original keys and first candidate. Touch data stays on this device and is never saved.</string>
 </resources>

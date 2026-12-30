@@ -82,6 +82,18 @@ class SettingsSearchIndexTest {
         }
     }
 
+    @Test fun touchCorrectionSearchFocusesTheKeySetting() {
+        mapOf(
+            "values" to "Pinyin touch correction",
+            "values-zh-rCN" to "拼音触点纠错",
+            "values-zh-rTW" to "拼音觸點糾錯"
+        ).forEach { (locale, query) ->
+            val row = localizedIndex(locale).search(query).first().entry
+            assertEquals(SettingsTarget.Section("keys"), row.target)
+            assertEquals("pinyin_touch_correction", row.focusKey)
+        }
+    }
+
     @Test fun rimePageSizeSearchFindsTheExplanationInAllLocales() {
         for (locale in listOf("values", "values-zh-rCN", "values-zh-rTW")) {
             val index = localizedIndex(locale)

@@ -16,14 +16,14 @@ import org.junit.Test
 class PinyinTouchTest {
     @Test
     fun onlyCompletePhysicalRowsQualify() {
-        fun row(keys: String) = keys.map { AlphabetKey(it.toString(), "") }
+        fun row(keys: String) = keys.map { AlphabetKey(it.toString(), "/") }
         val rows = listOf(row("QWERTYUIOP"), row("asdfghjkl"), row("zxcvbnm"))
         assertTrue(PinyinTouch.isQwerty(rows))
         assertFalse(PinyinTouch.isQwerty(rows.reversed()))
         assertFalse(PinyinTouch.isQwerty(rows.dropLast(1)))
         assertFalse(PinyinTouch.isQwerty(listOf(row("qwertzuiop")) + rows.drop(1)))
         assertFalse(PinyinTouch.isQwerty(listOf(row("qwer") + SymbolKey("/") + row("tyuiop")) + rows.drop(1)))
-        rows[1][0].composeOverride = AlphabetKey("o", "")
+        rows[1][0].composeOverride = AlphabetKey("o", "@")
         assertFalse(PinyinTouch.isQwerty(rows))
     }
 
