@@ -5,7 +5,12 @@ echo "updating fcitx5-rime"
 pushd plugin/rime/src/main/cpp/fcitx5-rime
 git remote add gh https://github.com/fxliang/fcitx5-rime.git || git remote set-url gh https://github.com/fxliang/fcitx5-rime.git
 git fetch -v gh master
-git checkout gh/master
+if [[ -n "${INPUT_REPLAY_RIME:-}" ]]; then
+    git fetch gh "$INPUT_REPLAY_RIME" || exit 1
+    git checkout --detach "$INPUT_REPLAY_RIME" || exit 1
+else
+    git checkout gh/master
+fi
 popd
 sed -i 's|/fcitx/|/fxliang/|g' plugin/rime/licenses/libraries/fcitx5-rime.json
 

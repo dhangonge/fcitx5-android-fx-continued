@@ -27,18 +27,19 @@ jobs:
       - name: Prepare native dependencies
         env:
           INPUT_REPLAY_PREBUILT: bbe671fec9bec6ce553fdd9d180f716623cec814
+          INPUT_REPLAY_RIME: b90bd7ca5cd79b6de5a7514b765f0accd88f4c3e
         run: |
           sudo apt-get update
           sudo apt-get install -y extra-cmake-modules gettext
           ./prepare_personal_build.sh
-          git submodule status | grep -E 'cpp/(prebuilt|libime|fcitx5|fcitx5-chinese-addons) '
+          git submodule status | grep -E 'cpp/(prebuilt|libime|fcitx5|fcitx5-chinese-addons|fcitx5-rime) '
           sha256sum lib/fcitx5/src/main/cpp/prebuilt/libime/data/{sc.dict,zh_CN.lm,zh_CN.lm.predict}
       - uses: gradle/actions/setup-gradle@v6
-      - name: Build debug keyboard, model plugin and instrumentation
+      - name: Build debug keyboard, plugins, editor and instrumentation
         run: |
           ./gradlew -PbuildABI=x86_64 -PmainApplicationId=org.fcitx.fcitx5.android.fx.debug \
             :app:assembleFxDebug :app:assembleFxDebugAndroidTest :plugin:pinyin-lm:assembleDebug \
-            :lib:common:assembleDebugAndroidTest
+            :lib:common:assembleDebugAndroidTest :plugin:rime:assembleDebug
           apkanalyzer manifest print app/build/outputs/apk/fx/debug/*.apk | sed -n '/<queries>/,/<\/queries>/p'
           unzip -l plugin/pinyin-lm/build/outputs/apk/debug/*.apk | grep -E 'assets/(descriptor.json|usr/share/libime/)'
           unzip -p plugin/pinyin-lm/build/outputs/apk/debug/*.apk assets/descriptor.json | grep zh_CN.lm

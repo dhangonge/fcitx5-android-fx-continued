@@ -23,6 +23,8 @@ run_replay() {
 # No text selection or learned history before the quality measurement.
 run_replay PinyinQualityTest
 run_replay InputReplayTest
+adb install -t plugin/rime/build/outputs/apk/debug/*.apk
+run_replay RimeReplayTest
 
 # Only on this disposable emulator, select our debug IME to exercise its actual service window.
 component=org.fcitx.fcitx5.android.fx.debug/org.fcitx.fcitx5.android.input.FcitxInputMethodService
