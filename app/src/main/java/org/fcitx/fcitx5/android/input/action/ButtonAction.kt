@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardWindow
+import org.fcitx.fcitx5.android.input.phrases.PhraseWindow
 import org.fcitx.fcitx5.android.input.dialog.AddMoreInputMethodsPrompt
 import org.fcitx.fcitx5.android.input.dialog.InputMethodPickerDialog
 import org.fcitx.fcitx5.android.input.editing.TextEditingWindow
@@ -120,6 +121,7 @@ sealed class ButtonAction {
             CursorMoveAction,
             FloatingToggleAction,
             ClipboardAction,
+            SavedPhrasesAction,
             LanguageSwitchAction,
             ThemeAction,
             IconThemeAction,
@@ -153,6 +155,7 @@ sealed class ButtonAction {
             CursorMoveAction,
             FloatingToggleAction,
             ClipboardAction,
+            SavedPhrasesAction,
             MoreAction
         )
 
@@ -290,6 +293,26 @@ data object ClipboardAction : ButtonAction() {
             return
         }
         windowManager.attachWindow(ClipboardWindow())
+    }
+}
+
+data object SavedPhrasesAction : ButtonAction() {
+    override val id = "saved_phrases"
+    override val defaultIcon = R.drawable.ic_baseline_list_alt_24
+    override val defaultLabelRes = R.string.saved_phrases
+    override val iconSlot = "toolbar.saved_phrases"
+
+    override fun execute(
+        context: Context,
+        service: FcitxInputMethodService,
+        fcitx: FcitxConnection,
+        windowManager: InputWindowManager,
+        view: View?,
+        onActionComplete: (() -> Unit)?
+    ) {
+        if (org.fcitx.fcitx5.android.FcitxApplication.getInstance().isDirectBootMode) return
+        service.inputView?.closeClipboardSearch()
+        windowManager.attachWindow(PhraseWindow())
     }
 }
 

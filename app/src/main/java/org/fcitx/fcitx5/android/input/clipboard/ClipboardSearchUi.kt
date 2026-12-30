@@ -260,6 +260,12 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         }
     }
 
+    fun setPhraseMode(phrases: Boolean) {
+        selectButton.isVisible = !phrases
+        categories.root.isVisible = !phrases
+        dragHandle.setText(if (phrases) R.string.phrase_search else R.string.clipboard_search_title)
+    }
+
     fun setSelectionMode(enabled: Boolean) {
         selectButton.setActive(enabled)
         selectButton.contentDescription = ctx.getString(

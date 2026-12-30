@@ -16,6 +16,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import androidx.recyclerview.widget.LinearLayoutManager
+import org.fcitx.fcitx5.android.data.phrases.PhraseBook
+import org.fcitx.fcitx5.android.data.phrases.PhraseStore
+import org.fcitx.fcitx5.android.input.phrases.PhraseAdapter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
@@ -42,8 +46,16 @@ internal class ClipboardSearchDraft(
     val category: ClipboardCategory,
     val explicitCategory: Boolean,
     val pinned: Boolean,
-    val selectedIds: List<Int>?
-)
+    val selectedIds: List<Int>?,
+    val phrases: Boolean = false,
+    val groupId: String? = null
+) {
+    companion object {
+        fun phrases(group: String?) = ClipboardSearchDraft(
+            ClipboardSearchInputState(), ClipboardCategory.All, true, false, null, true, group
+        )
+    }
+}
 
 class ClipboardSearchOverlay(
     private val context: Context,
@@ -53,6 +65,7 @@ class ClipboardSearchOverlay(
     private val scope: CoroutineScope,
     private val onClose: () -> Unit,
     private val onCursorPositioned: () -> Unit,
+    private val onPhraseClick: (String) -> Boolean,
     private val onEntryClick: suspend (ClipboardEntry, Boolean) -> Boolean
 ) {
     private val ui = ClipboardSearchUi(context, theme)
@@ -66,6 +79,14 @@ class ClipboardSearchOverlay(
                 requestDismiss(ClipboardSearchDismissReason.ResultClick)
             }
         }
+    }
+    private var searchingPhrases = false
+    private var phraseGroup: String? = null
+    private var phraseBook: PhraseBook? = null
+    private val phraseAdapter by lazy {
+        PhraseAdapter(theme, paste = {
+            if (searchingPhrases && onPhraseClick(it.body)) requestDismiss(ClipboardSearchDismissReason.ResultClick)
+        })
     }
     private var searchJob: Job? = null
     private var selectedCategory = ClipboardCategory.Local
@@ -137,7 +158,7 @@ class ClipboardSearchOverlay(
     internal fun draft() = ClipboardSearchDraft(
         ClipboardSearchInputState().apply { restoreFrom(inputState) },
         selectedCategory, categoryExplicitlySelected, isPinned,
-        if (selectionMode) adapter.selectedEntryIds() else null
+        if (selectionMode) adapter.selectedEntryIds() else null, searchingPhrases, phraseGroup
     )
 
     internal fun open(draft: ClipboardSearchDraft?) {
@@ -149,6 +170,16 @@ class ClipboardSearchOverlay(
         ui.panel.translationY = 0f
         adapter.submitList(emptyList())
         setSelectionMode(false)
+        searchingPhrases = draft?.phrases == true
+        phraseGroup = draft?.groupId
+        ui.setPhraseMode(searchingPhrases)
+        if (searchingPhrases) {
+            ui.recyclerView.layoutManager = LinearLayoutManager(context)
+            ui.recyclerView.adapter = phraseAdapter
+        } else if (ui.recyclerView.adapter !== adapter) {
+            ui.recyclerView.layoutManager = StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL)
+            ui.recyclerView.adapter = adapter
+        }
         ui.setSelectedCategory(selectedCategory)
         ui.setPinned(isPinned)
         setSelectionMode(draft?.selectedIds != null)
@@ -163,6 +194,10 @@ class ClipboardSearchOverlay(
         searchJob?.cancel()
         searchJob = null
         lastSearch = null
+        if (searchingPhrases) phraseAdapter.submit(emptyList())
+        searchingPhrases = false
+        phraseGroup = null
+        phraseBook = null
         adapter.setSelectionMode(false)
         ui.setSelectionMode(false)
         adapter.submitList(null)
@@ -231,6 +266,25 @@ class ClipboardSearchOverlay(
         searchJob?.cancel()
         adapter.clearSelection()
         adapter.submitList(null)
+        if (searchingPhrases) {
+            ui.showMessage(context.getString(R.string.clipboard_search_searching))
+            searchJob = scope.launch {
+                try {
+                    if (!force && query.isNotEmpty()) delay(90)
+                    val book = phraseBook ?: PhraseStore.local.read().also { phraseBook = it }
+                    val group = phraseGroup
+                    val results = withContext(Dispatchers.Default) { book.filter(group, query) }
+                    if (results.isEmpty()) ui.showMessage(context.getString(R.string.phrase_no_result))
+                    else ui.showResults(context.getString(R.string.phrase_search_count, results.size))
+                    phraseAdapter.submit(results)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    ui.showMessage(context.getString(R.string.phrase_error))
+                }
+            }
+            return
+        }
         if (query.isEmpty() && !categoryExplicitlySelected) {
             showInitialState()
             return

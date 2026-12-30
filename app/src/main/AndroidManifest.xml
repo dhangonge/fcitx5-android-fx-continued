@@ -285,6 +285,15 @@
         </activity>
 
         <activity
+            android:name=".ui.main.PhraseEditorActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=".ui.main.PhraseEditorActivity"
+            android:label="@string/saved_phrases"
+            android:theme="@style/Theme.FcitxSettings"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ui.main.ClipboardEditActivity"
             android:autoRemoveFromRecents="true"
             android:directBootAware="true"

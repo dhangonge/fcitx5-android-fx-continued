@@ -1200,6 +1200,7 @@ class InputView(
             scope = service.lifecycleScope,
             onClose = ::closeClipboardSearch,
             onCursorPositioned = service::resetClipboardSearchInput,
+            onPhraseClick = { service.commitText(it) },
             onEntryClick = service::commitClipboardEntry
         ).also { it.root.visibility = GONE }
     }

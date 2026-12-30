@@ -114,7 +114,8 @@ data class ButtonsLayoutConfig(
                 ConfigurableButton("redo"),
                 ConfigurableButton("cursor_move"),
                 ConfigurableButton("floating_toggle"),
-                ConfigurableButton("clipboard")
+                ConfigurableButton("clipboard"),
+                ConfigurableButton("saved_phrases")
             ),
             // Note: input_method_options is always added automatically at the end of Status Area
             statusAreaButtons = listOf(
@@ -155,7 +156,8 @@ data class KawaiiBarButtonsConfig(
                 ConfigurableButton("redo"),
                 ConfigurableButton("cursor_move"),
                 ConfigurableButton("floating_toggle"),
-                ConfigurableButton("clipboard")
+                ConfigurableButton("clipboard"),
+                ConfigurableButton("saved_phrases")
             )
         )
     }

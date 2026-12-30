@@ -76,6 +76,11 @@ internal class ClipboardButton(
         contentDescription = label.text
     }
 
+    fun setTitle(title: String) {
+        label.text = title
+        contentDescription = title
+    }
+
     fun setActive(active: Boolean) {
         isSelected = active
         surface.setColor(if (active) theme.accentKeyBackgroundColor else theme.keyBackgroundColor)

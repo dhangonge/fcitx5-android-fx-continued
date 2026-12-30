@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.phrases.PhraseStore
 import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.errorRuntime
@@ -107,6 +108,7 @@ object UserDataManager {
             writeSharedPrefsTree(sharedPrefsDir, zipStream)
             // databases
             writeFileTree(dataBasesDir, "databases", zipStream)
+            PhraseStore.local.backup(zipStream)
             // external
             writeFileTree(
                 requireNotNull(externalDir()) { "External files directory is unavailable" },
@@ -134,6 +136,7 @@ object UserDataManager {
             targets = linkedMapOf(
                 "shared_prefs" to { sharedPrefsDir },
                 "databases" to { dataBasesDir },
+                PhraseStore.SECTION to { PhraseStore.local.directory },
                 "external" to { externalDir() },
                 "recently_used" to { recentlyUsedDir },
             ),
@@ -174,7 +177,9 @@ object UserDataManager {
                     require(metadata.versionCode >= 0 && metadata.exportTime > 0 && metadata.versionName.isNotBlank()) {
                         "Invalid user data metadata"
                     }
-                    restoreTransaction.restore(importRoot, metadata.packageName)
+                    PhraseStore.local.restore(importRoot) {
+                        restoreTransaction.restore(importRoot, metadata.packageName)
+                    }
                     metadata
                 }
             }

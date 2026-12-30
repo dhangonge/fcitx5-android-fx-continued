@@ -245,6 +245,11 @@ abstract class ClipboardAdapter(
             }
             if (!isUriEntry) {
                 add(EntryMenuRow(R.string.edit, R.drawable.ic_baseline_edit_24) { onEdit(entry.id) })
+                if (!entry.attachment && entry.text.isNotBlank()) {
+                    add(EntryMenuRow(R.string.phrase_from_clipboard, R.drawable.ic_baseline_list_alt_24) {
+                        org.fcitx.fcitx5.android.ui.main.PhraseEditorActivity.open(ctx, clipboardId = entry.id)
+                    })
+                }
             } else if (imageUri == null) {
                 add(EntryMenuRow(R.string.open_link, R.drawable.ic_baseline_language_24) { onOpenFile(entry) })
             }
