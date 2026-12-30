@@ -13,11 +13,11 @@ import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.junit.Assert.assertEquals
 
-internal fun withEngine(block: suspend FcitxAPI.() -> Unit) = runBlocking {
+internal fun withEngine(timeoutMs: Long = 240000, block: suspend FcitxAPI.() -> Unit) = runBlocking {
     val client = "input-replay"
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     try {
-        withTimeout(240000) {
+        withTimeout(timeoutMs) {
             FcitxDaemon.connect(client).runOnReady {
                 val enabled = enabledIme().map { it.uniqueName }
                 val uid = Process.myUid()

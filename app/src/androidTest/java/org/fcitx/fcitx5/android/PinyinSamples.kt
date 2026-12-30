@@ -12,6 +12,15 @@ internal object PinyinSamples {
     val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
     data class Case(val id: Int, val raw: String, val target: String, val position: Int, val neighbor: Char) {
         fun input(slip: Boolean) = if (!slip) raw else raw.replaceRange(position, position + 1, neighbor.toString())
+
+        // Controlled pairs on opposite sides of a shared key boundary. Even a
+        // correct hit has one misleading edge; all remaining keys are centred.
+        fun x(index: Int, slip: Boolean): Float {
+            if (index != position) return 50f
+            val row = rows.single { raw[position] in it }
+            val movingRight = row.indexOf(neighbor) > row.indexOf(raw[position])
+            return if (movingRight != slip) 91f else 9f
+        }
     }
 
     // Each item contributes one clean key sequence and two single-key slips at different positions.

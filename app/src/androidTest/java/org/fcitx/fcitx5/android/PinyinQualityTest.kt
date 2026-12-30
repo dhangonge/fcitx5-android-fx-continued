@@ -10,6 +10,7 @@ import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.FcitxKeyAction
+import org.fcitx.fcitx5.android.input.keyboard.PinyinTouch
 import org.fcitx.fcitx5.android.ui.main.settings.im.PinyinModelStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -22,7 +23,7 @@ class PinyinQualityTest {
     private val slips = PinyinSamples.cases
 
     @Test
-    fun syntheticPinyin() = withEngine {
+    fun syntheticPinyin() = withEngine(timeoutMs = 600000) {
         val plugin = "org.fcitx.fcitx5.android.plugin.pinyinlm.debug"
         val state = requireNotNull(DataManager.pluginState.value)
         val activity = DataManager.pluginActivities(plugin).isNotEmpty()
@@ -44,6 +45,22 @@ class PinyinQualityTest {
         val offset = replay("slip", slips, slip = true)
         reportChanges("default", literal, baseline)
         reportRecall("default", baseline, offset)
+
+        val edge = replay("touch_clean", clean, slip = false, touch = true)
+        val corrected = replay("touch_slip", slips, slip = true, touch = true)
+        reportChanges("touch", baseline, edge)
+        reportRecall("touch", baseline, corrected)
+        val gained = offset.indices.filter { offset[it] == 0 && corrected[it] in 1..5 }
+        Log.i("InputReplay", "touch previously_missing_to_top5=${gained.size} ids=${gained.joinToString(",")}")
+        for (limit in listOf(1, 5)) {
+            assertTrue("clean top-$limit loss", baseline.indices.none {
+                baseline[it] in 1..limit && edge[it] !in 1..limit
+            })
+            assertTrue("slip top-$limit loss", offset.indices.none {
+                offset[it] in 1..limit && corrected[it] !in 1..limit
+            })
+        }
+        assertTrue("No missing target recovered", gained.isNotEmpty())
     }
 
     private fun verifyAsset(name: String, expected: String) {
@@ -76,15 +93,21 @@ class PinyinQualityTest {
     private suspend fun FcitxAPI.replay(
         group: String,
         samples: List<PinyinSamples.Case>,
-        slip: Boolean
+        slip: Boolean,
+        touch: Boolean = false
     ): List<Int> {
         val time = ArrayList<Long>()
         val ranks = samples.map { sample ->
             reset()
-            for (c in sample.input(slip)) {
+            for ((index, c) in sample.input(slip).withIndex()) {
                 val key = FcitxKeyAction(c.toString())
                 val start = SystemClock.elapsedRealtimeNanos()
-                sendKey(key.act, key.states.states, key.code, key.up)
+                if (touch) {
+                    val side = PinyinTouch.side(sample.x(index, slip), 50f, 100, 100)
+                    sendPinyinTap(key.act, key.code, side, 1L) { true }
+                } else {
+                    sendKey(key.act, key.states.states, key.code, key.up)
+                }
                 time.add((SystemClock.elapsedRealtimeNanos() - start) / 1000)
             }
             rank(sample.target)
