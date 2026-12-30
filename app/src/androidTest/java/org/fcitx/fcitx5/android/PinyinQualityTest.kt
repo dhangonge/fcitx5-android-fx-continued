@@ -14,6 +14,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.im.PinyinModelStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.MessageDigest
 
 /** Runs before the editing tests on a clean CI image. Never select or learn from a sample. */
 class PinyinQualityTest {
@@ -22,10 +23,20 @@ class PinyinQualityTest {
 
     @Test
     fun syntheticPinyin() = withEngine {
-        assertEquals(PinyinModelStatus.Ready, PinyinModelStatus.read())
-        assertTrue(DataManager.dataDir.resolve("usr/share/libime/sc.dict").length() > 0)
+        val plugin = "org.fcitx.fcitx5.android.plugin.pinyinlm.debug"
+        val state = requireNotNull(DataManager.pluginState.value)
+        val activity = DataManager.pluginActivities(plugin).isNotEmpty()
+        val signed = DataManager.hasSameSignature(plugin)
+        val loaded = state.loaded.any { it.packageName == plugin }
+        Log.i("InputReplay", "model activity=$activity signed=$signed loaded=$loaded " +
+            "error=${state.failed[plugin]?.javaClass?.simpleName}")
         val default = getAddonConfig("pinyin")["cfg"]["Fuzzy"]["Correction"].value
         assertEquals("QWERTY", default)
+        assertEquals(PinyinModelStatus.Ready, PinyinModelStatus.read())
+        assertTrue(loaded)
+        verifyAsset("sc.dict", "e82c66be594be96ab19b63dc007e49b625a28f4ddd59adb508cf931decf7a281")
+        verifyAsset("zh_CN.lm", "6befd99fc39dc4eb8ba4410d24109fe73b94ee4655fa252ba739cbc308e349a7")
+        verifyAsset("zh_CN.lm.predict", "f59cbac68ccba851aebc347169d927ef7ac49d10f708092bc6cbd16232f7197a")
         configure("None")
         val literal = replay("literal", clean, slip = false)
         configure(default)
@@ -33,6 +44,19 @@ class PinyinQualityTest {
         val offset = replay("slip", slips, slip = true)
         reportChanges("default", literal, baseline)
         reportRecall("default", baseline, offset)
+    }
+
+    private fun verifyAsset(name: String, expected: String) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        DataManager.dataDir.resolve("usr/share/libime/$name").inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        assertEquals(name, expected, digest.digest().joinToString("") { "%02x".format(it) })
     }
 
     private suspend fun FcitxAPI.configure(layout: String) {

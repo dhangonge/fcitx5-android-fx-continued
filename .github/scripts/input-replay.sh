@@ -2,19 +2,21 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
 set -euo pipefail
-adb install -t plugin/pinyin-lm/build/outputs/apk/debug/*.apk
 adb install -t app/build/outputs/apk/fx/debug/*.apk
+adb install -t plugin/pinyin-lm/build/outputs/apk/debug/*.apk
 adb install -t app/build/outputs/apk/androidTest/fx/debug/*.apk
 
 # Exercise preview interruption with Android property animations enabled.
 adb shell settings put global animator_duration_scale 1
+adb shell cmd package query-activities --brief -a org.fcitx.fcitx5.android.fx.debug.plugin.MANIFEST
+failed=0
 output=$(mktemp)
 run_replay() {
     adb logcat -c
     adb shell am instrument -w -r -e isolatedIme true -e class "org.fcitx.fcitx5.android.$1" \
         org.fcitx.fcitx5.android.fx.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
     adb logcat -d -s InputReplay:I '*:S'
-    grep -Eq '^OK \([1-9][0-9]* tests?\)' "$output"
+    grep -Eq '^OK \([1-9][0-9]* tests?\)' "$output" || failed=1
 }
 # No text selection or learned history before the quality measurement.
 run_replay PinyinQualityTest
@@ -26,3 +28,4 @@ adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell ime enable "$component"
 adb shell ime set "$component"
 run_replay KeyboardFrameTest
+exit "$failed"
