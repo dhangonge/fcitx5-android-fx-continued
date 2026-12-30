@@ -24,6 +24,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.annotation.CallSuper
 import androidx.annotation.DrawableRes
@@ -131,6 +132,21 @@ abstract class BaseKeyboard(
 
     var popupActionListener: PopupActionListener? = null
 
+    private val letters = LetterTapOrder<KeyAction.FcitxKeyAction> { onAction(it) }
+    private var releasePosted = false
+    private val releaseLetters = Runnable {
+        releasePosted = false
+        letters.flushReleased()
+    }
+
+    private fun finishLetter(id: Int) {
+        letters.cancel(id)
+        if (releasePosted && !letters.hasDeferred) {
+            removeCallbacks(releaseLetters)
+            releasePosted = false
+        }
+    }
+
     private val selectionSwipeThreshold = dp(10f)
     private val inputSwipeThreshold = dp(36f)
 
@@ -223,6 +239,7 @@ abstract class BaseKeyboard(
     }
 
     override fun onDetachedFromWindow() {
+        cancelPendingInput()
         spaceSwipeMoveCursor.unregisterOnChangeListener(spaceSwipeChangeListener)
         super.onDetachedFromWindow()
     }
@@ -925,8 +942,7 @@ abstract class BaseKeyboard(
                             }
                             handled
                         }
-                        GestureType.Up -> {
-                            // Reset direction lock on finger up
+                        GestureType.Up, GestureType.Cancel -> {
                             swipeDirectionLocked = null
                             false
                         }
@@ -938,11 +954,13 @@ abstract class BaseKeyboard(
                 swipeRepeatEnabled = true
                 swipeThresholdX = selectionSwipeThreshold
                 swipeThresholdY = if (def.swipe != null) inputSwipeThreshold else disabledSwipeThreshold
+                var selecting = false
                 onGestureListener = OnGestureListener { view, event ->
                     when (event.type) {
                         GestureType.Move -> {
                             val count = event.countX
                             if (count != 0) {
+                                selecting = true
                                 onAction(KeyAction.MoveSelectionAction(count))
                                 if (hapticOnRepeat) InputFeedbacks.hapticFeedback(view)
                                 true
@@ -950,16 +968,22 @@ abstract class BaseKeyboard(
                         }
                         GestureType.Up -> {
                             if (
-                                def.swipe != null &&
+                                !selecting && !event.consumed && def.swipe != null &&
                                 kotlin.math.abs(event.totalY) > kotlin.math.abs(event.totalX) &&
                                 shouldTriggerSymbolBySwipe(view, event.totalY)
                             ) {
                                 onAction(def.swipe)
                                 true
                             } else {
-                                onAction(KeyAction.DeleteSelectionAction(event.totalX))
+                                if (selecting) onAction(KeyAction.DeleteSelectionAction(event.totalX))
+                                selecting = false
                                 false
                             }
+                        }
+                        GestureType.Cancel -> {
+                            if (selecting) onAction(KeyAction.CancelSelectionAction)
+                            selecting = false
+                            false
                         }
                         else -> false
                     }
@@ -1436,6 +1460,11 @@ abstract class BaseKeyboard(
         behaviors: Set<KeyDef.Behavior>,
         popup: Array<KeyDef.Popup>?
     ) {
+        if (view.trackingTouch) view.cancelGestures()
+        view.allowEdgeReturn = false
+        view.onTouchStarted = null
+        view.onTapInterrupted = null
+        view.onTouchFinished = null
         view.setOnClickListener(null)
         view.setOnLongClickListener(null)
         view.repeatEnabled = false
@@ -1457,8 +1486,23 @@ abstract class BaseKeyboard(
         behaviors.forEach {
             when (it) {
                 is KeyDef.Behavior.Press -> {
-                    view.setOnClickListener { _ ->
-                        onAction(it.action)
+                    val tap = it.action as? KeyAction.FcitxKeyAction
+                    if (tap != null && !tap.up && tap.states == KeyStates.Virtual &&
+                        tap.act.length == 1 && tap.act[0].lowercaseChar() in 'a'..'z' &&
+                        behaviors.none { action -> action is KeyDef.Behavior.DoubleTap || action is KeyDef.Behavior.Repeat }
+                    ) {
+                        view.allowEdgeReturn = true
+                        view.onTouchStarted = { letters.begin(view.id) }
+                        view.onTouchFinished = { finishLetter(view.id) }
+                        view.onTapInterrupted = view.onTouchFinished
+                        view.setOnClickListener {
+                            letters.click(view.id, tap)
+                            if (!releasePosted && letters.hasDeferred) {
+                                releasePosted = postDelayed(releaseLetters, ViewConfiguration.getTapTimeout().toLong())
+                            }
+                        }
+                    } else {
+                        view.setOnClickListener { _ -> onAction(it.action) }
                     }
                 }
                 is KeyDef.Behavior.LongPress -> {
@@ -1502,124 +1546,48 @@ abstract class BaseKeyboard(
                 }
             }
         }
-        val hasLongPressKeyboard = popup?.any { it is KeyDef.Popup.LongPressKeyboard } == true
-        popup?.forEach {
-            when (it) {
-                is KeyDef.Popup.Menu -> {
-                    if (!hasLongPressKeyboard && !hasLongPressBehavior) {
-                        view.setOnLongClickListener { currentView ->
-                            currentView as KeyView
-                            dismissAllPopups()
-                            onPopupAction(PopupAction.ShowMenuAction(currentView.id, it, currentView.bounds))
-                            false
-                        }
-                        val oldOnGestureListener = view.onGestureListener ?: OnGestureListener.Empty
-                        view.swipeEnabled = true
-                        view.onGestureListener = OnGestureListener { currentView, event ->
-                            currentView as KeyView
-                            when (event.type) {
-                                GestureType.Move -> {
-                                    onPopupChangeFocus(currentView.id, event.x, event.y)
-                                }
-                                GestureType.Up -> {
-                                    onPopupTrigger(currentView.id)
-                                }
-                                else -> false
-                            } || oldOnGestureListener.onGesture(currentView, event)
-                        }
-                    }
+        if (popup.isNullOrEmpty()) return
+        val preview = popup.firstOrNull { it is KeyDef.Popup.Preview } as? KeyDef.Popup.Preview
+        val hold = popup.firstOrNull { it is KeyDef.Popup.LongPressKeyboard }
+            ?: popup.lastOrNull { !hasLongPressBehavior && it !is KeyDef.Popup.Preview }
+        if (hold != null) {
+            view.swipeEnabled = true
+            view.setOnLongClickListener {
+                val action = when (hold) {
+                    is KeyDef.Popup.LongPressKeyboard ->
+                        PopupAction.ShowLongPressKeyboardAction(view.id, hold, view.bounds)
+                    is KeyDef.Popup.Keyboard -> PopupAction.ShowKeyboardAction(view.id, hold, view.bounds)
+                    is KeyDef.Popup.Menu -> PopupAction.ShowMenuAction(view.id, hold, view.bounds)
+                    else -> return@setOnLongClickListener false
                 }
-                is KeyDef.Popup.LongPressKeyboard -> {
-                    view.setOnLongClickListener { currentView ->
-                        currentView as KeyView
-                        dismissAllPopups()
-                        onPopupAction(PopupAction.ShowLongPressKeyboardAction(currentView.id, it, currentView.bounds))
-                        false
-                    }
-                    val oldOnGestureListener = view.onGestureListener ?: OnGestureListener.Empty
-                    view.swipeEnabled = true
-                    view.onGestureListener = OnGestureListener { currentView, event ->
-                        currentView as KeyView
-                        when (event.type) {
-                            GestureType.Move -> {
-                                onPopupChangeFocus(currentView.id, event.x, event.y)
-                            }
-                            GestureType.Up -> {
-                                onPopupTrigger(currentView.id)
-                            }
-                            else -> false
-                        } || oldOnGestureListener.onGesture(currentView, event)
-                    }
-                }
-                is KeyDef.Popup.Keyboard -> {
-                    if (!hasLongPressKeyboard && !hasLongPressBehavior) {
-                        view.setOnLongClickListener { currentView ->
-                            currentView as KeyView
-                            dismissAllPopups()
-                            onPopupAction(PopupAction.ShowKeyboardAction(currentView.id, it, currentView.bounds))
-                            false
-                        }
-                        val oldOnGestureListener = view.onGestureListener ?: OnGestureListener.Empty
-                        view.swipeEnabled = true
-                        view.onGestureListener = OnGestureListener { currentView, event ->
-                            currentView as KeyView
-                            when (event.type) {
-                                GestureType.Move -> {
-                                    onPopupChangeFocus(currentView.id, event.x, event.y)
-                                }
-                                GestureType.Up -> {
-                                    onPopupTrigger(currentView.id)
-                                }
-                                else -> false
-                            } || oldOnGestureListener.onGesture(currentView, event)
-                        }
-                    }
-                }
-                is KeyDef.Popup.AltPreview -> {
-                    val oldOnGestureListener = view.onGestureListener ?: OnGestureListener.Empty
-                    view.onGestureListener = OnGestureListener { currentView, event ->
-                        currentView as KeyView
-                        if (popupOnKeyPress) {
-                            when (event.type) {
-                                GestureType.Down -> onPopupAction(
-                                    PopupAction.PreviewAction(currentView.id, it.content, currentView.bounds)
-                                )
-                                GestureType.Move -> {
-                                    val triggered = shouldTriggerSymbolBySwipe(currentView, event.totalY)
-                                    val text = if (triggered) it.alternative else it.content
-                                    onPopupAction(
-                                        PopupAction.PreviewUpdateAction(currentView.id, text)
-                                    )
-                                }
-                                GestureType.Up -> {
-                                    onPopupAction(PopupAction.DismissAction(currentView.id))
-                                    dismissAllPopups()
-                                }
-                            }
-                        }
-                        oldOnGestureListener.onGesture(currentView, event)
-                    }
-                }
-                is KeyDef.Popup.Preview -> {
-                    val oldOnGestureListener = view.onGestureListener ?: OnGestureListener.Empty
-                    view.onGestureListener = OnGestureListener { currentView, event ->
-                        currentView as KeyView
-                        if (popupOnKeyPress) {
-                            when (event.type) {
-                                GestureType.Down -> onPopupAction(
-                                    PopupAction.PreviewAction(currentView.id, it.content, currentView.bounds)
-                                )
-                                GestureType.Up -> {
-                                    onPopupAction(PopupAction.DismissAction(currentView.id))
-                                    dismissAllPopups()
-                                }
-                                else -> {}
-                            }
-                        }
-                        oldOnGestureListener.onGesture(currentView, event)
-                    }
-                }
+                onPopupAction(action)
+                view.popupActive = action.shown
+                action.shown
             }
+        }
+        val previous = view.onGestureListener ?: OnGestureListener.Empty
+        view.onGestureListener = OnGestureListener { _, event ->
+            when (event.type) {
+                GestureType.Down -> if (preview != null && popupOnKeyPress) {
+                    onPopupAction(PopupAction.PreviewAction(view.id, preview.content, view.bounds))
+                }
+                GestureType.Move -> {
+                    if (view.popupActive) return@OnGestureListener onPopupChangeFocus(view.id, event.x, event.y)
+                    if (preview is KeyDef.Popup.AltPreview && popupOnKeyPress) {
+                        val alternate = shouldTriggerSymbolBySwipe(view, event.totalY)
+                        val text = if (alternate) preview.alternative else preview.content
+                        onPopupAction(PopupAction.PreviewUpdateAction(view.id, text))
+                    }
+                }
+                GestureType.Up -> {
+                    val captured = view.popupActive
+                    if (captured) onPopupTrigger(view.id)
+                    onPopupAction(PopupAction.DismissAction(view.id))
+                    if (captured) return@OnGestureListener true
+                }
+                GestureType.Cancel -> onPopupAction(PopupAction.DismissAction(view.id, immediate = true))
+            }
+            previous.onGesture(view, event)
         }
     }
 
@@ -1689,12 +1657,10 @@ abstract class BaseKeyboard(
      * for custom touch event dispatching
      */
     private fun releaseAllTouchTargets() {
-        touchTargets.forEach {
-            val keyView = it.value.view
-            keyView.cancelGestures()
-            onPopupAction(PopupAction.DismissAction(keyView.id))
+        while (touchTargets.isNotEmpty()) {
+            val id = touchTargets.keys.first()
+            touchTargets.remove(id)?.view?.cancelGestures()
         }
-        touchTargets.clear()
     }
 
     private fun findTouchTarget(event: MotionEvent, pointerIndex: Int): TouchTarget? {
@@ -1726,8 +1692,16 @@ abstract class BaseKeyboard(
             event.metaState, event.xPrecision, event.yPrecision,
             event.deviceId, event.edgeFlags
         )
-        target.view.dispatchTouchEvent(e)
+        try {
+            target.view.dispatchTouchEvent(e)
+        } finally {
+            e.recycle()
+        }
     }
+
+    private fun releaseAction(event: MotionEvent) =
+        if (android.os.Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0)
+            MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         // Intercept only key presses for the workaround. Auxiliary bar RecyclerViews
@@ -1758,6 +1732,7 @@ abstract class BaseKeyboard(
                     val i = event.actionIndex
                     val pid = event.getPointerId(i)
                     val target = findTouchTarget(event, i) ?: return true
+                    if (touchTargets.values.any { it.view === target.view }) return true
                     touchTargets[pid] = target
                     dispatchMotionEventToTarget(event, MotionEvent.ACTION_DOWN, i, target)
                     return true
@@ -1774,8 +1749,8 @@ abstract class BaseKeyboard(
                     val i = event.actionIndex
                     val pid = event.getPointerId(i)
                     val target = touchTargets[pid] ?: return true
-                    dispatchMotionEventToTarget(event, MotionEvent.ACTION_UP, i, target)
                     touchTargets.remove(pid)
+                    dispatchMotionEventToTarget(event, releaseAction(event), i, target)
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -1785,8 +1760,8 @@ abstract class BaseKeyboard(
                         releaseAllTouchTargets()
                         return true
                     }
-                    dispatchMotionEventToTarget(event, MotionEvent.ACTION_UP, 0, target)
                     touchTargets.remove(pid)
+                    dispatchMotionEventToTarget(event, releaseAction(event), 0, target)
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -2379,7 +2354,6 @@ abstract class BaseKeyboard(
         onPopupAction(triggerAction)
         val action = triggerAction.outAction ?: return false
         onAction(action, KeyActionListener.Source.Popup)
-        onPopupAction(PopupAction.DismissAction(viewId))
         return true
     }
 
@@ -2403,8 +2377,14 @@ abstract class BaseKeyboard(
     }
 
     internal fun cancelPendingInput() {
+        if (releasePosted) removeCallbacks(releaseLetters)
+        releasePosted = false
+        letters.clear()
         macroRunner.cancel()
         releaseAllTouchTargets()
+        if (::keyRows.isInitialized) keyRows.forEach { row ->
+            row.children.forEach { (it as? KeyView)?.cancelGestures() }
+        }
     }
 
     open fun onDetach() {

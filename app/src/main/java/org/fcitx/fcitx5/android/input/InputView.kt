@@ -3003,6 +3003,10 @@ class InputView(
         if (clipboardSearchActive) post { if (isAttachedToWindow) updateSearchPane() }
     }
 
+    internal fun cancelPendingKeyboardGestures() {
+        keyboardWindow.cancelPendingInput()
+    }
+
     internal fun openClipboardSearch(draft: ClipboardSearchDraft? = null) {
         if (clipboardSearchActive) return
         VoiceInputProviderManager.stopForClipboardSearch(service)

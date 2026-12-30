@@ -131,7 +131,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     @Volatile private var inputSessionGeneration = 0
     @Volatile internal var interactionSession = 0L
         private set
+    private var compositionStartedAt = 0L
     @Volatile private var latestPanelMove = 0L
+
+    // A verified restart can preserve the current list without rebinding its cells.
+    internal fun isCurrentComposition(boundSession: Long) =
+        boundSession in compositionStartedAt..interactionSession
 
     internal fun movePanelCursor(session: Long, revision: Int, position: Int) {
         if (session != interactionSession || revision == 0) return
@@ -1646,6 +1651,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             val resume = hadComposition && previous != null && restoreComposition(attribute, previous = previous)
             continuingComposition = resume
             if (!resume) {
+                compositionStartedAt = interactionSession
+                inputView?.cancelPendingKeyboardGestures()
                 // Some editors keep the old composing span even after restarting. Leaving
                 // it active would replace the previous word on the next key press.
                 if (hadComposition) currentInputConnection?.finishComposingText()
@@ -2018,7 +2025,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        interactionSession++
+        compositionStartedAt = ++interactionSession
+        inputView?.cancelPendingKeyboardGestures()
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
         inputView?.closeClipboardSearch()
         MainService.stopSyncService(this)
@@ -2041,7 +2049,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
-        interactionSession++
+        compositionStartedAt = ++interactionSession
         clipboardContent.finishInput()
         inputView?.closeClipboardSearch()
         lastStartedEditorInfo = null
@@ -2056,7 +2064,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onUnbindInput() {
-        interactionSession++
+        compositionStartedAt = ++interactionSession
         clipboardContent.finishInput()
         cachedKeyEvents.evictAll()
         cachedKeyEventIndex = 0

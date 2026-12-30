@@ -31,6 +31,7 @@ internal class PreeditLine(
     private var prefix = 0
     private var cursor = -1
     private var session = 0L
+    private var boundSession = 0L
     private var pointer = MotionEvent.INVALID_POINTER_ID
     private var origin = 0f
     private var finger = 0f
@@ -64,6 +65,7 @@ internal class PreeditLine(
             minimumHeight = if (editRevision == 0) 0 else dp(30)
             if (editRevision == 0) scrollTo(0, 0)
         }
+        boundSession = service.interactionSession
         revision = editRevision
         prefix = auxiliaryLength
         cursor = position.takeIf { it in 0..content.length } ?: -1
@@ -124,7 +126,7 @@ internal class PreeditLine(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (revision == 0 || hit(event.x) == null) return false
+                if (revision == 0 || !service.isCurrentComposition(boundSession) || hit(event.x) == null) return false
                 cancelDrag()
                 pointer = event.getPointerId(0)
                 session = service.interactionSession
@@ -167,7 +169,9 @@ internal class PreeditLine(
     private fun cancelDrag() {
         if (pending) removeCallbacks(dragFrame)
         pending = false
+        val wasDragging = dragging
         dragging = false
+        if (wasDragging) revealCursor()
         pointer = MotionEvent.INVALID_POINTER_ID
         lastSent = -1
         pulse?.cancel()

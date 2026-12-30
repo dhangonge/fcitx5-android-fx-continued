@@ -257,6 +257,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
                 val actionId = it.edgeId
                 fcitx.launchOnReady { fcitxApi: FcitxAPI -> fcitxApi.triggerCandidateListTabAction(actionId) }
             }
+            KeyAction.CancelSelectionAction -> commonKeyActionListener.listener.onKeyAction(it, source)
             KeyAction.MacroConsumedAction -> consumeOneShotLayerIfNeeded(it)
             else -> {
                 commonKeyActionListener.listener.onKeyAction(it, source)

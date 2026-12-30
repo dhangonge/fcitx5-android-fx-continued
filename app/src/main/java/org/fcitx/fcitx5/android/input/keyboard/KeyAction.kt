@@ -89,6 +89,8 @@ sealed class KeyAction {
 
     data class MoveSelectionAction(val start: Int = 0, val end: Int = 0) : KeyAction()
 
+    data object CancelSelectionAction : KeyAction()
+
     data class DeleteSelectionAction(val totalCnt: Int = 0) : KeyAction()
 
     data class PickerSwitchAction(val key: PickerWindow.Key? = null) : KeyAction()

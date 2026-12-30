@@ -24,8 +24,10 @@ internal class CandidateClicks(private val holder: RecyclerView.ViewHolder) {
     private fun target(): CandidateTarget? {
         val current = bound ?: return null
         if (holder.bindingAdapterPosition == RecyclerView.NO_POSITION || !enabled()) return null
-        if (current.session != host?.service?.interactionSession) return null
-        return current
+        val service = host?.service ?: return null
+        if (!service.isCurrentComposition(current.session)) return null
+        return if (current.session == service.interactionSession) current
+        else current.copy(session = service.interactionSession)
     }
 
     @SuppressLint("ClickableViewAccessibility")

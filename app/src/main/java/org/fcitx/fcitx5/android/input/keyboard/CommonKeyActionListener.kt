@@ -157,6 +157,7 @@ class CommonKeyActionListener :
                         Reset -> {}
                     }
                 }
+                KeyAction.CancelSelectionAction -> backspaceSwipeState = Stopped
                 is DeleteSelectionAction -> {
                     when (backspaceSwipeState) {
                         Stopped -> {}

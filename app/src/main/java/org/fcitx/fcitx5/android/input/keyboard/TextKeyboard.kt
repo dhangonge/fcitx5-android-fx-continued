@@ -1542,6 +1542,7 @@ class TextKeyboard private constructor(
             else -> action
         }
         super.onPopupAction(newAction)
+        if (action is PopupAction.Show && newAction is PopupAction.Show) action.shown = newAction.shown
     }
 
     private fun switchCapsState(lock: Boolean = false) {

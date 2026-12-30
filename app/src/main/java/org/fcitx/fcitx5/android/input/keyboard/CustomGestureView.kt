@@ -25,7 +25,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
 
     enum class SwipeAxis { X, Y }
 
-    enum class GestureType { Down, Move, Up }
+    enum class GestureType { Down, Move, Up, Cancel }
 
     data class Event(
         val type: GestureType,
@@ -52,6 +52,11 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
 
     @Volatile
     private var touchMovedOutside = false
+    private var activePointer = MotionEvent.INVALID_POINTER_ID
+    private var crossedEdge = false
+    internal var allowEdgeReturn = false
+    internal var popupActive = false
+    internal val trackingTouch get() = activePointer != MotionEvent.INVALID_POINTER_ID
 
     @Volatile
     private var longPressTriggered = false
@@ -84,6 +89,8 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     private var lastClickTime = 0L
     private var maybeDoubleTap = false
 
+    internal var onTouchStarted: (() -> Unit)? = null
+    internal var onTapInterrupted: (() -> Unit)? = null
     internal var onTouchFinished: (() -> Unit)? = null
 
     var onDoubleTapListener: ((View) -> Unit)? = null
@@ -115,153 +122,166 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
 
     override fun setEnabled(enabled: Boolean) {
         super.setEnabled(enabled)
-        if (!enabled) {
-            isPressed = false
-        }
+        if (!enabled) cancelGestures()
     }
 
-    private fun pointInView(x: Float, y: Float): Boolean {
-        return -touchSlop <= x &&
-                -touchSlop <= y &&
-                x < (width + touchSlop) &&
-                y < (height + touchSlop)
+    override fun onDetachedFromWindow() {
+        cancelGestures()
+        super.onDetachedFromWindow()
+    }
+
+    private fun pointInView(x: Float, y: Float, margin: Float = touchSlop): Boolean =
+        x >= -margin && y >= -margin && x < width + margin && y < height + margin
+
+    private fun stopTimers() {
+        longPressJob?.cancel()
+        longPressJob = null
+        repeatJob?.cancel()
+        repeatJob = null
     }
 
     private fun resetState() {
+        stopTimers()
         touchMovedOutside = false
-        if (longPressEnabled) {
-            longPressTriggered = false
-            longPressJob?.cancel()
-            longPressJob = null
-        }
-        if (repeatEnabled) {
-            repeatStarted = false
-            repeatJob?.cancel()
-            repeatJob = null
-        }
-        if (swipeEnabled) {
-            if (swipeRepeatEnabled) {
-                swipeRepeatTriggered = false
-            }
-            swipeXUnconsumed = 0f
-            swipeYUnconsumed = 0f
-            swipeTotalX = 0
-            swipeTotalY = 0
-            gestureConsumed = false
-        }
-        // double tap state should be preserved on touch up
+        crossedEdge = false
+        popupActive = false
+        longPressTriggered = false
+        repeatStarted = false
+        swipeRepeatTriggered = false
+        swipeXUnconsumed = 0f
+        swipeYUnconsumed = 0f
+        swipeTotalX = 0
+        swipeTotalY = 0
+        gestureConsumed = false
     }
 
     fun cancelGestures() {
-        onTouchFinished?.invoke()
+        val active = trackingTouch
+        activePointer = MotionEvent.INVALID_POINTER_ID
         isPressed = false
+        if (active) dispatchGestureEvent(GestureType.Cancel, swipeLastX, swipeLastY)
         resetState()
-        // reset double tap state on cancel
-        if (doubleTapEnabled) {
-            maybeDoubleTap = false
-            lastClickTime = 0
+        maybeDoubleTap = false
+        lastClickTime = 0
+        if (active) onTouchFinished?.invoke()
+    }
+
+    private fun beginTouch(event: MotionEvent) {
+        if (trackingTouch) cancelGestures()
+        activePointer = event.getPointerId(0)
+        val x = event.x
+        val y = event.y
+        swipeLastX = x
+        swipeLastY = y
+        val delayMillis = longPressDelay.toLong()
+        drawableHotspotChanged(x, y)
+        isPressed = true
+        InputFeedbacks.hapticFeedback(this)
+        InputFeedbacks.soundEffect(soundEffect)
+        onTouchStarted?.invoke()
+        dispatchGestureEvent(GestureType.Down, x, y)
+        if (longPressEnabled && trackingTouch) {
+            longPressJob = lifecycleScope.launch {
+                delay(delayMillis)
+                if (!trackingTouch || !longPressEnabled || !isEnabled) return@launch
+                onTapInterrupted?.invoke()
+                if (!trackingTouch) return@launch
+                if (longPressFeedbackEnabled) InputFeedbacks.hapticFeedback(this@CustomGestureView, true)
+                val handled = performLongClick()
+                if (trackingTouch) longPressTriggered = handled
+            }
+        }
+        if (repeatEnabled && trackingTouch) {
+            repeatJob = lifecycleScope.launch {
+                delay(delayMillis)
+                while (isActive && isEnabled && trackingTouch && repeatEnabled && !longPressTriggered) {
+                    repeatStarted = true
+                    val last = SystemClock.uptimeMillis()
+                    onRepeatListener?.invoke(this@CustomGestureView)
+                    val remaining = last + RepeatInterval - SystemClock.uptimeMillis()
+                    if (remaining > 0) delay(remaining)
+                }
+            }
+        }
+    }
+
+    private fun moveTouch(x: Float, y: Float) {
+        drawableHotspotChanged(x, y)
+        if (!pointInView(x, y)) {
+            touchMovedOutside = true
+            if (!pointInView(x, y, touchSlop * 2) && !crossedEdge) {
+                crossedEdge = true
+                onTapInterrupted?.invoke()
+            }
+            stopTimers()
+            if (repeatStarted || !swipeEnabled) isPressed = false
+        }
+        if (!swipeEnabled || repeatStarted || (longPressTriggered && !popupActive)) return
+        val countX = if (popupActive) 0 else consumeSwipe(x, SwipeAxis.X)
+        val countY = if (popupActive) 0 else consumeSwipe(y, SwipeAxis.Y)
+        if (countX != 0 || countY != 0) onTapInterrupted?.invoke()
+        if (!trackingTouch) return
+        dispatchGestureEvent(GestureType.Move, x, y, countX, countY)
+        swipeLastX = x
+        swipeLastY = y
+    }
+
+    private fun endTouch(x: Float, y: Float) {
+        activePointer = MotionEvent.INVALID_POINTER_ID
+        isPressed = false
+        stopTimers()
+        if (!longPressTriggered && !repeatStarted) InputFeedbacks.hapticFeedback(this, keyUp = true)
+        val returned = allowEdgeReturn && !crossedEdge && swipeTotalX == 0 && swipeTotalY == 0
+        val canClick = pointInView(x, y) && (!touchMovedOutside || returned) &&
+            !longPressTriggered && !repeatStarted && !swipeRepeatTriggered && !gestureConsumed
+        dispatchGestureEvent(GestureType.Up, x, y)
+        val click = canClick && isEnabled && !gestureConsumed
+        resetState()
+        try {
+            if (!click) {
+                maybeDoubleTap = false
+            } else if (doubleTapEnabled) {
+                val now = SystemClock.uptimeMillis()
+                if (maybeDoubleTap && now - lastClickTime <= longPressDelay) {
+                    maybeDoubleTap = false
+                    onDoubleTapListener?.invoke(this)
+                } else {
+                    maybeDoubleTap = true
+                    performClick()
+                }
+                lastClickTime = now
+            } else {
+                performClick()
+            }
+        } finally {
+            onTouchFinished?.invoke()
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val x = event.x
-        val y = event.y
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!isEnabled) return false
-                val longPressDelayMillis = longPressDelay.toLong()
-                drawableHotspotChanged(x, y)
-                isPressed = true
-                InputFeedbacks.hapticFeedback(this)
-                InputFeedbacks.soundEffect(soundEffect)
-                dispatchGestureEvent(GestureType.Down, x, y)
-                if (longPressEnabled) {
-                    longPressJob?.cancel()
-                    longPressJob = lifecycleScope.launch {
-                        delay(longPressDelayMillis)
-                        if (longPressFeedbackEnabled) {
-                            InputFeedbacks.hapticFeedback(this@CustomGestureView, true)
-                        }
-                        longPressTriggered = performLongClick()
-                    }
-                }
-                if (repeatEnabled) {
-                    repeatJob?.cancel()
-                    repeatJob = lifecycleScope.launch {
-                        delay(longPressDelayMillis)
-                        repeatStarted = true
-                        while (isActive && isEnabled) {
-                            val lastTriggerTime = SystemClock.uptimeMillis()
-                            onRepeatListener?.invoke(this@CustomGestureView)
-                            val t = lastTriggerTime + RepeatInterval - SystemClock.uptimeMillis()
-                            if (t > 0) delay(t)
-                        }
-                    }
-                }
-                if (swipeEnabled) {
-                    swipeLastX = x
-                    swipeLastY = y
-                }
+                beginTouch(event)
             }
-            MotionEvent.ACTION_UP -> {
-                isPressed = false
-                InputFeedbacks.hapticFeedback(this, longPress = true, keyUp = true)
-                dispatchGestureEvent(GestureType.Up, event.x, event.y)
-                val shouldPerformClick = !(touchMovedOutside ||
-                        longPressTriggered ||
-                        repeatStarted ||
-                        swipeRepeatTriggered ||
-                        gestureConsumed)
-                resetState()
-                if (shouldPerformClick) {
-                    if (doubleTapEnabled) {
-                        val now = System.currentTimeMillis()
-                        if (maybeDoubleTap && now - lastClickTime <= longPressDelay) {
-                            maybeDoubleTap = false
-                            onDoubleTapListener?.invoke(this)
-                        } else {
-                            maybeDoubleTap = true
-                            performClick()
-                        }
-                        lastClickTime = now
+            MotionEvent.ACTION_MOVE -> if (trackingTouch) {
+                val index = event.findPointerIndex(activePointer)
+                if (index < 0) cancelGestures() else moveTouch(event.getX(index), event.getY(index))
+            }
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
+                val index = event.actionIndex
+                if (event.getPointerId(index) == activePointer) {
+                    if (Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0) {
+                        cancelGestures()
                     } else {
-                        performClick()
+                        endTouch(event.getX(index), event.getY(index))
                     }
+                } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    cancelGestures()
                 }
-                onTouchFinished?.invoke()
-                return true
             }
-            MotionEvent.ACTION_MOVE -> {
-                if (!isEnabled) return false
-                drawableHotspotChanged(x, y)
-                if (!touchMovedOutside && !pointInView(x, y)) {
-                    touchMovedOutside = true
-                    if (longPressEnabled) {
-                        longPressJob?.cancel()
-                        longPressJob = null
-                    }
-                    if (repeatEnabled) {
-                        repeatJob?.cancel()
-                        repeatJob = null
-                    }
-                    if (repeatStarted || !swipeEnabled) {
-                        isPressed = false
-                    }
-                }
-                if (!swipeEnabled || longPressTriggered || repeatStarted) return true
-                val countX = consumeSwipe(x, SwipeAxis.X)
-                val countY = consumeSwipe(y, SwipeAxis.Y)
-                dispatchGestureEvent(GestureType.Move, x, y, countX, countY)
-                swipeLastX = x
-                swipeLastY = y
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                dispatchGestureEvent(GestureType.Up, event.x, event.y)
-                cancelGestures()
-                return true
-            }
+            MotionEvent.ACTION_CANCEL -> cancelGestures()
         }
         return true
     }
@@ -273,7 +293,8 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
         countX: Int = 0,
         countY: Int = 0
     ) {
-        val event = Event(type, gestureConsumed, x, y, countX, countY, swipeTotalX, swipeTotalY)
+        val event = Event(type, gestureConsumed || longPressTriggered || repeatStarted,
+            x, y, countX, countY, swipeTotalX, swipeTotalY)
         val consumed = onGestureListener?.onGesture(this, event) ?: return
         if (consumed && !gestureConsumed) {
             gestureConsumed = true

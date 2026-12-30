@@ -288,8 +288,8 @@ class PickerPageUi(
                     setOnLongClickListener longClick@{ view ->
                         if (view !is KeyView) return@longClick false
                         val popup = policy.popup(item) ?: return@longClick false
-                        onItemLongClick(view, popup)
-                        false
+                        view.popupActive = onItemLongClick(view, popup)
+                        view.popupActive
                     }
                     swipeEnabled = true
                     onGestureListener = OnGestureListener { view, event ->
@@ -302,6 +302,10 @@ class PickerPageUi(
                             }
                             CustomGestureView.GestureType.Move -> {
                                 onPopupChangeFocus(view.id, event.x, event.y)
+                            }
+                            CustomGestureView.GestureType.Cancel -> {
+                                onPopupAction(PopupAction.DismissAction(view.id, immediate = true))
+                                false
                             }
                             CustomGestureView.GestureType.Up -> {
                                 onPopupTrigger(view.id).also {
@@ -323,13 +327,15 @@ class PickerPageUi(
         popupActionListener?.onPopupAction(action)
     }
 
-    private fun onItemLongClick(view: KeyView, popup: KeyDef.Popup.Keyboard) {
+    private fun onItemLongClick(view: KeyView, popup: KeyDef.Popup.Keyboard): Boolean {
         if (!popupOnKeyPress) {
             // in case "popup on keypress" is disabled, popup keyboard need to know
             // the actual bounds on press. see [^1] as well
             view.updateBounds()
         }
-        onPopupAction(PopupAction.ShowKeyboardAction(view.id, popup, view.bounds))
+        val action = PopupAction.ShowKeyboardAction(view.id, popup, view.bounds)
+        onPopupAction(action)
+        return action.shown
     }
 
     private fun onPopupShow(view: KeyView, item: String) {
@@ -354,7 +360,6 @@ class PickerPageUi(
         onPopupAction(triggerAction)
         val action = triggerAction.outAction as? FcitxKeyAction ?: return false
         onItemClick(action.act)
-        onPopupAction(PopupAction.DismissAction(viewId))
         return true
     }
 

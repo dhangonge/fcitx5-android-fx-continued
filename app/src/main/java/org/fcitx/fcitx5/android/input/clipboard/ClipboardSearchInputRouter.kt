@@ -72,7 +72,7 @@ internal class ClipboardSearchInputRouter(
         }
         // Let the current input method compose letters and select candidates as usual.
         is KeyAction.SymAction, is KeyAction.FcitxKeyAction -> selecting()
-        is KeyAction.MoveSelectionAction, is KeyAction.DeleteSelectionAction,
+        KeyAction.CancelSelectionAction, is KeyAction.MoveSelectionAction, is KeyAction.DeleteSelectionAction,
         KeyAction.QuickPhraseAction, KeyAction.UnicodeAction, KeyAction.SpaceLongPressAction,
         is KeyAction.PickerSwitchAction -> true
         is MacroAction -> action.steps.any { step ->

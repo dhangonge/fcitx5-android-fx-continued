@@ -24,30 +24,35 @@ sealed class PopupAction {
     ) : PopupAction()
 
     data class DismissAction(
-        override val viewId: Int
+        override val viewId: Int,
+        val immediate: Boolean = false
     ) : PopupAction()
 
     data class DismissAllAction(
         override val viewId: Int = -1
     ) : PopupAction()
 
+    sealed class Show : PopupAction() {
+        var shown: Boolean = false
+    }
+
     data class ShowKeyboardAction(
         override val viewId: Int,
         val keyboard: KeyDef.Popup.Keyboard,
         val bounds: Rect
-    ) : PopupAction()
+    ) : Show()
 
     data class ShowMenuAction(
         override val viewId: Int,
         val menu: KeyDef.Popup.Menu,
         val bounds: Rect
-    ) : PopupAction()
+    ) : Show()
 
     data class ShowLongPressKeyboardAction(
         override val viewId: Int,
         val keyboard: KeyDef.Popup.LongPressKeyboard,
         val bounds: Rect
-    ) : PopupAction()
+    ) : Show()
 
     data class ChangeFocusAction(
         override val viewId: Int,

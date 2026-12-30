@@ -283,11 +283,12 @@ class PopupComponent :
         return showingContainerUi[viewId]?.onTrigger()
     }
 
-    private fun dismissPopup(viewId: Int) {
+    private fun dismissPopup(viewId: Int, immediate: Boolean = false) {
+        dismissJobs.remove(viewId)?.cancel()
         dismissPopupContainer(viewId)
         showingEntryUi[viewId]?.also {
             val timeLeft = it.lastShowTime + hideThreshold - System.currentTimeMillis()
-            if (timeLeft <= 0L) {
+            if (immediate || timeLeft <= 0L) {
                 dismissPopupEntry(viewId, it)
             } else {
                 dismissJobs[viewId] = service.lifecycleScope.launch {
@@ -335,7 +336,7 @@ class PopupComponent :
         with(action) {
             when (this) {
                 is PopupAction.ChangeFocusAction -> outResult = changeFocus(viewId, x, y)
-                is PopupAction.DismissAction -> dismissPopup(viewId)
+                is PopupAction.DismissAction -> dismissPopup(viewId, immediate)
                 is PopupAction.DismissAllAction -> dismissAll()
                 is PopupAction.PreviewAction -> showPopup(viewId, content, bounds)
                 is PopupAction.PreviewUpdateAction -> updatePopup(viewId, content)
@@ -344,6 +345,7 @@ class PopupComponent :
                 is PopupAction.ShowMenuAction -> showMenu(viewId, menu, bounds)
                 is PopupAction.TriggerAction -> outAction = triggerFocused(viewId)
             }
+            if (this is PopupAction.Show) shown = showingContainerUi.containsKey(viewId)
         }
     }
 }

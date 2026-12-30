@@ -92,7 +92,7 @@ class InputReplayTest {
 
     @Test
     fun panelAndCandidateIdentity() = withEngine {
-        for (mode in listOf("No", "CommitPreview", "ComposingPinyin")) {
+        for (mode in listOf("Do not show", "Commit preview", "Composing pinyin")) {
             reset()
             setAddonConfig("pinyin", RawConfig(arrayOf(RawConfig("PreeditMode", mode), RawConfig("Prediction", false))))
             assertEquals(mode, getAddonConfig("pinyin")["cfg"]["PreeditMode"].value)
@@ -241,8 +241,24 @@ class InputReplayTest {
                     dispatch(MotionEvent.ACTION_POINTER_DOWN or second, 0, 1)
                     dispatch(MotionEvent.ACTION_POINTER_UP or second, 0, 1)
                     dispatch(MotionEvent.ACTION_UP, 0)
-                    Log.i("InputReplay", "compat=$compat reversed=" + (letters.toString() == "ba"))
-                    assertEquals(listOf('a', 'b'), letters.toList().sorted())
+                    assertEquals("ordered taps, compat=$compat", "ab", letters.toString())
+                    letters.clear()
+                    dispatch(MotionEvent.ACTION_DOWN, 0)
+                    dispatch(MotionEvent.ACTION_POINTER_DOWN or second, 0, 0)
+                    dispatch(MotionEvent.ACTION_POINTER_UP or second, 0, 0)
+                    dispatch(MotionEvent.ACTION_UP, 0)
+                    assertEquals("one key, compat=$compat", "a", letters.toString())
+                    letters.clear()
+                    dispatch(MotionEvent.ACTION_DOWN, 0)
+                    dispatch(MotionEvent.ACTION_CANCEL, 0)
+                    assertTrue(letters.isEmpty())
+                    dispatch(MotionEvent.ACTION_DOWN, 0)
+                    dispatch(MotionEvent.ACTION_POINTER_DOWN or second, 0, 1)
+                    dispatch(MotionEvent.ACTION_POINTER_UP or second, 0, 1)
+                    assertTrue(letters.isEmpty())
+                    dispatch(MotionEvent.ACTION_CANCEL, 0)
+                    assertEquals("cancel one finger, compat=$compat", "b", letters.toString())
+                    Log.i("InputReplay", "Overlap, cancellation and same-key checks passed compat=$compat")
                 }
             }
         } finally {

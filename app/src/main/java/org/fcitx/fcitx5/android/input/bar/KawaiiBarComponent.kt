@@ -299,6 +299,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             return@OnGestureListener false
         }
         v.iconRotation = 0f
+        if (e.type != CustomGestureView.GestureType.Up) return@OnGestureListener false
         when {
             reveal && towardStart > v.swipeThresholdX -> {
                 numberRowState = NumberRowState.ForceShow
