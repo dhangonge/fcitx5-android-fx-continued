@@ -434,12 +434,13 @@
     <string name="disable_it">禁用它</string>
     <string name="reset_keyboard_on_focus_change">焦点改变时切换回键盘</string>
     <string name="export_user_data">导出用户数据</string>
+    <string name="export_user_data_summary">未加密的 ZIP 文件中包含常用语、剪贴板历史和已保留的附件，请妥善保管。</string>
     <string name="import_user_data">导入用户数据</string>
     <string name="exception_user_data_filename">文件 %1$s 的拓展名不是 fcitx5-android 用户数据</string>
     <string name="exception_user_data_metadata">找不到用户数据的元数据</string>
     <string name="exception_user_data_package_name_mismatch">用户数据与当前应用不匹配（发现：%1$s）</string>
     <string name="user_data_imported">已导入来自 %1$s 的用户数据，正在重启…</string>
-    <string name="confirm_import_user_data">导入用户数据会覆盖本地设置与输入历史，并且在重启应用后才能生效。继续吗？</string>
+    <string name="confirm_import_user_data">导入时会合并常用语，并用备份中的内容覆盖本地设置、输入历史和剪贴板数据。重启应用后生效。继续吗？</string>
     <string name="restart_channel">应用重启</string>
     <string name="restart_notify_msg">应用已被重启，点击此处打开</string>
     <string name="i_do_not_need_it">我不需要</string>

@@ -5,8 +5,10 @@
 package org.fcitx.fcitx5.android
 
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -36,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.data.UserDataManager
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardMembership
@@ -68,6 +71,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class InputReplayTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -120,6 +124,47 @@ class InputReplayTest {
             instrumentation.runOnMainSync { assertTrue(fresh.all { it.text.isEmpty() }) }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
+    fun restoreRebindsOnlyBackedUpAttachmentsFromOtherVariants() {
+        val root = File(context.cacheDir, "media-restore-${System.nanoTime()}")
+        val database = root.resolve("databases/clbdb")
+        val original = root.resolve("source.db")
+        val path = "a".repeat(64) + "/图片 1.png"
+        val encoded = Uri.encode(path, "/")
+        val other = ClipboardUriStore.retainedPrefix("org.fcitx.fcitx5.android.fx") + encoded
+        val current = ClipboardUriStore.retainedPrefix(context.packageName) + encoded
+        val external = ClipboardUriStore.retainedPrefix("other.app") + encoded
+        val fixture = listOf(other, other, external, other + ".missing", current)
+        try {
+            check(database.parentFile!!.mkdirs())
+            val image = root.resolve("clipboard_retained/$path")
+            check(image.parentFile!!.mkdirs())
+            image.writeBytes(byteArrayOf(1, 2, 3))
+            SQLiteDatabase.openOrCreateDatabase(original, null).use { source ->
+                check(source.enableWriteAheadLogging())
+                source.execSQL("CREATE TABLE clipboard(id INTEGER PRIMARY KEY, text TEXT, attachment INTEGER)")
+                source.version = 9
+                fixture.forEachIndexed { index, uri ->
+                    source.execSQL("INSERT INTO clipboard VALUES(?, ?, ?)", arrayOf(index, uri, if (index == 1) 0 else 1))
+                }
+                original.copyTo(database)
+                File(original.path + "-wal").copyTo(File(database.path + "-wal"))
+                UserDataManager.rebindRetainedMedia(root)
+                UserDataManager.rebindRetainedMedia(root)
+                fun entries(db: SQLiteDatabase) =
+                    db.rawQuery("SELECT text FROM clipboard ORDER BY id", null).use { rows ->
+                        buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+                    }
+                assertEquals(fixture, entries(source))
+                SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use { restored ->
+                    assertEquals(listOf(current) + fixture.drop(1), entries(restored))
+                }
+            }
+        } finally {
+            root.deleteRecursively()
         }
     }
 

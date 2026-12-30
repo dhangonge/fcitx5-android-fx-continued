@@ -4,12 +4,17 @@
  */
 package org.fcitx.fcitx5.android.data
 
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import androidx.core.database.sqlite.transaction
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.phrases.PhraseStore
+import org.fcitx.fcitx5.android.utils.ClipboardMediaCache
+import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.errorRuntime
@@ -97,6 +102,7 @@ object UserDataManager {
 
     private val sharedPrefsDir = File(appContext.applicationInfo.dataDir, "shared_prefs")
     private val dataBasesDir = File(appContext.applicationInfo.dataDir, "databases")
+    private val retainedMedia = appContext.filesDir.resolve(ClipboardMediaCache.DIRECTORY)
     // External storage may be unavailable during recovery and is unnecessary without a journal.
     private fun externalDir() = appContext.getExternalFilesDir(null)
     private val recentlyUsedDir = appContext.filesDir.resolve(RecentlyUsed.DIR_NAME)
@@ -108,8 +114,7 @@ object UserDataManager {
             writeSharedPrefsTree(sharedPrefsDir, zipStream)
             // databases
             writeFileTree(dataBasesDir, "databases", zipStream)
-            val media = appContext.filesDir.resolve("clipboard_shared")
-            if (media.isDirectory) writeFileTree(media, "clipboard_retained", zipStream)
+            if (retainedMedia.isDirectory) writeFileTree(retainedMedia, "clipboard_retained", zipStream)
             PhraseStore.local.backup(zipStream)
             // external
             writeFileTree(
@@ -138,7 +143,7 @@ object UserDataManager {
             targets = linkedMapOf(
                 "shared_prefs" to { sharedPrefsDir },
                 "databases" to { dataBasesDir },
-                "clipboard_retained" to { appContext.filesDir.resolve("clipboard_shared") },
+                "clipboard_retained" to { retainedMedia },
                 PhraseStore.SECTION to { PhraseStore.local.directory },
                 "external" to { externalDir() },
                 "recently_used" to { recentlyUsedDir },
@@ -153,6 +158,43 @@ object UserDataManager {
         recoverIfRestoreJournalExists(journal) {
             val transaction = restoreTransaction
             synchronized(transaction) { transaction.recoverInterruptedRestoreIfNeeded() }
+        }
+    }
+
+    // Metadata is canonical across variants, but retained attachment URIs use the actual
+    // exporting package. Only edit the extracted copy, before starting the live transaction.
+    internal fun rebindRetainedMedia(root: File) {
+        val media = root.resolve("clipboard_retained")
+        val database = root.resolve("databases/clbdb")
+        if (!media.isDirectory || !database.isFile) return
+        val destination = ClipboardUriStore.retainedPrefix(appContext.packageName)
+        val sources = listOf("", ".fx", ".debug", ".fx.debug").map {
+            ClipboardUriStore.retainedPrefix(canonicalExportPackageName + it)
+        } - destination
+        SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            if (db.version != 9) return
+            val updates = mutableListOf<Pair<Long, String>>()
+            db.rawQuery(
+                "SELECT id, text FROM clipboard WHERE attachment=1 AND " +
+                    "text GLOB 'content://*.fileprovider/clipboard_retained/*'", null
+            ).use { rows ->
+                while (rows.moveToNext()) {
+                    val uri = rows.getString(1)
+                    val prefix = sources.firstOrNull { uri.startsWith(it) } ?: continue
+                    val encoded = uri.substring(prefix.length)
+                    val path = Uri.decode(encoded)
+                    if (ClipboardMediaCache.hasContentKey(path) && Uri.encode(path, "/") == encoded &&
+                        media.resolve(path).isFile
+                    ) {
+                        updates.add(rows.getLong(0) to destination + encoded)
+                    }
+                }
+            }
+            if (updates.isNotEmpty()) db.transaction {
+                for ((id, uri) in updates) {
+                    execSQL("UPDATE clipboard SET text=? WHERE attachment=1 AND id=?", arrayOf(uri, id))
+                }
+            }
         }
     }
 
@@ -180,6 +222,7 @@ object UserDataManager {
                     require(metadata.versionCode >= 0 && metadata.exportTime > 0 && metadata.versionName.isNotBlank()) {
                         "Invalid user data metadata"
                     }
+                    rebindRetainedMedia(importRoot)
                     PhraseStore.local.restore(importRoot) {
                         restoreTransaction.restore(importRoot, metadata.packageName)
                     }

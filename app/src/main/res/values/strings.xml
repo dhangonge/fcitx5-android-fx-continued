@@ -473,12 +473,13 @@
     <string name="disable_it">Disable it</string>
     <string name="reset_keyboard_on_focus_change">Switch back to keyboard when the focus changes</string>
     <string name="export_user_data">Export user data</string>
+    <string name="export_user_data_summary">The unencrypted ZIP includes saved phrases, clipboard history and retained attachments. Store it somewhere private.</string>
     <string name="import_user_data">Import user data</string>
     <string name="exception_user_data_filename">The filename extension of %1$s does not indicate fcitx5-android user data</string>
     <string name="exception_user_data_metadata">Unable to find metadata of user data</string>
     <string name="exception_user_data_package_name_mismatch">User data does not match current application (found: %1$s)</string>
     <string name="user_data_imported">User data on %1$s has been imported, restarting…</string>
-    <string name="confirm_import_user_data">Import user data would override local settings and input history, and requires restarting the App for changes to take effect. Proceed?</string>
+    <string name="confirm_import_user_data">Importing merges saved phrases and replaces local settings, input history and clipboard data with the backup. The app must restart for changes to take effect. Continue?</string>
     <string name="restart_channel">App restart</string>
     <string name="restart_notify_msg">App has been restarted, click here to open</string>
     <string name="i_do_not_need_it">I don\'t need it</string>

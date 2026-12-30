@@ -59,8 +59,8 @@ object ClipboardUriStore {
     private fun cacheUri(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, file)
 
-    private fun retainedPrefix(context: Context) =
-        "content://" + context.packageName + FILE_PROVIDER_SUFFIX + "/clipboard_retained/"
+    internal fun retainedPrefix(packageName: String) =
+        "content://" + packageName + FILE_PROVIDER_SUFFIX + "/clipboard_retained/"
 
     private fun cachePrefix(context: Context) =
         "content://" + context.packageName + FILE_PROVIDER_SUFFIX + "/" + ClipboardMediaCache.DIRECTORY + "/"
@@ -72,12 +72,12 @@ object ClipboardUriStore {
         if (!raw.startsWith(cache)) return null
         val path = raw.substring(cache.length)
         if (!ClipboardMediaCache.hasContentKey(path)) return null
-        return retainedPrefix(context) + path
+        return retainedPrefix(context.packageName) + path
     }
 
     /** Android may evict cache files even while their history rows are protected. */
     internal fun retain(context: Context, raw: String): String {
-        if (raw.startsWith(retainedPrefix(context))) return raw
+        if (raw.startsWith(retainedPrefix(context.packageName))) return raw
         val uri = requireNotNull(raw.toClipboardUriOrNull())
         val name = resolveDisplayName(context, uri, resolveMimeType(context, uri))
         val file = requireNotNull(openInputStreamWithRetry(context, uri)).use {
@@ -91,7 +91,7 @@ object ClipboardUriStore {
             if (it.startsWith(prefix)) Uri.decode(it.removePrefix(prefix)) else null
         }
         ClipboardMediaCache.prune(context.cacheDir, paths(cachePrefix(context)))
-        ClipboardMediaCache.prune(context.filesDir, paths(retainedPrefix(context)), keepUnused = 0)
+        ClipboardMediaCache.prune(context.filesDir, paths(retainedPrefix(context.packageName)), keepUnused = 0)
     }
 
     internal fun openInputStream(context: Context, uri: Uri) = when (uri.scheme?.lowercase(Locale.ROOT)) {

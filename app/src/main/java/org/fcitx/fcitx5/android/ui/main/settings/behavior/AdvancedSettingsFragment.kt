@@ -146,7 +146,7 @@ open class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInst
                 }
             }) else null
         )
-        screen.addPreference(R.string.export_user_data) {
+        screen.addPreference(R.string.export_user_data, R.string.export_user_data_summary) {
             lifecycleScope.withLoadingDialog(ctx) {
                 viewModel.fcitx.runOnReady {
                     save()
