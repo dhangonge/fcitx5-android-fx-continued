@@ -20,6 +20,8 @@ import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.annotation.RequiresApi
 import androidx.core.view.allViews
+import androidx.navigation.fragment.NavHostFragment
+import androidx.preference.Preference
 import androidx.preference.PreferenceManager
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,9 @@ import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.InputView
+import org.fcitx.fcitx5.android.ui.main.MainActivity
+import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.ClipboardSettingsFragment
 import org.fcitx.fcitx5.android.utils.clipboardManager
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -131,6 +136,7 @@ class ScreenshotClipboardTest {
                 clipboard.clipboardListening.setValue(true)
                 clipboard.clipboardHistoryLimitMedia.setValue(100)
             }
+            verifySettingsSwitch()
             activity = showKeyboard()
             image("before", ageMillis = 10_000)
             withContext(Dispatchers.Main) {
@@ -221,6 +227,42 @@ class ScreenshotClipboardTest {
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
         instrumentation.uiAutomation.executeShellCommand(command)
     ).bufferedReader().use { it.readText() }
+
+    private suspend fun verifySettingsSwitch() {
+        val notifications = AppPrefs.getInstance().internal.needNotifications
+        val previous = notifications.getValue()
+        withContext(Dispatchers.Main) { notifications.setValue(false) }
+        var activity: MainActivity? = null
+        try {
+            activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_RUN
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(MainActivity.EXTRA_SETTINGS_ROUTE, SettingsRoute.Clipboard)
+            }) as MainActivity
+            val host = activity
+            withContext(Dispatchers.Main) {
+                val preference = withTimeout(10000) {
+                    var row: Preference? = null
+                    while (row == null) {
+                        val nav = host.supportFragmentManager.fragments.filterIsInstance<NavHostFragment>().firstOrNull()
+                        val page = nav?.childFragmentManager?.fragments
+                            ?.filterIsInstance<ClipboardSettingsFragment>()?.firstOrNull()
+                        row = page?.findPreference("clipboard_capture_screenshots")
+                        if (row == null) delay(100)
+                    }
+                    row
+                }
+                assertNotNull("Permission handler was not bound during screen creation", preference.onPreferenceChangeListener)
+                assertTrue(preference.callChangeListener(true))
+                assertTrue(preference.callChangeListener(false))
+            }
+        } finally {
+            withContext(Dispatchers.Main) {
+                activity?.finish()
+                notifications.setValue(previous)
+            }
+        }
+    }
 
     private suspend fun showKeyboard(): ComponentActivity {
         val activity = instrumentation.startActivitySync(

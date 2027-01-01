@@ -30,7 +30,7 @@ class ClipboardSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance
 
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
         val context = requireContext()
-        findPreference<Preference>(captureScreenshots.key)?.setOnPreferenceChangeListener { _, newValue ->
+        screen.findPreference<Preference>(captureScreenshots.key)?.setOnPreferenceChangeListener { _, newValue ->
             if (newValue == true && !ScreenshotClipboardWatcher.hasImageReadPermission(context)) {
                 imagePermission.launch(ScreenshotClipboardWatcher.imageReadPermissions())
                 false
