@@ -146,20 +146,19 @@ class PhraseEditorActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val phraseId = intent.getStringExtra("phrase")
         val form = verticalLayout { setPaddingDp(20, 12, 20, 16) }
-        val scroll = ScrollView(this).apply { addView(form, matchParent, wrapContent) }
         val submit = MaterialButton(this).apply {
             setText(R.string.save)
             isEnabled = false
         }
         if (dialogMode) {
             title = getString(if (phraseId == null) R.string.phrase_add else R.string.edit)
-            setContentView(verticalLayout {
+            val content = verticalLayout {
                 add(textView {
                     text = title
                     setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall)
                     setPaddingDp(24, 24, 24, 8)
                 }, lParams(matchParent, wrapContent))
-                add(scroll, lParams(matchParent, 0) { weight = 1f })
+                add(form, lParams(matchParent, wrapContent))
                 add(horizontalLayout {
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
                     setPaddingDp(24, 8, 24, 16)
@@ -170,13 +169,15 @@ class PhraseEditorActivity : AppCompatActivity() {
                     }, lParams(wrapContent, wrapContent))
                     add(submit, lParams(wrapContent, wrapContent) { marginStart = dp(8) })
                 }, lParams(matchParent, wrapContent))
-            })
+            }
+            setContentView(ScrollView(this).apply { addView(content, matchParent, wrapContent) })
             window.setLayout(
                 minOf(dp(560), resources.displayMetrics.widthPixels - dp(48)),
                 WindowManager.LayoutParams.WRAP_CONTENT
             )
         } else {
             val toolbar = MaterialToolbar(this)
+            val scroll = ScrollView(this).apply { addView(form, matchParent, wrapContent) }
             setContentView(verticalLayout {
                 add(toolbar, lParams(matchParent, wrapContent))
                 add(scroll, lParams(matchParent, 0) { weight = 1f })
@@ -218,7 +219,8 @@ class PhraseEditorActivity : AppCompatActivity() {
             field.isEnabled = false
             field.isSaveEnabled = false
             field.imeOptions = field.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            if (dialogMode) field.imeOptions = field.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            if (dialogMode) field.imeOptions = field.imeOptions or
+                EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
             if (field !== body) field.isSingleLine = true
         }
         if (!groupOnly) {
