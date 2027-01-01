@@ -171,7 +171,10 @@ class PhraseEditorActivity : AppCompatActivity() {
                     add(submit, lParams(wrapContent, wrapContent) { marginStart = dp(8) })
                 }, lParams(matchParent, wrapContent))
             })
-            window.setLayout(minOf(dp(560), resources.displayMetrics.widthPixels - dp(48)), wrapContent)
+            window.setLayout(
+                minOf(dp(560), resources.displayMetrics.widthPixels - dp(48)),
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
         } else {
             val toolbar = MaterialToolbar(this)
             setContentView(verticalLayout {
