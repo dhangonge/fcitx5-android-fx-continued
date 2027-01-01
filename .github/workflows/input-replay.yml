@@ -1,22 +1,22 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
-name: Input replay
+# SPDX-FileCopyrightText: Copyright 2027 Fcitx5 for Android Contributors
+name: Device acceptance build
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['input-experience-*']
 
 permissions:
   contents: read
 
 jobs:
-  emulator:
+  arm64-debug:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: 2396fa671dbe12b20041d2d681f621b2de47a796
+          fetch-depth: 0
           submodules: recursive
           persist-credentials: false
       - uses: actions/setup-java@v5
@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v4
-      - name: Prepare native dependencies
+      - name: Prepare pinned native dependencies
         env:
           INPUT_REPLAY_PREBUILT: bbe671fec9bec6ce553fdd9d180f716623cec814
           INPUT_REPLAY_RIME: b90bd7ca5cd79b6de5a7514b765f0accd88f4c3e
@@ -32,44 +32,52 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y extra-cmake-modules gettext
           ./prepare_personal_build.sh
-          git submodule status | grep -E 'cpp/(prebuilt|libime|fcitx5|fcitx5-chinese-addons|fcitx5-rime) '
-          sha256sum lib/fcitx5/src/main/cpp/prebuilt/libime/data/{sc.dict,zh_CN.lm,zh_CN.lm.predict}
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Build debug keyboard, plugins, editor and instrumentation
-        id: keyboard
+      - name: Isolate acceptance packages from existing phone installs
         run: |
-          ./gradlew -PbuildABI=x86_64 -PmainApplicationId=org.fcitx.fcitx5.android.fx.debug \
+          python3 - <<'PY'
+          from pathlib import Path
+          convention = Path('build-logic/convention/src/main/kotlin/AndroidAppConventionPlugin.kt')
+          source = convention.read_text()
+          old = 'applicationIdSuffix = ".debug"'
+          assert source.count(old) == 1
+          convention.write_text(source.replace(old, 'applicationIdSuffix = ".acceptance.debug"'))
+          common = Path('lib/common/build.gradle.kts')
+          source = common.read_text()
+          old = '    namespace = "org.fcitx.fcitx5.android.lib.common"'
+          assert source.count(old) == 1
+          common.write_text(source.replace(old, old + '\n    defaultConfig {\n        testApplicationId = "org.fcitx.fcitx5.android.acceptance.editor"\n    }'))
+          quality = Path('app/src/androidTest/java/org/fcitx/fcitx5/android/PinyinQualityTest.kt')
+          source = quality.read_text()
+          old = 'org.fcitx.fcitx5.android.plugin.pinyinlm.debug'
+          assert source.count(old) == 1
+          quality.write_text(source.replace(old, 'org.fcitx.fcitx5.android.plugin.pinyinlm.acceptance.debug'))
+          PY
+          mkdir -p acceptance-provenance
+          git rev-parse HEAD > acceptance-provenance/source-commit.txt
+          git diff -- build-logic/convention/src/main/kotlin/AndroidAppConventionPlugin.kt lib/common/build.gradle.kts app/src/androidTest/java/org/fcitx/fcitx5/android/PinyinQualityTest.kt > acceptance-provenance/package-isolation.patch
+          git submodule status > acceptance-provenance/submodules.txt
+          sha256sum lib/fcitx5/src/main/cpp/prebuilt/libime/data/{sc.dict,zh_CN.lm,zh_CN.lm.predict} > acceptance-provenance/model-sha256.txt
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build isolated arm64 keyboard, tests, editor and plugins
+        run: |
+          ./gradlew -PbuildABI=arm64-v8a -PmainApplicationId=org.fcitx.fcitx5.android.fx.acceptance.debug \
             :app:assembleFxDebug :app:assembleFxDebugAndroidTest :plugin:pinyin-lm:assembleDebug \
             :lib:common:assembleDebugAndroidTest :plugin:rime:assembleDebug
-          apkanalyzer manifest print app/build/outputs/apk/fx/debug/*.apk | sed -n '/<queries>/,/<\/queries>/p'
-          unzip -l plugin/pinyin-lm/build/outputs/apk/debug/*.apk | grep -E 'assets/(descriptor.json|usr/share/libime/)'
-          unzip -p plugin/pinyin-lm/build/outputs/apk/debug/*.apk assets/descriptor.json | grep zh_CN.lm
-      - name: Verify checked-in clipboard schema
-        run: git diff --exit-code -- app/schemas
-      - name: Allow this runner to use KVM
-        run: sudo setfacl -m "u:$USER:rw" /dev/kvm
-      - name: Replay synthetic input on a clean Android image
-        uses: reactivecircus/android-emulator-runner@v2
+          for apk in app/build/outputs/apk/fx/debug/*.apk app/build/outputs/apk/androidTest/fx/debug/*.apk lib/common/build/outputs/apk/androidTest/debug/*.apk plugin/pinyin-lm/build/outputs/apk/debug/*.apk plugin/rime/build/outputs/apk/debug/*.apk; do
+            apkanalyzer manifest application-id "$apk"
+            sha256sum "$apk"
+          done | tee acceptance-provenance/apks.txt
+          git diff --exit-code -- app/schemas
+      - uses: actions/upload-artifact@v7
         with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          disable-animations: true
-          script: bash .github/scripts/input-replay.sh
-      # This runner can reset the KVM device ACL when the first emulator exits.
-      - name: Restore KVM access for the legacy image
-        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
-        run: |
-          sudo setfacl -m "u:$USER:rw" /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
-      - name: Check AndroidX image grants before the platform commitContent API
-        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 24
-          arch: x86_64
-          target: default
-          avd-name: legacy
-          disable-linux-hw-accel: false
-          disable-animations: true
-          script: bash .github/scripts/input-replay.sh legacy
+          name: acceptance-arm64-2396fa67
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/fx/debug/*.apk
+            app/build/outputs/apk/fx/debug/*.json
+            app/build/outputs/apk/androidTest/fx/debug/*.apk
+            lib/common/build/outputs/apk/androidTest/debug/*.apk
+            plugin/pinyin-lm/build/outputs/apk/debug/*.apk
+            plugin/rime/build/outputs/apk/debug/*.apk
+            acceptance-provenance/
