@@ -14,8 +14,12 @@ run_replay() {
     adb logcat -c
     adb shell am instrument -w -r -e isolatedIme true -e editorPackage "$editor" -e class "org.fcitx.fcitx5.android.$1" \
         org.fcitx.fcitx5.android.fx.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
-    adb logcat -d -s InputReplay:I '*:S'
-    grep -Eq '^OK \([1-9][0-9]* tests?\)' "$output" || failed=1
+    adb logcat -d -s InputReplay:I AndroidRuntime:E FcitxScreenshotWatcher:W '*:S'
+    if ! grep -Eq '^OK \([1-9][0-9]* tests?\)' "$output"; then
+        failed=1
+        adb shell settings get secure default_input_method
+        adb shell dumpsys input_method | head -160 || true
+    fi
 }
 if [[ ${1:-} == legacy ]]; then
     run_replay LegacyClipboardTest

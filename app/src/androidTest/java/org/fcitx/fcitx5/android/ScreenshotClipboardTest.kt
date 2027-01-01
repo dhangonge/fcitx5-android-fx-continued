@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.text.InputType
+import android.util.Log
 import android.view.inspector.WindowInspector
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -29,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.clipboardsync.ScreenshotClipboardWatcher
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
@@ -97,15 +99,21 @@ class ScreenshotClipboardTest {
         suspend fun rows(tag: String) = ClipboardManager.search(
             "${token}_$tag", ClipboardCategory.Media
         ).entries
-        suspend fun awaitRows(tag: String): List<ClipboardEntry> = withTimeout(10000) {
-            var entries = rows(tag)
-            while (entries.isEmpty()) {
-                delay(100)
-                entries = rows(tag)
+        suspend fun awaitRows(tag: String): List<ClipboardEntry> {
+            val entries = withTimeoutOrNull(10000) {
+                var found = rows(tag)
+                while (found.isEmpty()) {
+                    delay(100)
+                    found = rows(tag)
+                }
+                found
             }
-            entries
+            return requireNotNull(entries) { "Screenshot did not enter local history: $tag" }
         }
-        fun image(tag: String, ageMillis: Long = 0): android.net.Uri {
+        suspend fun image(tag: String): android.net.Uri {
+            // Plain bitmaps have no capture metadata. MediaStore clears a supplied DATE_TAKEN
+            // during scanning, so use its real second-resolution insertion time after startup.
+            delay(1020L - System.currentTimeMillis() % 1000L)
             val resolver = context.contentResolver
             val name = "Screenshot_${token}_$tag.png"
             val values = ContentValues().apply {
@@ -125,9 +133,9 @@ class ScreenshotClipboardTest {
                 bitmap.recycle()
             }
             resolver.update(uri, ContentValues().apply {
-                put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis() - ageMillis)
                 put(MediaStore.Images.Media.IS_PENDING, 0)
             }, null, null)
+            Log.i("InputReplay", "Published synthetic screenshot stage=$tag")
             return uri
         }
         try {
@@ -138,7 +146,7 @@ class ScreenshotClipboardTest {
             }
             verifySettingsSwitch()
             activity = showKeyboard()
-            image("before", ageMillis = 10_000)
+            image("before")
             withContext(Dispatchers.Main) {
                 context.clipboardManager.setPrimaryClip(ClipData.newPlainText("fixture", token))
                 assertEquals(token, context.clipboardManager.primaryClip?.getItemAt(0)?.text?.toString())
@@ -171,7 +179,7 @@ class ScreenshotClipboardTest {
             withContext(Dispatchers.Main) { legacy.stop() }
 
             withContext(Dispatchers.Main) { clipboard.captureScreenshots.setValue(false) }
-            image("disabled", ageMillis = 1000)
+            image("disabled")
             delay(1500)
             assertTrue(rows("disabled").isEmpty())
             withContext(Dispatchers.Main) { clipboard.captureScreenshots.setValue(true) }
@@ -180,7 +188,7 @@ class ScreenshotClipboardTest {
             assertTrue(rows("disabled").isEmpty())
 
             withContext(Dispatchers.Main) { clipboard.clipboardListening.setValue(false) }
-            image("historyoff", ageMillis = 1000)
+            image("historyoff")
             delay(1500)
             assertTrue(rows("historyoff").isEmpty())
             withContext(Dispatchers.Main) { clipboard.clipboardListening.setValue(true) }
