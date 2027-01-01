@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ffacaac910d788f5bc009cb890550fa0e931088f
+          ref: b9c776da27a0859046385cab8d3d8bf98a2da0a8
           fetch-depth: 0
           submodules: recursive
           persist-credentials: false
@@ -70,7 +70,7 @@ jobs:
           git diff --exit-code -- app/schemas
       - uses: actions/upload-artifact@v7
         with:
-          name: acceptance-arm64-ffacaac9
+          name: acceptance-arm64-b9c776da
           retention-days: 7
           if-no-files-found: error
           path: |
