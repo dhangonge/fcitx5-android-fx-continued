@@ -35,24 +35,47 @@ import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager as FcitxClipboar
 internal class ScreenshotClipboardWatcher(
     private val context: Context,
     private val clipboardManager: ClipboardManager,
-    private val onScreenshotClipboardUri: (String) -> Unit
+    private val onScreenshotClipboardUri: (String) -> Unit,
+    private val copyToSystemClipboard: Boolean = true
 ) {
-    private companion object {
-        const val TAG = "FcitxScreenshotWatcher"
-        const val RETRY_DELAY_MS = 1200L
-        const val POLL_INTERVAL_MS = 5000L
-        const val PREF_HANDLED_SCREENSHOTS = "screenshot_sync_handled_items"
+    companion object {
+        private const val TAG = "FcitxScreenshotWatcher"
+        private const val RETRY_DELAY_MS = 1200L
+        private const val POLL_INTERVAL_MS = 5000L
+
+        fun imageReadPermission(): String =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+
+        fun hasImageReadPermission(context: Context): Boolean =
+            ContextCompat.checkSelfPermission(context, imageReadPermission()) == PackageManager.PERMISSION_GRANTED
+
+        fun imageReadPermissions(): Array<String> =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            } else {
+                arrayOf(imageReadPermission())
+            }
     }
 
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+    // Local collection must not consume the sync watcher's upload deduplication state.
+    private val handledPreferenceKey = if (copyToSystemClipboard) {
+        "screenshot_sync_handled_items"
+    } else {
+        "clipboard_screenshot_handled_items"
+    }
     private var watch: Job? = null
 
     fun start() {
-        if (watch?.isActive == true || !hasImageReadPermission()) return
+        if (watch?.isActive == true || !hasImageReadPermission(context)) return
         val policy = ScreenshotPolicy(
             System.currentTimeMillis(),
             prefs.getString("download_path", null),
-            prefs.getStringSet(PREF_HANDLED_SCREENSHOTS, emptySet()).orEmpty()
+            prefs.getStringSet(handledPreferenceKey, emptySet()).orEmpty()
         )
         watch = CoroutineScope(Dispatchers.Main.immediate).launch {
             val changes = Channel<Unit>(Channel.CONFLATED)
@@ -65,6 +88,7 @@ internal class ScreenshotClipboardWatcher(
                 context.contentResolver.registerContentObserver(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer
                 )
+                changes.trySend(Unit)
                 var timeout = POLL_INTERVAL_MS
                 while (isActive) {
                     val changed = withTimeoutOrNull(timeout) { changes.receive() } != null
@@ -92,7 +116,7 @@ internal class ScreenshotClipboardWatcher(
     }
 
     private fun queryScreenshots(policy: ScreenshotPolicy): List<ScreenshotCandidate> {
-        if (!hasImageReadPermission()) return emptyList()
+        if (!hasImageReadPermission(context)) return emptyList()
         val now = System.currentTimeMillis()
         val projection = mutableListOf(
             MediaStore.Images.Media._ID,
@@ -152,6 +176,15 @@ internal class ScreenshotClipboardWatcher(
 
     private suspend fun copyScreenshotToClipboard(policy: ScreenshotPolicy, candidate: ScreenshotCandidate) {
         try {
+            val uri = candidate.uri.toString()
+            if (!copyToSystemClipboard) {
+                withContext(Dispatchers.IO) {
+                    FcitxClipboardManager.importLocalEntry(text = uri, attachment = true, type = candidate.mimeType)
+                } ?: return
+                val handled = policy.markHandled(candidate.id, candidate.addedSeconds)
+                prefs.edit().putStringSet(handledPreferenceKey, handled).apply()
+                return
+            }
             val clip = ClipData("Screenshot", arrayOf(candidate.mimeType), ClipData.Item(candidate.uri))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 clip.description.extras = PersistableBundle().apply {
@@ -160,8 +193,7 @@ internal class ScreenshotClipboardWatcher(
             }
             clipboardManager.setPrimaryClip(clip)
             val handled = policy.markHandled(candidate.id, candidate.addedSeconds)
-            prefs.edit().putStringSet(PREF_HANDLED_SCREENSHOTS, handled).apply()
-            val uri = candidate.uri.toString()
+            prefs.edit().putStringSet(handledPreferenceKey, handled).apply()
             onScreenshotClipboardUri(uri)
             withContext(Dispatchers.IO) {
                 FcitxClipboardManager.importLocalEntry(text = uri, attachment = true, type = candidate.mimeType)
@@ -171,15 +203,6 @@ internal class ScreenshotClipboardWatcher(
         } catch (e: Exception) {
             Log.w(TAG, "Could not copy screenshot: ${e.javaClass.simpleName}")
         }
-    }
-
-    private fun hasImageReadPermission(): Boolean {
-        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_IMAGES
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
     private class ScreenshotCandidate(val id: Long, val addedSeconds: Long, val mimeType: String) {

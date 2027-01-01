@@ -85,6 +85,7 @@ object SettingsCatalog {
         Item("candidate_highlight_radius", R.string.candidate_highlight_radius, "candidates", "window", SettingsTarget.Route("candidates")),
         Item("candidates_item_padding_vertical", R.string.candidates_padding, "candidates", "window", SettingsTarget.Route("candidates"), secondaryKeys = listOf("candidates_item_padding_horizontal")),
         Item("clipboard_enable", R.string.clipboard_listening, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
+        Item("clipboard_capture_screenshots", R.string.clipboard_capture_screenshots, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
         Item("clipboard_limit_local", R.string.clipboard_limit_local, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
         Item("clipboard_limit_remote", R.string.clipboard_limit_remote, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),
         Item("clipboard_limit_media", R.string.clipboard_limit_media, "clipboard", "clipboard", SettingsTarget.Route("clipboard")),

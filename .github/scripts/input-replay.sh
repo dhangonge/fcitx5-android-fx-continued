@@ -39,5 +39,5 @@ adb shell ime enable "$component"
 adb shell ime set "$component"
 # Starting am instrument again force-stops the process hosting the selected IME.
 # Exercise the second UID while Android still has the service bound.
-run_replay KeyboardFrameTest,org.fcitx.fcitx5.android.ClipboardWindowTest
+run_replay KeyboardFrameTest,org.fcitx.fcitx5.android.ClipboardWindowTest,org.fcitx.fcitx5.android.ScreenshotClipboardTest
 exit "$failed"

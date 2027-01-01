@@ -58,6 +58,9 @@
     <string name="loading">加载中</string>
     <string name="qr_image_decode_progress">正在解码二维码 %1$d/%2$d…</string>
     <string name="clipboard_listening">记录剪贴板历史</string>
+    <string name="clipboard_capture_screenshots">自动收录新截图</string>
+    <string name="clipboard_capture_screenshots_summary">输入法运行时，将新截图保存到本地剪贴板历史。需要图片读取权限，无需开启远端同步。</string>
+    <string name="clipboard_capture_screenshots_permission">需要允许读取所有图片，才能自动收录之后的新截图</string>
     <string name="clipboard_limit">剪贴板历史记录上限</string>
     <string name="clipboard_enable">启用剪贴板</string>
     <string name="expanded_candidate_style">展开候选词样式</string>

@@ -58,6 +58,9 @@
     <string name="loading">正在載入</string>
     <string name="qr_image_decode_progress">正在解碼 QR 碼 %1$d/%2$d…</string>
     <string name="clipboard_listening">監聽剪貼簿</string>
+    <string name="clipboard_capture_screenshots">自動收錄新截圖</string>
+    <string name="clipboard_capture_screenshots_summary">輸入法執行時，將新截圖儲存至本機剪貼簿歷史。需要圖片讀取權限，無需開啟遠端同步。</string>
+    <string name="clipboard_capture_screenshots_permission">需要允許讀取所有圖片，才能自動收錄之後的新截圖</string>
     <string name="clipboard_limit">剪貼簿歷史紀錄限制</string>
     <string name="clipboard_enable">啟用剪貼簿</string>
     <string name="expanded_candidate_style">展開候選詞樣式</string>

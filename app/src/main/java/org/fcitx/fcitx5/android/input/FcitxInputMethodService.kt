@@ -78,6 +78,7 @@ import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
+import org.fcitx.fcitx5.android.data.clipboard.LocalScreenshotClipboard
 import org.fcitx.fcitx5.android.data.clipboard.clipboardSearchCommitText
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -539,6 +540,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
+    private val localScreenshots by lazy { LocalScreenshotClipboard(this) }
+
     override fun onCreate() {
         val startedAt = SystemClock.elapsedRealtime()
         android.util.Log.i("FcitxColdStart", "service.onCreate begin")
@@ -587,6 +590,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
         }
         super.onCreate()
+        localScreenshots.start()
         decorView = window.window!!.decorView
         contentView = decorView.findViewById(android.R.id.content)
         lastKnownConfig = resources.configuration
@@ -1125,6 +1129,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        localScreenshots.refresh()
         highlightColor =
             styledColorOrDefault(android.R.attr.colorAccent, DefaultHighlightColor).alpha(0.4f)
         InputFeedbacks.syncSystemPrefs()
@@ -2088,6 +2093,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onDestroy() {
+        localScreenshots.stop()
         clipboardContent.finishInput()
         if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
         MainService.stopSyncService(this)

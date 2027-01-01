@@ -476,6 +476,11 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
     inner class Clipboard : ManagedPreferenceCategory(R.string.clipboard, sharedPreferences) {
         init {
+            if (!sharedPreferences.contains("clipboard_capture_screenshots")) {
+                sharedPreferences.edit {
+                    putBoolean("clipboard_capture_screenshots", sharedPreferences.getBoolean("screenshot_sync", false))
+                }
+            }
             val legacyKey = "clipboard_limit"
             val localKey = "clipboard_limit_local"
             val remoteKey = "clipboard_limit_remote"
@@ -506,6 +511,12 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         }
 
         val clipboardListening = switch(R.string.clipboard_listening, "clipboard_enable", true)
+        val captureScreenshots = switch(
+            R.string.clipboard_capture_screenshots,
+            "clipboard_capture_screenshots",
+            false,
+            R.string.clipboard_capture_screenshots_summary
+        ) { clipboardListening.getValue() }
         val clipboardHistoryLimitLocal = int(
             R.string.clipboard_limit_local,
             "clipboard_limit_local",
