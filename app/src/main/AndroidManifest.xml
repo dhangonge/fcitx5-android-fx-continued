@@ -299,7 +299,7 @@
             android:excludeFromRecents="true"
             android:taskAffinity=".ui.main.PhraseEditorActivity"
             android:label="@string/saved_phrases"
-            android:theme="@style/Theme.FcitxSettings"
+            android:theme="@style/Theme.FcitxSettings.PhraseEditor"
             android:windowSoftInputMode="adjustResize" />
 
         <activity

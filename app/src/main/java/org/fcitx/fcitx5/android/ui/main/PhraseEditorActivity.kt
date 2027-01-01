@@ -11,6 +11,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
@@ -35,10 +36,14 @@ import org.fcitx.fcitx5.android.data.phrases.PhraseStore
 import org.fcitx.fcitx5.android.data.phrases.SavedPhrase
 import org.fcitx.fcitx5.android.ui.main.settings.design.SettingsTheme
 import org.fcitx.fcitx5.android.ui.main.settings.design.bindSettingsToolbar
+import org.fcitx.fcitx5.android.utils.inputMethodManager
 import org.fcitx.fcitx5.android.utils.toast
+import splitties.dimensions.dp
 import splitties.views.dsl.core.add
+import splitties.views.dsl.core.horizontalLayout
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
+import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.verticalLayout
 import splitties.views.dsl.core.wrapContent
 import splitties.views.setPaddingDp
@@ -131,19 +136,51 @@ class PhraseEditorActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val transfer = intent.getBooleanExtra("transfer", false)
+        val groupOnly = intent.getBooleanExtra("editGroup", false)
+        val dialogMode = !transfer && !groupOnly
+        if (!dialogMode) setTheme(R.style.Theme_FcitxSettings)
         super.onCreate(savedInstanceState)
         SettingsTheme.applyToActivity(this)
-        enableEdgeToEdge()
+        if (!dialogMode) enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val toolbar = MaterialToolbar(this)
+        val phraseId = intent.getStringExtra("phrase")
         val form = verticalLayout { setPaddingDp(20, 12, 20, 16) }
         val scroll = ScrollView(this).apply { addView(form, matchParent, wrapContent) }
-        setContentView(verticalLayout {
-            add(toolbar, lParams(matchParent, wrapContent))
-            add(scroll, lParams(matchParent, 0) { weight = 1f })
-        })
-        bindSettingsToolbar(toolbar, scroll)
-        if (intent.getBooleanExtra("transfer", false)) {
+        val submit = MaterialButton(this).apply {
+            setText(R.string.save)
+            isEnabled = false
+        }
+        if (dialogMode) {
+            title = getString(if (phraseId == null) R.string.phrase_add else R.string.edit)
+            setContentView(verticalLayout {
+                add(textView {
+                    text = title
+                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall)
+                    setPaddingDp(24, 24, 24, 8)
+                }, lParams(matchParent, wrapContent))
+                add(scroll, lParams(matchParent, 0) { weight = 1f })
+                add(horizontalLayout {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    setPaddingDp(24, 8, 24, 16)
+                    add(MaterialButton(this@PhraseEditorActivity, null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        setText(android.R.string.cancel)
+                        setOnClickListener { finish() }
+                    }, lParams(wrapContent, wrapContent))
+                    add(submit, lParams(wrapContent, wrapContent) { marginStart = dp(8) })
+                }, lParams(matchParent, wrapContent))
+            })
+            window.setLayout(minOf(dp(560), resources.displayMetrics.widthPixels - dp(48)), wrapContent)
+        } else {
+            val toolbar = MaterialToolbar(this)
+            setContentView(verticalLayout {
+                add(toolbar, lParams(matchParent, wrapContent))
+                add(scroll, lParams(matchParent, 0) { weight = 1f })
+            })
+            bindSettingsToolbar(toolbar, scroll)
+        }
+        if (transfer) {
             form.addView(MaterialButton(this).apply {
                 setText(R.string.import_)
                 setOnClickListener { importFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
@@ -160,9 +197,7 @@ class PhraseEditorActivity : AppCompatActivity() {
             return
         }
 
-        val groupOnly = intent.getBooleanExtra("editGroup", false)
         val groupId = intent.getStringExtra("group")
-        val phraseId = intent.getStringExtra("phrase")
         val clipboardId = intent.getIntExtra("clipboard", -1)
         val titleInput = EditText(this).apply { setHint(R.string.phrase_title) }
         val group = AutoCompleteTextView(this).apply {
@@ -180,6 +215,7 @@ class PhraseEditorActivity : AppCompatActivity() {
             field.isEnabled = false
             field.isSaveEnabled = false
             field.imeOptions = field.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            if (dialogMode) field.imeOptions = field.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             if (field !== body) field.isSingleLine = true
         }
         if (!groupOnly) {
@@ -187,11 +223,7 @@ class PhraseEditorActivity : AppCompatActivity() {
             form.addView(body)
         }
         form.addView(group)
-        val submit = MaterialButton(this).apply {
-            setText(R.string.save)
-            isEnabled = false
-        }
-        form.addView(submit)
+        if (!dialogMode) form.addView(submit)
         title = getString(when {
             groupOnly && groupId == null -> R.string.library_group_add
             groupOnly -> R.string.library_group_rename
@@ -223,6 +255,10 @@ class PhraseEditorActivity : AppCompatActivity() {
             }
             draft.fields = null
             fields = inputs
+            if (dialogMode && retained == null) {
+                body.requestFocus()
+                body.post { inputMethodManager.showSoftInput(body, InputMethodManager.SHOW_IMPLICIT) }
+            }
             val id = original?.id ?: PhraseBook.newId()
             submit.isEnabled = true
             submit.setOnClickListener {

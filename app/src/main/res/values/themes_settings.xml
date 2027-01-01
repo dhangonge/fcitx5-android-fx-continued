@@ -54,6 +54,13 @@
         <item name="colorLogVerbose">@color/settings_log_verbose</item>
     </style>
 
+    <style name="Theme.FcitxSettings.PhraseEditor" parent="Theme.FcitxSettings">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">@drawable/phrase_editor_background</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowCloseOnTouchOutside">false</item>
+    </style>
+
     <style name="ThemeOverlay.FcitxSettings.LegacyColors" parent="">
         <item name="android:colorPrimary">?attr/colorSurface</item>
         <item name="android:colorPrimaryDark">?attr/colorSurface</item>
