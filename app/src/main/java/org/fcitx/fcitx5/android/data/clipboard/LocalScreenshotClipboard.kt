@@ -22,7 +22,7 @@ internal class LocalScreenshotClipboard(context: Context) {
 
     @Keep
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == clipboard.captureScreenshots.key || key == clipboard.clipboardListening.key) {
+        if (key == null || key == clipboard.captureScreenshots.key || key == clipboard.clipboardListening.key) {
             watcher?.stop()
             refresh()
         } else if (key == "download_path") {
